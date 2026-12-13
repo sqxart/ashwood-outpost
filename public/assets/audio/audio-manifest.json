@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "bgm": [
+    "bgm-hub.ogg",
+    "bgm-explore.ogg",
+    "bgm-combat.ogg",
+    "bgm-boss.ogg"
+  ],
+  "ambience": [
+    "amb-ashwood.ogg",
+    "amb-autumn.ogg",
+    "amb-mycelia.ogg",
+    "amb-amethyst.ogg",
+    "amb-underground.ogg"
+  ],
+  "sfxGroups": {
+    "sword": [
+      "sfx-sword-1",
+      "sfx-sword-2",
+      "sfx-sword-3",
+      "sfx-parry"
+    ],
+    "spell": [
+      "sfx-spell-fire",
+      "sfx-spell-frost",
+      "sfx-spell-lightning",
+      "sfx-spell-wind",
+      "sfx-spell-plant",
+      "sfx-spell-shadow",
+      "sfx-spell-space",
+      "sfx-resonance"
+    ],
+    "hit": [
+      "sfx-hit-light",
+      "sfx-hit-heavy",
+      "sfx-hit-armor",
+      "sfx-stagger-break",
+      "sfx-enemy-roar",
+      "sfx-enemy-slime"
+    ],
+    "ui": [
+      "sfx-ui-confirm",
+      "sfx-pickup-relic"
+    ],
+    "mechanism": [
+      "sfx-crate-break",
+      "sfx-barrel-boom",
+      "sfx-stele-chime",
+      "sfx-bridge-gate"
+    ],
+    "biome": [
+      "sfx-step-stone",
+      "sfx-step-grass"
+    ]
+  }
+}

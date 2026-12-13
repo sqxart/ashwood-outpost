@@ -1,0 +1,1171 @@
+{
+  "version": 1,
+  "trackCount": 35,
+  "formats": [
+    "ogg",
+    "webm",
+    "m4a"
+  ],
+  "kenneyPacks": {
+    "impact-sounds": {
+      "pageUrl": "https://kenney.nl/assets/impact-sounds",
+      "zipSha256": "029d734af1582474edf3a694d1b0cebc97c1c152f2f39fa34d4c2bafc5de77f8",
+      "license": "CC0-1.0"
+    },
+    "rpg-audio": {
+      "pageUrl": "https://kenney.nl/assets/rpg-audio",
+      "zipSha256": "6dbeaf8544da958d8f2adcb4a4a4b76c1ade34a05f8ab9edccd327da7375f38b",
+      "license": "CC0-1.0"
+    },
+    "interface-sounds": {
+      "pageUrl": "https://kenney.nl/assets/interface-sounds",
+      "zipSha256": "f2193d072726d6758a5f7871b2dcc54dcce0d5c35c6f0a62f92549b327c81232",
+      "license": "CC0-1.0"
+    },
+    "sci-fi-sounds": {
+      "pageUrl": "https://kenney.nl/assets/sci-fi-sounds",
+      "zipSha256": "119340f351a5098ad814f78719438c0da355a9ce8a4c8a3af6a8d48aa3d49e04",
+      "license": "CC0-1.0"
+    }
+  },
+  "tracks": [
+    {
+      "id": "bgm-hub",
+      "category": "bgm",
+      "title": "Hub Theme",
+      "sourceType": "original-ai-pipeline",
+      "license": "CC-BY-NC-4.0 (Project Original AI Pipeline)",
+      "author": "Ashwood Outpost",
+      "sourceUrl": "internal://project-bgm-pipeline",
+      "preservedOriginalOggWebm": true,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/bgm-hub.ogg",
+          "bytes": 220340,
+          "sha256": "5eaf49e2be8f4cdae45e81b9588c77fe805537a96a69d9e512983505f6b3e186",
+          "durationSec": 30.0
+        },
+        "webm": {
+          "path": "public/assets/audio/bgm-hub.webm",
+          "bytes": 297015,
+          "sha256": "a71267fe6cc5e9b0c67d049312ec3b198825b9bac7dec20e5bb4c3fb35345d83",
+          "durationSec": 30.008
+        },
+        "m4a": {
+          "path": "public/assets/audio/bgm-hub.m4a",
+          "bytes": 246779,
+          "sha256": "e5074933fd9bdcb034d886a029f26fd71494d2cf79c624e06b9b3631863a056b",
+          "durationSec": 30.0
+        }
+      }
+    },
+    {
+      "id": "bgm-explore",
+      "category": "bgm",
+      "title": "Exploration Theme",
+      "sourceType": "original-ai-pipeline",
+      "license": "CC-BY-NC-4.0 (Project Original AI Pipeline)",
+      "author": "Ashwood Outpost",
+      "sourceUrl": "internal://project-bgm-pipeline",
+      "preservedOriginalOggWebm": true,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/bgm-explore.ogg",
+          "bytes": 235778,
+          "sha256": "8639d73909cd3a99e4ea21b34339fba1a2aab9e06960771232200a61bb470226",
+          "durationSec": 30.0
+        },
+        "webm": {
+          "path": "public/assets/audio/bgm-explore.webm",
+          "bytes": 292140,
+          "sha256": "71daa9297333abd709b38cde5401ad5c6b820898bf52751a17da239d950048c5",
+          "durationSec": 30.008
+        },
+        "m4a": {
+          "path": "public/assets/audio/bgm-explore.m4a",
+          "bytes": 247040,
+          "sha256": "86f7efafa9f468db72d3cd0a1a2e15763c78de096eca81757f413a0ef72df41b",
+          "durationSec": 30.0
+        }
+      }
+    },
+    {
+      "id": "bgm-combat",
+      "category": "bgm",
+      "title": "Combat Theme",
+      "sourceType": "original-ai-pipeline",
+      "license": "CC-BY-NC-4.0 (Project Original AI Pipeline)",
+      "author": "Ashwood Outpost",
+      "sourceUrl": "internal://project-bgm-pipeline",
+      "preservedOriginalOggWebm": true,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/bgm-combat.ogg",
+          "bytes": 235326,
+          "sha256": "ecdf3afff218035e7dcd6c9d74d284b5733cbb7af1f51a00d8bf08c75ab62167",
+          "durationSec": 30.0
+        },
+        "webm": {
+          "path": "public/assets/audio/bgm-combat.webm",
+          "bytes": 258563,
+          "sha256": "dd8dae56aafcdc2e02731479adc6e484c43767579fee794afa6d728ad0184cd6",
+          "durationSec": 30.008
+        },
+        "m4a": {
+          "path": "public/assets/audio/bgm-combat.m4a",
+          "bytes": 246809,
+          "sha256": "ff6e7aaeb772548c2a70d891390d4b639e5e7da0fb42c825e3dea429d0ce7e04",
+          "durationSec": 30.0
+        }
+      }
+    },
+    {
+      "id": "bgm-boss",
+      "category": "bgm",
+      "title": "Boss Theme",
+      "sourceType": "original-ai-pipeline",
+      "license": "CC-BY-NC-4.0 (Project Original AI Pipeline)",
+      "author": "Ashwood Outpost",
+      "sourceUrl": "internal://project-bgm-pipeline",
+      "preservedOriginalOggWebm": true,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/bgm-boss.ogg",
+          "bytes": 205408,
+          "sha256": "879b29346de1a1cdcc3f5d91fd10fba3c66c6832aea3a4ec52fbbec6d6e03f2f",
+          "durationSec": 30.0
+        },
+        "webm": {
+          "path": "public/assets/audio/bgm-boss.webm",
+          "bytes": 257545,
+          "sha256": "b707dc50a2188619cc6bb39e6dce35cbed64b925b78eb512a733f680329130ab",
+          "durationSec": 30.008
+        },
+        "m4a": {
+          "path": "public/assets/audio/bgm-boss.m4a",
+          "bytes": 246743,
+          "sha256": "ba39ae01834d51224db65773b738d688e1ddd53f1554b3ed67f8d51b8f338aaf",
+          "durationSec": 30.0
+        }
+      }
+    },
+    {
+      "id": "amb-ashwood",
+      "category": "ambience",
+      "title": "Forest Ambience (Ludum Dare 29)",
+      "sourceType": "opengameart-cc0",
+      "license": "CC0-1.0",
+      "author": "Rick Hoppmann",
+      "sourceUrl": "https://opengameart.org/",
+      "preservedOriginalOggWebm": true,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/amb-ashwood.ogg",
+          "bytes": 89213,
+          "sha256": "c785e3159adf5e92593778a91ba799944371b619e57dd8906104e4af4dbe30c1",
+          "durationSec": 14.0
+        },
+        "webm": {
+          "path": "public/assets/audio/amb-ashwood.webm",
+          "bytes": 86690,
+          "sha256": "4918a2d232532e816a1476f9fd21f5b2edb8e6b258759fb9743909f444222f79",
+          "durationSec": 14.008
+        },
+        "m4a": {
+          "path": "public/assets/audio/amb-ashwood.m4a",
+          "bytes": 87978,
+          "sha256": "0cacb7fcae1fc6c74d9a00501f3facd4208a69df6bd0e0ba7b366401324f3f92",
+          "durationSec": 14.0
+        }
+      }
+    },
+    {
+      "id": "amb-autumn",
+      "category": "ambience",
+      "sourceType": "procedural-dsp",
+      "license": "CC0-1.0",
+      "author": "Ashwood Outpost Procedural DSP",
+      "sourceUrl": "internal://ashwood-outpost/procedural-dsp",
+      "preservedOriginalOggWebm": false,
+      "dspRecipe": "multi-layer slow-LFO 180-1100 Hz pink-noise wind with sparse dry-leaf grains",
+      "seed": 4101,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/amb-autumn.ogg",
+          "bytes": 47838,
+          "sha256": "0cd839415953d19820633ace741589dbd87d31e8296a4e5cfcf8905e860c4279",
+          "durationSec": 8.0
+        },
+        "webm": {
+          "path": "public/assets/audio/amb-autumn.webm",
+          "bytes": 47510,
+          "sha256": "85bef04123e83e6c0786b6f5cd9c6222cc5f6b102bcc91f935a9ac2df52b9f56",
+          "durationSec": 8.008
+        },
+        "m4a": {
+          "path": "public/assets/audio/amb-autumn.m4a",
+          "bytes": 49186,
+          "sha256": "d958ea7d8f06b940ba1b01b3ab138217aa11c51604ee9d28aaf77bb092678331",
+          "durationSec": 8.0
+        }
+      }
+    },
+    {
+      "id": "amb-mycelia",
+      "category": "ambience",
+      "sourceType": "procedural-dsp",
+      "license": "CC0-1.0",
+      "author": "Ashwood Outpost Procedural DSP",
+      "sourceUrl": "internal://ashwood-outpost/procedural-dsp",
+      "preservedOriginalOggWebm": false,
+      "dspRecipe": "warm 80-450 Hz wetland air, four soft water-drop/bubble events and decayed echoes",
+      "seed": 4102,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/amb-mycelia.ogg",
+          "bytes": 37175,
+          "sha256": "544941ff70ded76786eb47bd1b362f2890b87cf6d1f2e7333410fd0d43e5f090",
+          "durationSec": 8.0
+        },
+        "webm": {
+          "path": "public/assets/audio/amb-mycelia.webm",
+          "bytes": 41763,
+          "sha256": "db8608d9182404abeeaa31d919a5cb981d9bdf8a962027009be786bb3aa4bdf3",
+          "durationSec": 8.008
+        },
+        "m4a": {
+          "path": "public/assets/audio/amb-mycelia.m4a",
+          "bytes": 48791,
+          "sha256": "0475515d6f7994e8ffdd927b4a896472f78e7ea71556e463837b27abafc91f0e",
+          "durationSec": 8.0
+        }
+      }
+    },
+    {
+      "id": "amb-amethyst",
+      "category": "ambience",
+      "sourceType": "procedural-dsp",
+      "license": "CC0-1.0",
+      "author": "Ashwood Outpost Procedural DSP",
+      "sourceUrl": "internal://ashwood-outpost/procedural-dsp",
+      "preservedOriginalOggWebm": false,
+      "dspRecipe": "low cave-air resonance with slowly breathing 220/330/495 Hz crystal partials",
+      "seed": 4103,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/amb-amethyst.ogg",
+          "bytes": 24868,
+          "sha256": "cd2a39bfa072e59955bcf12956580bd8df12fd1f097f5dd502fb3c4889c38b8c",
+          "durationSec": 8.0
+        },
+        "webm": {
+          "path": "public/assets/audio/amb-amethyst.webm",
+          "bytes": 41891,
+          "sha256": "ed7b8db8a5d3099598acaeab13f7e8b055dafa2efa4cd858d54b21ce898bfe54",
+          "durationSec": 8.008
+        },
+        "m4a": {
+          "path": "public/assets/audio/amb-amethyst.m4a",
+          "bytes": 48445,
+          "sha256": "3d9048ee7403c716411c89f17d4e09006c7281ca1bcdeb55378a556cbc011bd5",
+          "durationSec": 8.0
+        }
+      }
+    },
+    {
+      "id": "amb-underground",
+      "category": "ambience",
+      "sourceType": "procedural-dsp",
+      "license": "CC0-1.0",
+      "author": "Ashwood Outpost Procedural DSP",
+      "sourceUrl": "internal://ashwood-outpost/procedural-dsp",
+      "preservedOriginalOggWebm": false,
+      "dspRecipe": "60-260 Hz subterranean ventilation with three distant stone-wall water echoes",
+      "seed": 4104,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/amb-underground.ogg",
+          "bytes": 29761,
+          "sha256": "7fb4ee53611e2876370c1c3085ee45c709f001ead0d09f4653a5708c48fa6ffd",
+          "durationSec": 8.0
+        },
+        "webm": {
+          "path": "public/assets/audio/amb-underground.webm",
+          "bytes": 47977,
+          "sha256": "f6890bcf28699e2be074be2cdd9c2d16d88948c0d03cad6d5673e25bb3b57bce",
+          "durationSec": 8.008
+        },
+        "m4a": {
+          "path": "public/assets/audio/amb-underground.m4a",
+          "bytes": 48246,
+          "sha256": "62208224766825eb655dcff23c6f4a32834d489d196975dde5f7dcf10571d629",
+          "durationSec": 8.0
+        }
+      }
+    },
+    {
+      "id": "sfx-sword-1",
+      "category": "sfx",
+      "title": "RPG Sound Pack",
+      "sourceType": "opengameart-cc0",
+      "license": "CC0-1.0",
+      "author": "artisticdude",
+      "sourceUrl": "https://opengameart.org/content/rpg-sound-pack",
+      "preservedOriginalOggWebm": true,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-sword-1.ogg",
+          "bytes": 4482,
+          "sha256": "7976d72a21550b9530210f7bd77ca33a4cc4379a6189de27a840eb69fc38e40a",
+          "durationSec": 0.109896
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-sword-1.webm",
+          "bytes": 1342,
+          "sha256": "eddbb656544cc2269ae0bd2b571afd30667ab89224a24e9fda6dfcf5e7958bce",
+          "durationSec": 0.117
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-sword-1.m4a",
+          "bytes": 1985,
+          "sha256": "8bc7c842d2fead68c21f958321c0f7a2a27324059ca2357688901c8287024f07",
+          "durationSec": 0.107229
+        }
+      }
+    },
+    {
+      "id": "sfx-sword-2",
+      "category": "sfx",
+      "title": "RPG Sound Pack",
+      "sourceType": "opengameart-cc0",
+      "license": "CC0-1.0",
+      "author": "artisticdude",
+      "sourceUrl": "https://opengameart.org/content/rpg-sound-pack",
+      "preservedOriginalOggWebm": true,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-sword-2.ogg",
+          "bytes": 4250,
+          "sha256": "4da8dbc251a9c277bb9dad922c54e1063b222351d58871e7b70fbd14cefe6a04",
+          "durationSec": 0.080646
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-sword-2.webm",
+          "bytes": 1190,
+          "sha256": "7cdf9ce2cdf5d5b5376e885041508f53ca88a75b5fb3d2d76960e59963797282",
+          "durationSec": 0.088
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-sword-2.m4a",
+          "bytes": 1714,
+          "sha256": "c81a3e9f3df87763d3e61d2ef4513232bd6732c4ff514e0f6ea12d3e17225d85",
+          "durationSec": 0.077979
+        }
+      }
+    },
+    {
+      "id": "sfx-sword-3",
+      "category": "sfx",
+      "title": "RPG Sound Pack",
+      "sourceType": "opengameart-cc0",
+      "license": "CC0-1.0",
+      "author": "artisticdude",
+      "sourceUrl": "https://opengameart.org/content/rpg-sound-pack",
+      "preservedOriginalOggWebm": true,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-sword-3.ogg",
+          "bytes": 4420,
+          "sha256": "14e8b23d813e280049112ecd8d7cb09151df0787cb505ca138f37608b3871632",
+          "durationSec": 0.091437
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-sword-3.webm",
+          "bytes": 1372,
+          "sha256": "da446a9433fa639cfa387fbec734907fe96887911283e78d2e5cdf4eeea128e6",
+          "durationSec": 0.099
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-sword-3.m4a",
+          "bytes": 1770,
+          "sha256": "7eb5f2e09b2b6cb98d87deaa4e1951fd2eb04f960a22ee2847ddc60d36af8886",
+          "durationSec": 0.088771
+        }
+      }
+    },
+    {
+      "id": "sfx-parry",
+      "category": "sfx",
+      "title": "RPG Sound Pack",
+      "sourceType": "opengameart-cc0",
+      "license": "CC0-1.0",
+      "author": "artisticdude",
+      "sourceUrl": "https://opengameart.org/content/rpg-sound-pack",
+      "preservedOriginalOggWebm": true,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-parry.ogg",
+          "bytes": 5632,
+          "sha256": "81676cf5c886cec89a8e41a9cea486fe8601eef0b52db6a862c6e3637b650cae",
+          "durationSec": 0.338208
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-parry.webm",
+          "bytes": 3112,
+          "sha256": "bd3d18562b2fc2e4d42d127cefc46ad4147c3c6f7388cead8a237c3f3c3d475d",
+          "durationSec": 0.346
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-parry.m4a",
+          "bytes": 3262,
+          "sha256": "7f162030f6157a4dbbc4327dedf5dcd6916ac4881cdae13af6348cc5a12ad184",
+          "durationSec": 0.335542
+        }
+      }
+    },
+    {
+      "id": "sfx-spell-fire",
+      "category": "sfx",
+      "sourceType": "kenney-cc0+procedural-dsp",
+      "license": "CC0-1.0",
+      "author": "Kenney (kenney.nl) / Ashwood Outpost Procedural DSP",
+      "sourceUrl": "https://kenney.nl/assets/sci-fi-sounds",
+      "preservedOriginalOggWebm": false,
+      "kenneyPack": "sci-fi-sounds",
+      "sourceFiles": [
+        "Audio/thrusterFire_001.ogg"
+      ],
+      "packSha256": "119340f351a5098ad814f78719438c0da355a9ce8a4c8a3af6a8d48aa3d49e04",
+      "dspRecipe": "150->52 Hz impact sweep plus sparse high-passed 1800 Hz spark bursts over a band-limited thruster",
+      "seed": 2104,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-spell-fire.ogg",
+          "bytes": 13472,
+          "sha256": "ba61bab62c3bb61d4828bee167c669c7fe0c05dc0b424c63b90b3043e5e3a7c2",
+          "durationSec": 0.85
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-spell-fire.webm",
+          "bytes": 9106,
+          "sha256": "23bee2d4c0a717fc1ff22e178dc72e35e036d0fbd7dfb0a4ed015611d82c981c",
+          "durationSec": 0.858
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-spell-fire.m4a",
+          "bytes": 6482,
+          "sha256": "e73c957aa76f4305053123469502116cfab74556dd802cd9833ee9f813a2656f",
+          "durationSec": 0.85
+        }
+      }
+    },
+    {
+      "id": "sfx-spell-frost",
+      "category": "sfx",
+      "sourceType": "kenney-cc0+procedural-dsp",
+      "license": "CC0-1.0",
+      "author": "Kenney (kenney.nl) / Ashwood Outpost Procedural DSP",
+      "sourceUrl": "https://kenney.nl/assets/impact-sounds",
+      "preservedOriginalOggWebm": false,
+      "kenneyPack": "impact-sounds",
+      "sourceFiles": [
+        "Audio/impactGlass_light_002.ogg"
+      ],
+      "packSha256": "029d734af1582474edf3a694d1b0cebc97c1c152f2f39fa34d4c2bafc5de77f8",
+      "dspRecipe": "dense 2200-6800 Hz crystal grains plus narrow cold-air sweep 4500->1400 Hz",
+      "seed": 2105,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-spell-frost.ogg",
+          "bytes": 8553,
+          "sha256": "8d23b590d436b41fcbfa0801f5d1d317f63e284e206a9dc4a1a07c7860ebcce9",
+          "durationSec": 0.46
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-spell-frost.webm",
+          "bytes": 6380,
+          "sha256": "e90f58659938bb60ff11bf7443dd323963fea3b19ebd57129cc4df96852316c3",
+          "durationSec": 0.468
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-spell-frost.m4a",
+          "bytes": 4029,
+          "sha256": "03b81e08d31c69c12bf2291157882e294785b6a477e5682b972f8735f4f8d32a",
+          "durationSec": 0.46
+        }
+      }
+    },
+    {
+      "id": "sfx-spell-lightning",
+      "category": "sfx",
+      "sourceType": "procedural-dsp",
+      "license": "CC0-1.0",
+      "author": "Ashwood Outpost Procedural DSP",
+      "sourceUrl": "internal://ashwood-outpost/procedural-dsp",
+      "preservedOriginalOggWebm": false,
+      "dspRecipe": "180 ms multi-burst high-passed arc and FM sparks followed by 60-380 Hz modulated pink-noise thunder",
+      "seed": 3101,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-spell-lightning.ogg",
+          "bytes": 9193,
+          "sha256": "d0c5af948a7c4a55886213de0ac11221af7d78b66d7cdf04221d41024742eb58",
+          "durationSec": 0.95
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-spell-lightning.webm",
+          "bytes": 6407,
+          "sha256": "083f08ba62c0a274d1cc6750afada36940c7ff58d04a41b8ca032e4c698b312a",
+          "durationSec": 0.958
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-spell-lightning.m4a",
+          "bytes": 6696,
+          "sha256": "e29149671d1730272040a5f2845cc37353b0fbf7c4672ffcd5c2505b4a7116cf",
+          "durationSec": 0.95
+        }
+      }
+    },
+    {
+      "id": "sfx-spell-wind",
+      "category": "sfx",
+      "sourceType": "procedural-dsp",
+      "license": "CC0-1.0",
+      "author": "Ashwood Outpost Procedural DSP",
+      "sourceUrl": "internal://ashwood-outpost/procedural-dsp",
+      "preservedOriginalOggWebm": false,
+      "dspRecipe": "two time-varying resonant pink-noise bands 420->1650->520 Hz and 1100->2800->900 Hz",
+      "seed": 3102,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-spell-wind.ogg",
+          "bytes": 6952,
+          "sha256": "c4581311cc5cf531a87913cef0224a3601aa8d8a26c8400329efb46e3bbf40ca",
+          "durationSec": 0.85
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-spell-wind.webm",
+          "bytes": 6747,
+          "sha256": "d3db28ecb1a82e8d91790d75f7dc80a3956bc1ffaee052526e941ff3468f4384",
+          "durationSec": 0.858
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-spell-wind.m4a",
+          "bytes": 6300,
+          "sha256": "cd922212b15f01e46e9fcd66ff9546f61067c652d9d7764df756812c9698bdfc",
+          "durationSec": 0.85
+        }
+      }
+    },
+    {
+      "id": "sfx-spell-plant",
+      "category": "sfx",
+      "sourceType": "procedural-dsp",
+      "license": "CC0-1.0",
+      "author": "Ashwood Outpost Procedural DSP",
+      "sourceUrl": "internal://ashwood-outpost/procedural-dsp",
+      "preservedOriginalOggWebm": false,
+      "dspRecipe": "260->95 Hz resonant vine pluck, a second strike delayed 90 ms, and 900-4200 Hz leaf burst",
+      "seed": 3103,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-spell-plant.ogg",
+          "bytes": 9476,
+          "sha256": "383522f767a0e47e390c7358b67852848c047947dcd98c5fdbae9b0fa6befde3",
+          "durationSec": 0.78
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-spell-plant.webm",
+          "bytes": 5561,
+          "sha256": "a76e22403f04af1d20a23cd0560cf2376eb390880084ffbffd4361474edc6fc6",
+          "durationSec": 0.788
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-spell-plant.m4a",
+          "bytes": 6024,
+          "sha256": "df30a2719c839e5f65f4e9d7917e79e28c014b5774daf3a1a35a2e9227ff34af",
+          "durationSec": 0.78
+        }
+      }
+    },
+    {
+      "id": "sfx-spell-shadow",
+      "category": "sfx",
+      "title": "RPG Sound Pack",
+      "sourceType": "opengameart-cc0",
+      "license": "CC0-1.0",
+      "author": "artisticdude",
+      "sourceUrl": "https://opengameart.org/content/rpg-sound-pack",
+      "preservedOriginalOggWebm": true,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-spell-shadow.ogg",
+          "bytes": 6070,
+          "sha256": "83c79d238e7058d1f95308d120606765e203ef4055aa286044a2982149c3a284",
+          "durationSec": 0.385792
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-spell-shadow.webm",
+          "bytes": 3220,
+          "sha256": "a5730f76e9766033c955ca8955c7489fbb769d4658ea0334b79073168aca24c9",
+          "durationSec": 0.393
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-spell-shadow.m4a",
+          "bytes": 3598,
+          "sha256": "fcd3aadfd43e46b11e1fb3f4d0953384b399a07ab8decfb79c4ab6256740e928",
+          "durationSec": 0.383125
+        }
+      }
+    },
+    {
+      "id": "sfx-spell-space",
+      "category": "sfx",
+      "sourceType": "kenney-cc0+procedural-dsp",
+      "license": "CC0-1.0",
+      "author": "Kenney (kenney.nl) / Ashwood Outpost Procedural DSP",
+      "sourceUrl": "https://kenney.nl/assets/sci-fi-sounds",
+      "preservedOriginalOggWebm": false,
+      "kenneyPack": "sci-fi-sounds",
+      "sourceFiles": [
+        "Audio/forceField_001.ogg"
+      ],
+      "packSha256": "119340f351a5098ad814f78719438c0da355a9ce8a4c8a3af6a8d48aa3d49e04",
+      "dspRecipe": "exponential gravity sweep 460->130->620 Hz with soft harmonic trail and gated reversed field",
+      "seed": 2106,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-spell-space.ogg",
+          "bytes": 7747,
+          "sha256": "bfa1ac83d342228e9d3b4220fa050bfe7397f33a4492f38eda8e1f83c7cc46e5",
+          "durationSec": 0.72
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-spell-space.webm",
+          "bytes": 6956,
+          "sha256": "a65f8c2a517a2b7b4c36be3c10bd1db8a6f22b7e44fff6f5129676bd1d022716",
+          "durationSec": 0.728
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-spell-space.m4a",
+          "bytes": 5502,
+          "sha256": "9b2742e6214960091315a4a8ebfed012a5f8bc8453d1579c379222bdf55c966a",
+          "durationSec": 0.72
+        }
+      }
+    },
+    {
+      "id": "sfx-resonance",
+      "category": "sfx",
+      "sourceType": "kenney-cc0+procedural-dsp",
+      "license": "CC0-1.0",
+      "author": "Kenney (kenney.nl) / Ashwood Outpost Procedural DSP",
+      "sourceUrl": "https://kenney.nl/assets/sci-fi-sounds",
+      "preservedOriginalOggWebm": false,
+      "kenneyPack": "sci-fi-sounds",
+      "sourceFiles": [
+        "Audio/forceField_001.ogg"
+      ],
+      "packSha256": "119340f351a5098ad814f78719438c0da355a9ce8a4c8a3af6a8d48aa3d49e04",
+      "dspRecipe": "dual crystal sweeps 392->587 Hz and 587->880 Hz with 6 Hz vibrato and exponential decay",
+      "seed": 2103,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-resonance.ogg",
+          "bytes": 6026,
+          "sha256": "db645e8221ee4e773dbbe0b67cb511b06c78ea9c80b7a3d35edb991034ea2c3d",
+          "durationSec": 0.65
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-resonance.webm",
+          "bytes": 5413,
+          "sha256": "95a1e29ade3c8cbfa37ba9cd05729ccca373a5da8a3fe0e95ad225e7be6a25e4",
+          "durationSec": 0.658
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-resonance.m4a",
+          "bytes": 5122,
+          "sha256": "211a98f2d57d7bfb64e2f99741821fe2cd890f858421699b66c0b621d66538a7",
+          "durationSec": 0.65
+        }
+      }
+    },
+    {
+      "id": "sfx-hit-light",
+      "category": "sfx",
+      "sourceType": "kenney-cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney (kenney.nl) / Ashwood Outpost",
+      "sourceUrl": "https://kenney.nl/assets/impact-sounds",
+      "preservedOriginalOggWebm": false,
+      "kenneyPack": "impact-sounds",
+      "sourceFiles": [
+        "Audio/impactPunch_medium_000.ogg"
+      ],
+      "packSha256": "029d734af1582474edf3a694d1b0cebc97c1c152f2f39fa34d4c2bafc5de77f8",
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-hit-light.ogg",
+          "bytes": 5794,
+          "sha256": "903dccbb04468a71043753adb84faecc30a0f812e9598e88a3d455fd04752415",
+          "durationSec": 0.28
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-hit-light.webm",
+          "bytes": 2345,
+          "sha256": "84a125ff8d404179c6128b9d758874ec5b3dc09b93f0ab79898eaf80195c747f",
+          "durationSec": 0.288
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-hit-light.m4a",
+          "bytes": 2783,
+          "sha256": "45e773724bfa6c30c9cacbb9dbf3d1d536ed47dff451e3e599253f9765ceec8b",
+          "durationSec": 0.28
+        }
+      }
+    },
+    {
+      "id": "sfx-hit-heavy",
+      "category": "sfx",
+      "sourceType": "kenney-cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney (kenney.nl) / Ashwood Outpost",
+      "sourceUrl": "https://kenney.nl/assets/impact-sounds",
+      "preservedOriginalOggWebm": false,
+      "kenneyPack": "impact-sounds",
+      "sourceFiles": [
+        "Audio/impactPunch_heavy_001.ogg"
+      ],
+      "packSha256": "029d734af1582474edf3a694d1b0cebc97c1c152f2f39fa34d4c2bafc5de77f8",
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-hit-heavy.ogg",
+          "bytes": 7079,
+          "sha256": "6490f1f325001a4ef11b8a19c3e027c02f558b332e698b3400d5be20f572cce1",
+          "durationSec": 0.45
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-hit-heavy.webm",
+          "bytes": 3313,
+          "sha256": "12743672b19896c8e2e879c20c2c21a707dc30b14cbb7cd38fce0124a58d6eaa",
+          "durationSec": 0.458
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-hit-heavy.m4a",
+          "bytes": 3848,
+          "sha256": "fc8234137534e3d8c58e7aa8355e5c066840d6854cfde18f662701fdafe7b0e0",
+          "durationSec": 0.45
+        }
+      }
+    },
+    {
+      "id": "sfx-hit-armor",
+      "category": "sfx",
+      "sourceType": "kenney-cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney (kenney.nl) / Ashwood Outpost",
+      "sourceUrl": "https://kenney.nl/assets/impact-sounds",
+      "preservedOriginalOggWebm": false,
+      "kenneyPack": "impact-sounds",
+      "sourceFiles": [
+        "Audio/impactMetal_heavy_001.ogg",
+        "Audio/impactPlate_medium_001.ogg"
+      ],
+      "packSha256": "029d734af1582474edf3a694d1b0cebc97c1c152f2f39fa34d4c2bafc5de77f8",
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-hit-armor.ogg",
+          "bytes": 6765,
+          "sha256": "169a10a287262cbc59d1c60bc83357812ea0edf1993abcb1b5af3256235dde0c",
+          "durationSec": 0.38
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-hit-armor.webm",
+          "bytes": 2930,
+          "sha256": "757c2da9a572a765d9c96ed6033d3bdba572f6223b0326afe0ff50d1d4db53ca",
+          "durationSec": 0.388
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-hit-armor.m4a",
+          "bytes": 3425,
+          "sha256": "61f6c20a46bbf587f503fe573523753c00e5c53fcfb656c9bc7a277fc0c94eea",
+          "durationSec": 0.38
+        }
+      }
+    },
+    {
+      "id": "sfx-stagger-break",
+      "category": "sfx",
+      "sourceType": "kenney-cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney (kenney.nl) / Ashwood Outpost",
+      "sourceUrl": "https://kenney.nl/assets/impact-sounds",
+      "preservedOriginalOggWebm": false,
+      "kenneyPack": "impact-sounds",
+      "sourceFiles": [
+        "Audio/impactGlass_heavy_001.ogg",
+        "Audio/impactBell_heavy_000.ogg"
+      ],
+      "packSha256": "029d734af1582474edf3a694d1b0cebc97c1c152f2f39fa34d4c2bafc5de77f8",
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-stagger-break.ogg",
+          "bytes": 9740,
+          "sha256": "4224e5c42b7468a63591c90fea88804f4dcf1f54e7a1a9a29fa4586872733c3d",
+          "durationSec": 0.95
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-stagger-break.webm",
+          "bytes": 7300,
+          "sha256": "8c42973692340a0447f4ccbf9013fcda25ad47f098b8802978a8fc1da287d049",
+          "durationSec": 0.958
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-stagger-break.m4a",
+          "bytes": 6961,
+          "sha256": "19f24ca254390a20d331e4055d430ba4a360462dddbd78172c1cfabb15b828b1",
+          "durationSec": 0.95
+        }
+      }
+    },
+    {
+      "id": "sfx-enemy-roar",
+      "category": "sfx",
+      "sourceType": "procedural-dsp",
+      "license": "CC0-1.0",
+      "author": "Ashwood Outpost Procedural DSP",
+      "sourceUrl": "internal://ashwood-outpost/procedural-dsp",
+      "preservedOriginalOggWebm": false,
+      "dspRecipe": "118->64 Hz jittered FM growl, 32 Hz amplitude modulation, 280/720 Hz formants and breath noise",
+      "seed": 3104,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-enemy-roar.ogg",
+          "bytes": 10508,
+          "sha256": "42df2ee432ee176ed35b9a7de12bcc2bdd2f0e5683fc7e99d416ae83c0f4f1e2",
+          "durationSec": 0.6
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-enemy-roar.webm",
+          "bytes": 4414,
+          "sha256": "cf657f5ce9554b00771e54d43eae1275024524052873bc85d8a762d103a876fe",
+          "durationSec": 0.608
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-enemy-roar.m4a",
+          "bytes": 4956,
+          "sha256": "6a3991bde56cb492778ac68b365c850cdd36a5837c46abe97aaa20e4ca4e3a5f",
+          "durationSec": 0.6
+        }
+      }
+    },
+    {
+      "id": "sfx-enemy-slime",
+      "category": "sfx",
+      "sourceType": "kenney-cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney (kenney.nl) / Ashwood Outpost",
+      "sourceUrl": "https://kenney.nl/assets/sci-fi-sounds",
+      "preservedOriginalOggWebm": false,
+      "kenneyPack": "sci-fi-sounds",
+      "sourceFiles": [
+        "Audio/slime_000.ogg"
+      ],
+      "packSha256": "119340f351a5098ad814f78719438c0da355a9ce8a4c8a3af6a8d48aa3d49e04",
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-enemy-slime.ogg",
+          "bytes": 10653,
+          "sha256": "b68bd1495b752148b952140b561d6314621a9adb3205163d34cd62212663d5e9",
+          "durationSec": 0.5
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-enemy-slime.webm",
+          "bytes": 6388,
+          "sha256": "2ea0a1817d1d4cf191a5bc9f4034e85b9764be531671ca88b1f7b909d8b9261b",
+          "durationSec": 0.508
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-enemy-slime.m4a",
+          "bytes": 4434,
+          "sha256": "dbb49b450aecbe91ea9cd964c3df0569a27c758f50b0c274710bcb32db419241",
+          "durationSec": 0.5
+        }
+      }
+    },
+    {
+      "id": "sfx-ui-confirm",
+      "category": "sfx",
+      "sourceType": "kenney-cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney (kenney.nl) / Ashwood Outpost",
+      "sourceUrl": "https://kenney.nl/assets/interface-sounds",
+      "preservedOriginalOggWebm": false,
+      "kenneyPack": "interface-sounds",
+      "sourceFiles": [
+        "Audio/confirmation_001.ogg"
+      ],
+      "packSha256": "f2193d072726d6758a5f7871b2dcc54dcce0d5c35c6f0a62f92549b327c81232",
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-ui-confirm.ogg",
+          "bytes": 4320,
+          "sha256": "094ed402452702d7fde97829704e55cd8d8565fccd1924a520a08c1258e8772a",
+          "durationSec": 0.24
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-ui-confirm.webm",
+          "bytes": 2581,
+          "sha256": "78b069b47756752833ebe52bc0bfd08e7256d65e59aecf2e144a4d4b2463b3b2",
+          "durationSec": 0.248
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-ui-confirm.m4a",
+          "bytes": 2397,
+          "sha256": "6962e93f85e28ef351447592013327189b0b657be40a32ced9dffaaef288a342",
+          "durationSec": 0.24
+        }
+      }
+    },
+    {
+      "id": "sfx-pickup-relic",
+      "category": "sfx",
+      "sourceType": "kenney-cc0+procedural-dsp",
+      "license": "CC0-1.0",
+      "author": "Kenney (kenney.nl) / Ashwood Outpost Procedural DSP",
+      "sourceUrl": "https://kenney.nl/assets/interface-sounds",
+      "preservedOriginalOggWebm": false,
+      "kenneyPack": "interface-sounds",
+      "sourceFiles": [
+        "Audio/glass_004.ogg"
+      ],
+      "packSha256": "f2193d072726d6758a5f7871b2dcc54dcce0d5c35c6f0a62f92549b327c81232",
+      "dspRecipe": "D5/F#5/A5/D6 crystal harp arpeggio, 75 ms spacing, fundamental plus 2x/3x soft harmonics, exponential envelope and low-pass",
+      "seed": 2101,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-pickup-relic.ogg",
+          "bytes": 7500,
+          "sha256": "57a05988893b4227d1cb1e2ef47a2337a8a4db700ff83683ac4945f44e5afd82",
+          "durationSec": 0.82
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-pickup-relic.webm",
+          "bytes": 10323,
+          "sha256": "ab40dca41c59a39daa4c06742df72f383abf1f0c14a55dc80cce103fa3ffa6d4",
+          "durationSec": 0.828
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-pickup-relic.m4a",
+          "bytes": 6243,
+          "sha256": "4dfaca2e1d84e7b039b9541e6c9e12b8ee24b6b3914347afbb4c6a7695ae198d",
+          "durationSec": 0.82
+        }
+      }
+    },
+    {
+      "id": "sfx-crate-break",
+      "category": "sfx",
+      "sourceType": "kenney-cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney (kenney.nl) / Ashwood Outpost",
+      "sourceUrl": "https://kenney.nl/assets/impact-sounds",
+      "preservedOriginalOggWebm": false,
+      "kenneyPack": "impact-sounds",
+      "sourceFiles": [
+        "Audio/impactWood_heavy_002.ogg",
+        "Audio/impactPlank_medium_001.ogg"
+      ],
+      "packSha256": "029d734af1582474edf3a694d1b0cebc97c1c152f2f39fa34d4c2bafc5de77f8",
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-crate-break.ogg",
+          "bytes": 6723,
+          "sha256": "3ee8af83704b536f7bb7c70d5602a41559f4b8afeb2268380d7e42b2b0a19082",
+          "durationSec": 0.42
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-crate-break.webm",
+          "bytes": 3423,
+          "sha256": "03902588aaa919f5489cc82f48c3a61c83956cae0d6efee81d9508b15e327212",
+          "durationSec": 0.428
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-crate-break.m4a",
+          "bytes": 3762,
+          "sha256": "ea08ac2ae277b98376531262a13d127f3d739389660d0dcdba5a5863709c6e01",
+          "durationSec": 0.42
+        }
+      }
+    },
+    {
+      "id": "sfx-barrel-boom",
+      "category": "sfx",
+      "sourceType": "kenney-cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney (kenney.nl) / Ashwood Outpost",
+      "sourceUrl": "https://kenney.nl/assets/sci-fi-sounds",
+      "preservedOriginalOggWebm": false,
+      "kenneyPack": "sci-fi-sounds",
+      "sourceFiles": [
+        "Audio/explosionCrunch_000.ogg",
+        "Audio/lowFrequency_explosion_000.ogg"
+      ],
+      "packSha256": "119340f351a5098ad814f78719438c0da355a9ce8a4c8a3af6a8d48aa3d49e04",
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-barrel-boom.ogg",
+          "bytes": 10815,
+          "sha256": "74d51045949e7dfe1bf930564b9ca51df4ead853cade0e2aa52f0a81534d1327",
+          "durationSec": 0.95
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-barrel-boom.webm",
+          "bytes": 5999,
+          "sha256": "f1a6a35c23a523dca88f4a0fbeb006df119ccbbb1f39919763c3b901a22c72b8",
+          "durationSec": 0.958
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-barrel-boom.m4a",
+          "bytes": 6833,
+          "sha256": "3422561db70febce5b5e05f32173d062ea62d279d7685fdd53e151b304a187a9",
+          "durationSec": 0.95
+        }
+      }
+    },
+    {
+      "id": "sfx-stele-chime",
+      "category": "sfx",
+      "sourceType": "kenney-cc0+procedural-dsp",
+      "license": "CC0-1.0",
+      "author": "Kenney (kenney.nl) / Ashwood Outpost Procedural DSP",
+      "sourceUrl": "https://kenney.nl/assets/impact-sounds",
+      "preservedOriginalOggWebm": false,
+      "kenneyPack": "impact-sounds",
+      "sourceFiles": [
+        "Audio/impactBell_heavy_000.ogg"
+      ],
+      "packSha256": "029d734af1582474edf3a694d1b0cebc97c1c152f2f39fa34d4c2bafc5de77f8",
+      "dspRecipe": "220 Hz stele fundamental with 2.0x/2.76x/4.07x bell partials plus 329.63/659.25 Hz fifth, 8 ms attack and slow exponential decay",
+      "seed": 2102,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-stele-chime.ogg",
+          "bytes": 6885,
+          "sha256": "8854a8f994fbd31894c3176a68516d912ae43c410075952850ad18cf63b226a2",
+          "durationSec": 1.15
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-stele-chime.webm",
+          "bytes": 7643,
+          "sha256": "9464f073c7852be0843d9886b9d648777ad1d066b550fef31372e211b81adcf4",
+          "durationSec": 1.158
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-stele-chime.m4a",
+          "bytes": 8098,
+          "sha256": "56fde305b63e3fb9384ae352c93792fb1dbc2622ee9aba1f0fb568020907e1a7",
+          "durationSec": 1.15
+        }
+      }
+    },
+    {
+      "id": "sfx-bridge-gate",
+      "category": "sfx",
+      "title": "RPG Sound Pack",
+      "sourceType": "opengameart-cc0",
+      "license": "CC0-1.0",
+      "author": "artisticdude",
+      "sourceUrl": "https://opengameart.org/content/rpg-sound-pack",
+      "preservedOriginalOggWebm": true,
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-bridge-gate.ogg",
+          "bytes": 8899,
+          "sha256": "00d16b50151f1f22b4189afb47c691e5f40765b93162b25814560c9d85e318fe",
+          "durationSec": 0.712333
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-bridge-gate.webm",
+          "bytes": 5544,
+          "sha256": "adad433a8aa154ff26248216d355839426ef069d39897444b040a3da50d1f649",
+          "durationSec": 0.72
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-bridge-gate.m4a",
+          "bytes": 5654,
+          "sha256": "4028990665dcdac7eccf6e497308527cf365691ae7e980f0ca8df83830aaab33",
+          "durationSec": 0.709667
+        }
+      }
+    },
+    {
+      "id": "sfx-step-stone",
+      "category": "sfx",
+      "sourceType": "kenney-cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney (kenney.nl) / Ashwood Outpost",
+      "sourceUrl": "https://kenney.nl/assets/impact-sounds",
+      "preservedOriginalOggWebm": false,
+      "kenneyPack": "impact-sounds",
+      "sourceFiles": [
+        "Audio/footstep_concrete_001.ogg"
+      ],
+      "packSha256": "029d734af1582474edf3a694d1b0cebc97c1c152f2f39fa34d4c2bafc5de77f8",
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-step-stone.ogg",
+          "bytes": 4600,
+          "sha256": "c8560b7fff6fcb9fa718d17a409b11aa68bd84440d32a55b406ed25c41ee6361",
+          "durationSec": 0.12
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-step-stone.webm",
+          "bytes": 2051,
+          "sha256": "052448f5db80a66b9779b0fc53f800b6c45b55747b0999ca2a39fa446b26fb12",
+          "durationSec": 0.128
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-step-stone.m4a",
+          "bytes": 1620,
+          "sha256": "afbfaaadda5bc6c3d426a6135f631f6218af4d49c7850b5383eedcc06a32d0c4",
+          "durationSec": 0.12
+        }
+      }
+    },
+    {
+      "id": "sfx-step-grass",
+      "category": "sfx",
+      "sourceType": "kenney-cc0",
+      "license": "CC0-1.0",
+      "author": "Kenney (kenney.nl) / Ashwood Outpost",
+      "sourceUrl": "https://kenney.nl/assets/impact-sounds",
+      "preservedOriginalOggWebm": false,
+      "kenneyPack": "impact-sounds",
+      "sourceFiles": [
+        "Audio/footstep_grass_004.ogg"
+      ],
+      "packSha256": "029d734af1582474edf3a694d1b0cebc97c1c152f2f39fa34d4c2bafc5de77f8",
+      "files": {
+        "ogg": {
+          "path": "public/assets/audio/sfx/sfx-step-grass.ogg",
+          "bytes": 5492,
+          "sha256": "9b3f4b332b24391a8d87f2e3779996505813aa5aff6aa0a8cfb298d2b2a0e59d",
+          "durationSec": 0.24
+        },
+        "webm": {
+          "path": "public/assets/audio/sfx/sfx-step-grass.webm",
+          "bytes": 2714,
+          "sha256": "3fe7b58bbbc7f885bf2f2eeeb4b9416e23fcb27dc1b98b1a5e069764c8cd53d3",
+          "durationSec": 0.248
+        },
+        "m4a": {
+          "path": "public/assets/audio/sfx/sfx-step-grass.m4a",
+          "bytes": 2343,
+          "sha256": "4dab75d6178748238c05ef63f21ec17d5cc5b02d6319295dfc0670513e97da73",
+          "durationSec": 0.24
+        }
+      }
+    }
+  ]
+}

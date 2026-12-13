@@ -1,0 +1,13 @@
+.git
+node_modules
+data
+evidence
+generated
+dist-toy*
+*.log
+*.zip
+.env
+.env.*
+!.env.example
+tests
+docs

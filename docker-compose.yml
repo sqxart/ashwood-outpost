@@ -1,0 +1,26 @@
+services:
+  app:
+    build: .
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 15s
+    ports: ["127.0.0.1:${ASHWOOD_PORT:-63941}:${ASHWOOD_PORT:-63941}"]
+    environment:
+      - ASHWOOD_PORT=${ASHWOOD_PORT:-63941}
+      - ASHWOOD_BIND=0.0.0.0
+      - ASHWOOD_DATA_DIR=/data
+      - ASHWOOD_PROVIDER=${ASHWOOD_PROVIDER:-}
+      - ASHWOOD_MODEL=${ASHWOOD_MODEL:-}
+      - ASHWOOD_STRONG_MODEL=${ASHWOOD_STRONG_MODEL:-}
+      - ASHWOOD_FALLBACK_CHAIN=${ASHWOOD_FALLBACK_CHAIN:-}
+      - DASHSCOPE_API_KEY=${DASHSCOPE_API_KEY:-${ASHWOOD_API_KEY:-}}
+      - QIANWEN_TOKEN_PLAN_KEY=${QIANWEN_TOKEN_PLAN_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
+    volumes: ["ashwood-data:/data"]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  ashwood-data: {}

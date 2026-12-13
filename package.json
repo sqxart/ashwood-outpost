@@ -1,0 +1,16 @@
+{
+  "name": "ashwood-outpost",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node scripts/run-tests-guarded.mjs"
+  },
+  "dependencies": {
+    "quickjs-emscripten": "0.32.0",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.0"
+  }
+}

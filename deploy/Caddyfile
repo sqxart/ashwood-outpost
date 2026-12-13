@@ -1,0 +1,31 @@
+www.{$ASHWOOD_DOMAIN:example.com} {
+	redir https://{$ASHWOOD_DOMAIN:example.com}{uri} permanent
+}
+
+{$ASHWOOD_DOMAIN:example.com} {
+	encode zstd gzip
+	request_body {
+		max_size 32KiB
+	}
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+	handle /api/stream {
+		reverse_proxy app:63941 {
+			flush_interval -1
+		}
+	}
+	handle /assets/models/manifest.json {
+		header >Cache-Control "no-cache"
+		reverse_proxy app:63941
+	}
+	@assets path /assets/* /vendor/*
+	handle @assets {
+		header >Cache-Control "public, max-age=604800"
+		reverse_proxy app:63941
+	}
+	handle {
+		reverse_proxy app:63941
+	}
+}

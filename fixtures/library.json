@@ -1,0 +1,167 @@
+[
+  {
+    "supported": true,
+    "reason": "",
+    "spaceVersion": 2,
+    "name": "烬落火雨",
+    "description": "以指定位置为中心召唤超大范围火雨。火海持续燃烧4秒，每秒对区域内所有敌人与可破坏物造成5点伤害；同时两颗火球从高空落到火海两侧边缘，在真实落点留下火光。覆盖范围远超近身范围，但不追踪移动目标。火雨由天空落下：火场位于施放时选定的那一层地面，若其正上方被完整屋顶或楼板盖住（如大厅、地下顶棚下），雨被挡住，火场只留下无害雨区标记，全程不造成伤害；露台与野外开敞处照常燃烧。两颗火球都从天空垂直落下，途中遇到真实屋顶或楼板就撞顶熄灭，绝不穿顶；被挡住的火球不在屋内点亮火光。火场也不会伤害相同平面位置的楼上或地下目标。",
+    "source": "function step(view,event,memory){\n  const P=event?.elapsed??0;\n  const TIER=view.tier>=2?2:1;\n  const maxRange=TIER>=2?16:8;\n  const DPS=5, FDUR=4, RAD=4.5, BOLT=2;\n  const hero=view.hero;\n  const ops=[];\n  const tc=view.target||{x:hero.x+view.aim.x*6,y:hero.y+view.aim.y*6,z:hero.z};\n  // 收缩到射程内（按轴距收缩，保持方向）\n  const shrink=(x,y,cap)=>{\n    const dx=x-hero.x,dy=y-hero.y;\n    const ex=Math.max(Math.abs(dx)-cap,0)*Math.sign(dx||1);\n    const ey=Math.max(Math.abs(dy)-cap,0)*Math.sign(dy||1);\n    return {x:x-ex,y:y-ey};\n  };\n  const reach=maxRange-0.3;\n  const c0=shrink(tc.x,tc.y,reach);\n  const ctr={x:c0.x,y:c0.y};\n  // 火场只能落在施放时选定的这一层表面上\n  const SURF=tc.surfaceId;\n  const m=memory||{};\n  if(event.type==='cast'){\n    m.on=true;m.spawned=0;m.base=Math.max(0,tc.z??hero.z??0);\n    // 大范围持续火海：区域中心位于射程内，半径覆盖到射程外缘。\n    // 火雨来自天空，火场一律带天空暴露条件；正上方被完整屋顶/楼板盖住时雨被挡住，全程不伤害。\n    ops.push({type:'field',x:ctr.x,y:ctr.y,radius:RAD,damage:DPS,duration:FDUR,element:'fire',exposure:'sky',...(SURF?{surfaceId:SURF}:{})});\n    ops.push({type:'marker',tag:'rainzone',x:ctr.x,y:ctr.y,radius:RAD,duration:FDUR,element:'fire',...(SURF?{surfaceId:SURF}:{})});\n    // 火球落点：沿角色与区域中心方向，取能落在火海范围内的两个边缘点\n    const dx=ctr.x-hero.x,dy=ctr.y-hero.y,d=Math.hypot(dx,dy)||1;\n    const ux=dx/d,uy=dy/d;\n    const side=Math.min(RAD*0.75,2.6);\n    const pts=[];\n    pts.push([ctr.x+ux*side*0.5-uy*side,ctr.y+uy*side*0.5+ux*side]);\n    pts.push([ctr.x+ux*side*0.5+uy*side,ctr.y+uy*side*0.5-ux*side]);\n    m.bolts=pts.map(p=>{\n      const q=shrink(p[0],p[1],reach);\n      return [q.x,q.y];\n    });\n    return {ops,memory:m};\n  }\n  if(!m.on)return {ops,memory:m};\n\n  if(event.type==='tick'){\n    // 两颗火球从天空垂直下落（0.2秒与0.9秒）。起点按层高修正：相对火场层至少高出13格，\n    // 避免火球直接出现在屋面板内部；落点头顶若有完整屋顶/楼板，就真实撞在板顶面熄灭。\n    const times=[0.2,0.9];\n    if(m.spawned<2&&P>=times[m.spawned]-1e-6&&view.remainingPower>=BOLT-1e-6){\n      const idx=m.spawned,p=m.bolts[idx];\n      const base=(m.base!==undefined)?m.base:Math.max(0,tc.z??hero.z??0);\n      const startZ=Math.min(31,base+13+idx);\n      const gravity=8;\n      const vz=-Math.min(12,Math.sqrt(2*gravity*Math.max(0.6,startZ-base))+1);\n      ops.push({type:'projectile',tag:'rain'+(idx+1),x:p[0],y:p[1],worldZ:startZ,vx:0,vy:0,vz:vz,gravity:gravity,\n        damage:BOLT,radius:0.3,life:2.6,element:'fire'});\n      m.spawned=idx+1;\n    }\n    return {ops,memory:m};\n  }\n\n  if(event.type==='impact'){\n    for(const h of (event.hits||[])){\n      if(h.kind!=='ground'&&h.kind!=='target')continue;\n      // 只有真正落在火场这一层的落点才留下火光\n      if(SURF&&h.surfaceId&&h.surfaceId!==SURF)continue;\n      const p=shrink(h.x,h.y,reach);\n      ops.push({type:'marker',tag:'rainhit'+(m.spawned||0),x:p.x,y:p.y,radius:2,duration:1,element:'fire',...(SURF?{surfaceId:SURF}:{})});\n      break;\n    }\n    return {ops,memory:m};\n  }\n  return {ops,memory:m};\n}",
+    "manaCost": 35,
+    "cooldown": 10,
+    "duration": 4,
+    "tier": 2,
+    "requirements": [
+      "施放时以选定位置为中心生成半径4.5、持续4秒、每秒5点伤害的火场，火场只绑定施放时选定的那个表面/高程。",
+      "火场始终带天空暴露条件：完整屋顶/楼板下的对象全程不受火雨火场伤害，露台与野外开敞目标照常受伤。",
+      "两颗火球分别在施放后0.2秒与0.9秒从天空垂直下落，伤害2、不贯穿；下落途中被真实屋顶/楼板挡住即撞顶熄灭，不穿顶。",
+      "火球只有真正落在火场这一层的落点才留下火光标记。",
+      "火场不伤害相同平面位置的上层或地下目标。",
+      "魔力35、冷却10秒、程序持续4秒，施法中保存与恢复后行为一致。"
+    ],
+    "assumptions": [
+      "火球出发时刻、逐帧调用、剩余魔力与不贯穿完全沿用现有程序（0.2秒与0.9秒，每颗2点）。",
+      "火球起点按层高修正：相对火场层至少高出13格（地面约13/14、二层约17/18、地下约9/10），保证自天空垂直落下而不是出现在屋面板内部。",
+      "落点头顶有完整屋顶/楼板时，火球从天空落下、真实撞在最近那块遮挡板顶面并熄灭，绝不穿顶。",
+      "火场由雨造成，始终带天空暴露条件：目标与火场之间隔着更高的屋顶/楼板时不会被烧伤（雨区标记仍在）。",
+      "火球落点的痕迹沿用原有落点火光样式，不新增其它效果。"
+    ],
+    "generationId": "6177fa70-d119-495b-b5ec-3d8203675fea",
+    "sourceHash": "53d95d659b63c3123dc843ea06e8759e050cf50cd7bd807a7c10c5e84c169c23",
+    "moduleHash": "8138f8960c0f3cf8b1f1ce4df1a62756f8e7a0ab92b3f593948d7eb1fddd48d7",
+    "request": "保留现有火雨的范围火场、两枚下落火球和消耗/持续设计，改用多层空间。火雨由天空落下：完整屋顶/楼板下的对象不能受到火雨或其火场伤害；露台/野外开敞目标仍受到伤害。火球真实撞顶，不要穿顶。火场只绑定施放时选定表面，不能伤害相同平面位置的楼上/地下。写 spaceVersion:2，保留中文原名。用真实前哨 scene:outpost 验证开敞露台有伤害、大厅顶棚下无伤害、重叠楼层不误伤、施法中保存恢复。不要扩充新的技能机制。\n严格以提供的现有 source 为行为基线，不追溯旧请求。此前候选改动了原数值/重入行为，已经拒绝采用。仅作空间适配。火雨必须保持 manaCost35 / cooldown10 / duration4 / radius4.5 / fieldDps5 / fieldDuration4 / boltDamage2 / 非贯穿 / spawnTime0.2和0.9；只允许为天空和层高修正起点高度及增加exposure。领域必须保持原逐帧遍历、remaining<2时刷新到3秒，离开再进入仍可刷新；禁止memory.applied一次性过滤，禁止改变数字或追加新行为。请写必要的原行为回归断言，真实跑出这些行为。",
+    "id": "generated-6177fa70-d119-495b-b5ec-3d8203675fea"
+  },
+  {
+    "name": "风弹爆裂",
+    "description": "朝准星方向交错发射3枚风弹，风弹命中敌人或落地时爆开，对爆点3格内所有敌人造成5点伤害，并把爆点范围内的敌人朝远处（远离施法者）推开最多3格，撞墙即止，同时打断其蓄力。风弹不追踪目标。",
+    "source": "function step(view,event,memory){\n  const m=memory||{};\n  const ops=[];\n  const hero=view.hero;\n  const RANGE=view.tier>=2?16:8;\n  const clampPt=(x,y,cap)=>{\n    const dx=x-hero.x,dy=y-hero.y,d=Math.hypot(dx,dy);\n    if(d<=cap||d<1e-6)return {x,y};\n    return {x:hero.x+dx/d*cap,y:hero.y+dy/d*cap};\n  };\n  const DMG=5, RAD=3, PUSH=3, SPD=10;\n  const BURST_COST=DMG*(1+RAD*0.6), PUSH_COST=PUSH*2;\n  const POOL=RANGE+8;\n  const N=3, MAXPUSH=Math.max(0,Math.floor((POOL-N*BURST_COST)/PUSH_COST+1e-6));\n  const LIFE=0.6;\n  const tc=view.target||{x:hero.x+view.aim.x*8,y:hero.y+view.aim.y*8};\n  const aimPt=clampPt(tc.x,tc.y,RANGE-0.5);\n  const MIND=2.5;\n  const normal=()=>{\n    let dx=aimPt.x-hero.x,dy=aimPt.y-hero.y,d=Math.hypot(dx,dy);\n    if(d<MIND){dx=view.aim.x||1;dy=view.aim.y||0;d=Math.hypot(dx,dy)||1;}\n    return {x:dx/d,y:dy/d};\n  };\n  // 三枚风弹在准星方向左右约12度交错发射，落点分散成一片爆裂带\n  const spread=[0.21,-0.21,0.05];\n  const times=[0,0.1,0.2];\n  if(event.type==='cast'){m.on=true;m.n=0;return {ops,memory:m};}\n  if(!m.on)return {ops,memory:m};\n  if(event.type==='tick'&&m.n<N&&event.elapsed>=times[m.n]-1e-6){\n    const n=normal(),i=m.n,s=spread[i],cs=Math.cos(s),sn=Math.sin(s);\n    ops.push({type:'projectile',tag:'wind'+(i+1),dx:n.x*0.6,dy:n.y*0.6,\n      z:0.6,vx:(n.x*cs-n.y*sn)*SPD,vy:(n.x*sn+n.y*cs)*SPD,damage:DMG,radius:0.25,life:LIFE,element:'wind'});\n    m.n=i+1;\n    return {ops,memory:m};\n  }\n  if(event.type==='impact'){\n    const reach=Math.min(7,RANGE)-0.05;\n    const n=normal();\n    for(const h of (event.hits||[])){\n      if(h.kind!=='target'&&h.kind!=='ground')continue;\n      const cx=h.x,cy=h.y;\n      ops.push({type:'burst',x:cx,y:cy,radius:RAD,damage:DMG,element:'wind'});\n      const cand=[];\n      for(const e of (view.enemies||[])){\n        if(e.id===h.targetId)continue;\n        if(Math.hypot(e.x-hero.x,e.y-hero.y)>reach)continue;\n        const dd=Math.hypot(e.x-cx,e.y-cy);\n        if(dd>RAD-0.05)continue;\n        cand.push({e,dd});\n      }\n      const pushed=Object.assign({},m.pushed||{});\n      if(h.targetId&&!pushed[h.targetId]){\n        const t=(view.enemies||[]).find(e=>e.id===h.targetId);\n        if(t&&Math.hypot(t.x-hero.x,t.y-hero.y)<=reach){\n          let px=t.x-hero.x,py=t.y-hero.y,pd=Math.hypot(px,py);\n          if(pd<0.3){px=n.x;py=n.y;pd=Math.hypot(px,py)||1;}\n          ops.push({type:'push',targetId:t.id,dx:px/pd,dy:py/pd,force:PUSH});\n          pushed[t.id]=1;\n        }\n      }\n      cand.sort((a,b)=>a.dd-b.dd);\n      for(const it of cand){\n        if(pushed[it.e.id])continue;\n        if(Object.keys(pushed).length>=MAXPUSH)break;\n        const e=it.e;\n        let px=e.x-hero.x,py=e.y-hero.y,pd=Math.hypot(px,py);\n        if(pd<0.3){px=n.x;py=n.y;pd=Math.hypot(px,py)||1;}\n        ops.push({type:'push',targetId:e.id,dx:px/pd,dy:py/pd,force:PUSH});\n        pushed[e.id]=1;\n      }\n      m.pushed=pushed;\n    }\n    return {ops,memory:m};\n  }\n  return {ops,memory:m};\n}",
+    "manaCost": 40,
+    "cooldown": 5,
+    "duration": 4,
+    "tier": 2,
+    "generationId": "1a129fef-670e-4d75-8529-c96b1b41d663",
+    "sourceHash": "d9a99e261994a4a88a13e32d930af13fee6529c964a28afa215dd22ad6ea5558",
+    "request": "我想创造风弹魔法，击中敌人会爆开造成范围伤害，并且将敌人朝远处推动",
+    "originalRequest": "我要创造一个火雨魔法，对超大范围内所有目标在一段时间内持续造成伤害",
+    "requestHistory": [
+      "我要创造一个火雨魔法，对超大范围内所有目标在一段时间内持续造成伤害",
+      "我想创造风弹魔法，击中敌人会爆开造成范围伤害，并且将敌人朝远处推动"
+    ],
+    "id": "legacy-1a129fef-670e-4d75-8529-c96b1b41d663",
+    "version": 2,
+    "slot": "q",
+    "spaceVersion": 1
+  },
+  {
+    "supported": true,
+    "reason": "",
+    "spaceVersion": 2,
+    "name": "灼焰领域",
+    "description": "在选定位置（射程16格，需视线）生成半径2.2格的燃烧区域，存在2.4秒，地面标记与生效时段一致。领域绑定施放时选中的可行走表面与高度，只影响同一楼层（同一高度且无遮挡）的敌人或可破坏物；不同高度楼层不算区域内，施法者之后改换楼层不会带走领域。连续同一高度但编号不同的地板（如大厅与露台）仍视为同一空间。区域内每个敌人或可破坏物被施加“灼烧”：每秒1点火焰伤害，持续3秒，离开区域后继续掉血，到期停止。同一目标只保留一层，不叠加；已灼烧且剩余不足2秒者再次进入，只把持续时间补足到3秒。施放瞬间在区域内的目标全部生效，之后按顺序逐个进入的目标也生效；16个目标可同时生效。消耗50魔力，冷却7秒。",
+    "source": "function step(view,event,memory){\n  var ops=[];\n  var DPS=1, STATUS_TIME=3, RADIUS=2.2, AREA_TIME=2.4;\n  var TOP_UP_AT=2;\n  var KEY='blaze_field', LABEL='灼烧';\n  var SAME_LEVEL=0.45;\n\n  function dist2(a,b){return (a.x-b.x)*(a.x-b.x)+(a.y-b.y)*(a.y-b.y);}\n  // 高度/表面判定：优先与捕获表面比较，避免把不同但连续同高的地板 ID 误当隔绝空间。\n  function onCapturedLevel(t){\n    var hz=typeof memory.cz==='number'?memory.cz:0, tz=typeof t.z==='number'?t.z:0;\n    if(Math.abs(tz-hz)>SAME_LEVEL)return false;\n    if(memory.csid&&t.surfaceId===memory.csid)return true;\n    return Math.abs(tz-hz)<=SAME_LEVEL;\n  }\n  function inArea(t){return dist2(t,{x:memory.cx,y:memory.cy})<=RADIUS*RADIUS+1e-9&&onCapturedLevel(t);}\n  function mine(t){\n    var st=t.statuses||[];\n    for(var j=0;j<st.length;j++)if(st[j].key===KEY&&st[j].remaining>1e-9)return st[j];\n    return null;\n  }\n  function costOf(t){\n    var st=mine(t);\n    if(!st)return DPS*STATUS_TIME;\n    if(st.remaining>=TOP_UP_AT)return 0;\n    return DPS*(STATUS_TIME-st.remaining);\n  }\n\n  if(event&&event.type==='cast'){\n    memory.cx=view.target.x; memory.cy=view.target.y;\n    memory.cz=typeof view.target.z==='number'?view.target.z:(view.hero&&typeof view.hero.z==='number'?view.hero.z:0);\n    memory.csid=view.target.surfaceId||null;\n    memory.endAt=view.time+AREA_TIME;\n    memory.done=false; memory.ready=true;\n    memory.pending=[];\n  }\n\n  if(!memory.ready||memory.done)return {ops:ops,memory:memory};\n  memory.pending=memory.pending||[];\n\n  var now=view.time;\n  var areaLive=now<memory.endAt-1e-6;\n  var budget=typeof view.remainingPower==='number'?view.remainingPower:0;\n  var pool=(view.enemies||[]).concat(view.objects||[]);\n  var byId={}, order=[];\n  for(var k=0;k<pool.length;k++){\n    var o=pool[k];\n    if(o&&typeof o.id==='string'&&o.hp>0){byId[o.id]=o;order.push(o.id);}\n  }\n\n  function tryApply(id,b){\n    var t=byId[id];\n    if(!t)return b;\n    if(!inArea(t))return b;\n    var need=costOf(t);\n    if(need<=1e-6)return b;\n    if(need>b+1e-6)return b;\n    ops.push({type:'status',targetId:id,key:KEY,label:LABEL,element:'fire',damage:DPS,duration:STATUS_TIME});\n    return b-need;\n  }\n\n  if(areaLive&&ops.length<20){\n    // 施放瞬间在区域内的目标：区域开始时全部处理\n    var still=[];\n    for(var q=0;q<memory.pending.length&&ops.length<19;q++){\n      if(!byId[memory.pending[q]])continue;\n      var before=ops.length;\n      budget=tryApply(memory.pending[q],budget);\n      if(ops.length===before)still.push(memory.pending[q]);\n    }\n    memory.pending=still;\n    // 区域存在期间进入的目标：按观察顺序逐个处理\n    for(var r=0;r<order.length&&ops.length<20;r++){\n      if(memory.pending.indexOf(order[r])>=0)continue;\n      budget=tryApply(order[r],budget);\n    }\n  }\n\n  if(now<memory.endAt-1e-6){\n    ops.push({type:'marker',tag:'blazeArea',x:memory.cx,y:memory.cy,radius:RADIUS,duration:Math.max(0.05,memory.endAt-now),element:'fire'});\n  }\n  if(now>=memory.endAt-1e-6)memory.done=true;\n  return {ops:ops,memory:memory};\n}",
+    "manaCost": 50,
+    "cooldown": 7,
+    "duration": 2.4,
+    "tier": 2,
+    "requirements": [
+      "区域半径2.2格、持续2.4秒；施放瞬间在区域内的目标全部施加灼烧，之后逐个进入的目标也生效，16个目标可同时生效",
+      "灼烧：每秒1点火焰伤害，持续3秒，离开区域后继续生效，到期停止；同一目标只保留一层不叠加",
+      "已灼烧且剩余不足2秒的目标再次进入区域时，只把持续时间补足到3秒",
+      "领域绑定施放时捕获的可行走表面及其高度：不同高度楼层不在区域内，施法者改换楼层不带走领域；连续同高但地板编号不同的表面仍算同一空间",
+      "消耗50魔力，冷却7秒"
+    ],
+    "assumptions": [
+      "灼烧刷新判定沿用原条件“剩余不足2秒”，每次施放仅在区域存续期内刷新，且只支付实际延长的时长",
+      "区域高度判定使用“与捕获表面高度相差小于0.45格”的容差，用于兼容楼梯坡面等连续过渡，不影响相隔一层楼的高度隔离",
+      "施放后区域标记与生效时段一致（2.4秒），程序在区域结束后停止逐帧遍历",
+      "目标需与区域中心互有视线且与领域同层才被施加灼烧，与原“需视线”的选点约束保持一致的物理意义"
+    ],
+    "generationId": "e670d814-49e8-4f19-bd31-f6dee890a526",
+    "sourceHash": "989680edcad024a656ea45f81bf9ebf1079802cf913b6876f8ae604581270ff9",
+    "moduleHash": "ce3879d07d61434ab913882266bce9c8c324ac49c43552e7114ea6e1d4728030",
+    "request": "保留原灼焰领域的区域半径、持续、进入施加灼烧及离开后继续灼烧的行为，使用多层空间。领域绑定施放时捕获的可行走表面，高度不同的楼层不算区域内，施法者改换楼层不能把领域一起带走。程序观察可以看到开放处其他层目标，因此要在源码里正确区分高度/表面。不要把不同但连续同高的大厅和露台地板ID误当隔绝空间。写 spaceVersion:2，保留中文原名。用真实前哨 scene:outpost 验证同层伤害、重叠楼层隔离、离开区域后持续伤害、保存恢复。不要增加新的玩法要求。\n严格以提供的现有 source 为行为基线，不追溯旧请求。此前候选改动了原数值/重入行为，已经拒绝采用。仅作空间适配。火雨必须保持 manaCost35 / cooldown10 / duration4 / radius4.5 / fieldDps5 / fieldDuration4 / boltDamage2 / 非贯穿 / spawnTime0.2和0.9；只允许为天空和层高修正起点高度及增加exposure。领域必须保持原逐帧遍历、remaining<2时刷新到3秒，离开再进入仍可刷新；禁止memory.applied一次性过滤，禁止改变数字或追加新行为。请写必要的原行为回归断言，真实跑出这些行为。",
+    "id": "generated-e670d814-49e8-4f19-bd31-f6dee890a526"
+  },
+  {
+    "name": "环侧火球",
+    "description": "在身边留下3颗火球，环绕自身5秒。7.5格内出现敌人时，火球追向最近的敌人：附近只有一个敌人时三颗火球一起追它；有两个敌人时火球分散到两者；敌人更多时按距离分别锁定不同的敌人。火球冲向锁定位置，途中持续刷新目标位置，掠过目标未命中时会转向其他近敌。接触敌人即造成8点火焰伤害并消失；没有可追击的敌人（或敌人离开7.5格）时火球回到身边继续环绕。环绕与索敌维持5秒，飞出的火球最长再飞约3秒。",
+    "source": "function step(view,event,memory){\n  const m=memory||{};\n  const ops=[];\n  const hero=view.hero;\n  const N=3, RING=2.5, ORBIT=1.6, DMG=8, SPD=8;\n  const DETECT=7.5, SIGHT=18, LIFE=5.0, LEAD=0.4, CHASE=3.0;\n  if(event.type==='cast'){m.on=true;m.next=0;m.ang=-Math.PI/2;return {ops,memory:m};}\n  if(!m.on)return {ops,memory:m};\n  const t=view.time||0, dt=event.dt||0.05, elapsed=event.elapsed||0;\n  m.bolts=m.bolts||{};\n  const live={};\n  for(const b of (view.bolts||[])){\n    const st=m.bolts[b.tag];\n    if(st&&st.mode!=='gone')live[b.tag]={tag:b.tag,x:b.x,y:b.y,vx:b.vx,vy:b.vy,st:st};\n  }\n  if(event.type==='tick'){\n    m.ang=(m.ang||0)+ORBIT*dt;\n    if(elapsed<LIFE-0.4&&(m.next||0)<N){\n      const n=m.next, a=m.ang+n*2*Math.PI/N;\n      ops.push({type:'projectile',tag:'orb'+(n+1),dx:Math.cos(a)*0.3,dy:Math.sin(a)*0.3,\n        z:1.0,vx:Math.cos(a)*6,vy:Math.sin(a)*6,damage:DMG,radius:0.3,life:LIFE,element:'fire',collision:'targets'});\n      m.bolts['orb'+(n+1)]={mode:'ring',slot:n,born:elapsed};\n      m.next=n+1;\n      return {ops,memory:m};\n    }\n  }\n  const foes=[];\n  for(const e of (view.enemies||[])){\n    if(e.hp<=0)continue;\n    const d=Math.hypot(e.x-hero.x,e.y-hero.y);\n    if(d<=SIGHT)foes.push({id:e.id,x:e.x,y:e.y,d});\n  }\n  const byId={};\n  for(const f of foes)byId[f.id]=f;\n  if(event.type==='tick'){\n    const near=foes.filter(f=>f.d<=DETECT).sort((a,b)=>a.d-b.d);\n    // 追击火球：刷新目标位置；目标远离/丢失则滑回环绕\n    for(const k of Object.keys(live)){\n      const st=live[k].st;\n      if(st.mode!=='chase')continue;\n      const tg=byId[st.target];\n      if(!tg||tg.d>DETECT+0.5||elapsed>LIFE){st.mode='expire';continue;}\n      st.tx=tg.x;st.ty=tg.y;\n      // 已到达目标处仍未命中：改追其他近敌，否则回环\n      const b=live[k];\n      if(Math.hypot(b.x-st.tx,b.y-st.ty)<0.9){\n        const alt=near.find(f=>f.id!==st.target);\n        if(alt){st.target=alt.id;st.tx=alt.x;st.ty=alt.y;}\n        else if(elapsed-(st.since||0)>0.6)st.mode='expire';\n      }\n      // 同伴抢同一目标时保持分散\n      if(near.length>1){\n        const others=Object.keys(live).filter(k2=>k2!==k&&live[k2].st.mode==='chase').map(k2=>live[k2].st.target);\n        if(others.indexOf(st.target)>=0){\n          const inUse={};for(const id2 of others)inUse[id2]=1;\n          const free=near.filter(f=>f.id!==st.target&&!inUse[f.id]);\n          if(free.length){st.target=free[0].id;st.tx=free[0].x;st.ty=free[0].y;}\n        }\n      }\n    }\n    if(t>=(m.retry||0)){\n      m.retry=t+0.25;\n      // 新出击：分配目标\n      const order=Object.keys(live).sort();\n      const taken={};\n      for(const k of order)if(live[k].st.mode==='chase')taken[live[k].st.target]=1;\n      for(const k of order){\n        const st=live[k].st;\n        if(st.mode!=='ring')continue;\n        if(elapsed-(st.born||0)<LEAD)continue;\n        if(!near.length)break;\n        let pick=near.find(f=>!taken[f.id]);\n        if(!pick)pick=near[0];\n        st.mode='chase';st.target=pick.id;st.tx=pick.x;st.ty=pick.y;st.since=elapsed;\n        taken[pick.id]=1;\n      }\n    }\n  }\n  for(const k of Object.keys(live)){\n    const b=live[k],st=b.st;\n    if(st.mode==='expire'){\n      st.mode='ring';st.target=null;st.slot=(parseInt(k.replace('orb',''),10)-1)%N;\n    }\n    if(st.mode==='ring'){\n      const a=(m.ang||0)+((st.slot||0)%N)*2*Math.PI/N;\n      const tx=hero.x+Math.cos(a)*RING,ty=hero.y+Math.sin(a)*RING;\n      const ux=tx-b.x,uy=ty-b.y,dd=Math.hypot(ux,uy)||1;\n      const sp=Math.min(11.5,dd*7+1.5);\n      ops.push({type:'steer',tag:k,vx:ux/dd*sp,vy:uy/dd*sp,vz:0});\n    }else if(st.mode==='chase'){\n      const b2=live[k];\n      let ux=(st.tx||b2.x)-b2.x,uy=(st.ty||b2.y)-b2.y,dd=Math.hypot(ux,uy);\n      if(dd<1e-6){ux=0;uy=1;dd=1;}\n      ops.push({type:'steer',tag:k,vx:ux/dd*SPD,vy:uy/dd*SPD,vz:0});\n      if(elapsed-(st.since||0)>CHASE){\n        st.mode='ring';st.target=null;st.slot=(parseInt(k.replace('orb',''),10)-1)%N;\n      }\n    }\n  }\n  if(event.type==='impact'){\n    for(const h of (event.hits||[])){\n      const st=m.bolts[h.tag];\n      if(st)st.mode='gone';\n    }\n  }\n  return {ops,memory:m};\n}",
+    "manaCost": 30,
+    "cooldown": 10,
+    "duration": 5,
+    "tier": 2,
+    "generationId": "d3914144-6803-42e4-90f7-116676568589",
+    "sourceHash": "09c2340515c42c6bb10cebd0d685db5f1fc8c00c980fbedd53bd7d24aa57d85b",
+    "request": "在我周围留下三颗火球，敌人靠近时才追向最近的敌人；没有敌人时围绕我移动。",
+    "originalRequest": "我要创造一个火雨魔法，对超大范围内所有目标在一段时间内持续造成伤害",
+    "requestHistory": [
+      "我要创造一个火雨魔法，对超大范围内所有目标在一段时间内持续造成伤害",
+      "我想创造风弹魔法，击中敌人会爆开造成范围伤害，并且将敌人朝远处推动",
+      "在我周围留下三颗火球，敌人靠近时才追向最近的敌人；没有敌人时围绕我移动。"
+    ],
+    "id": "legacy-d3914144-6803-42e4-90f7-116676568589",
+    "version": 3,
+    "slot": "q",
+    "spaceVersion": 1
+  },
+  {
+    "name": "风环六球",
+    "description": "在身周留下6颗风球，围绕自己缓慢旋转；当敌人进入6格感应范围时，附近的风球脱离环绕、追向最近的敌人，抵达后爆散造成范围伤害并把范围内敌人推开；被派出的风球引爆后飞回身周，其他风球会继续攻击仍靠近的敌人。附近没有敌人时，风球留在身周环绕。需要较高魔力与冷却时间。",
+    "source": "var ORB_COUNT = 6;\nvar ORBIT_R = 1.9;\nvar ORBIT_W = 0.9;\nvar SENSE_R = 6;\nvar DISPATCH_R = 5;\nvar CHASE_SPEED = 10;\nvar BURST_R = 1.6;\nvar DMG = 12;\nvar BURST_COST = DMG * (1 + BURST_R * 0.6);\nvar DOT_DPS = 3;\nvar DOT_DUR = 1.3;\nvar DOT_COST = DOT_DPS * DOT_DUR;\nvar MIN_PUSH = 0.5;\nvar MAX_PUSH = 2;\nvar TOUCH_R = 0.6;\nvar EPS = 1e-4;\n\nfunction round3(n) { return Math.round(n * 1000) / 1000; }\nfunction dist(ax, ay, bx, by) { return Math.sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)); }\nfunction findEnemy(list, id) {\n  if (!list || !id) return null;\n  for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === id && list[i].hp > 0) return list[i];\n  return null;\n}\nfunction nearestEnemy(list, x, y, skip) {\n  var best = null, bestD = 1e9;\n  for (var i = 0; i < (list || []).length; i++) {\n    var e = list[i];\n    if (!e || e.hp <= 0) continue;\n    if (skip && skip[e.id]) continue;\n    var d = dist(x, y, e.x, e.y);\n    if (d < bestD - 1e-9) { bestD = d; best = e; }\n  }\n  return best ? { enemy: best, d: bestD } : null;\n}\n\nfunction step(view, event, memory) {\n  var ops = [];\n  var hero = view.hero || { x: 0, y: 0 };\n  var enemies = view.enemies || [];\n  var power = Number(view.remainingPower) || 0;\n  var dt = Math.max(0, Number(view.dt) || 0.05);\n  var m = memory || {};\n  var i;\n\n  if (event.type === 'cast') {\n    m.orbs = [];\n    for (i = 0; i < ORB_COUNT; i++) {\n      var ang = i * Math.PI / 3;\n      ops.push({\n        type: 'projectile', tag: 'wind-orb-' + i,\n        dx: round3(Math.cos(ang) * ORBIT_R), dy: round3(Math.sin(ang) * ORBIT_R),\n        vx: 10, vy: 0,\n        damage: 1, life: 12, radius: 0.3,\n        element: 'wind', pierce: true, z: 0.6\n      });\n      m.orbs.push({ tag: 'wind-orb-' + i, ang: ang, state: 'orbit', target: null, marked: [] });\n    }\n    return { ops: ops, memory: m };\n  }\n\n  if (!m.orbs || !m.orbs.length) return { ops: [], memory: m };\n  var lives = {};\n  var bolts = view.bolts || [];\n  for (i = 0; i < bolts.length; i++) if (bolts[i]) lives[bolts[i].tag] = bolts[i];\n\n  if (event.type === 'impact') {\n    var hits = event.hits || [];\n    var used = {};\n    for (i = 0; i < hits.length && ops.length < 18; i++) {\n      var h = hits[i];\n      if (!h || h.kind !== 'target') continue;\n      var owner = null, bestD = 1e9;\n      for (var k = 0; k < m.orbs.length; k++) {\n        var cand = m.orbs[k];\n        if (used[cand.tag] || (cand.state !== 'chase' && cand.state !== 'return')) continue;\n        var cb = lives[cand.tag];\n        if (!cb) continue;\n        var d = dist(cb.x, cb.y, h.x, h.y);\n        if (d < 1.7 && d < bestD) { bestD = d; owner = cand; }\n      }\n      if (!owner) continue;\n      used[owner.tag] = 1;\n      var ex = Number(h.x), ey = Number(h.y);\n      if (!isFinite(ex) || !isFinite(ey)) continue;\n      if (power + EPS < BURST_COST) {\n        owner.state = 'return'; owner.target = null;\n        continue;\n      }\n      ops.push({ type: 'burst', x: ex, y: ey, radius: BURST_R, damage: DMG, element: 'wind' });\n      power -= BURST_COST;\n      // One wind-blade cut per orb, on the closest enemy inside the blast.\n      if (power + EPS >= DOT_COST + MIN_PUSH * 2) {\n        var dotted = null, dottedD = 1e9;\n        for (var b = 0; b < enemies.length; b++) {\n          var be = enemies[b];\n          if (!be || be.hp <= 0) continue;\n          var bd = dist(ex, ey, be.x, be.y);\n          if (bd > BURST_R || bd >= dottedD) continue;\n          var already = false;\n          for (var mm = 0; mm < (owner.marked || []).length; mm++) if (owner.marked[mm] === be.id) already = true;\n          if (already) continue;\n          dottedD = bd; dotted = be;\n        }\n        if (dotted) {\n          ops.push({\n            type: 'status', targetId: dotted.id, key: 'wind-blade-' + owner.tag,\n            label: '风刃切割', element: 'wind', damage: DOT_DPS, duration: DOT_DUR\n          });\n          owner.marked.push(dotted.id);\n          power -= DOT_COST;\n        }\n      }\n      // Push every enemy inside the blast away from the hero, within a whole 0.1 step budget.\n      var force = Math.min(MAX_PUSH, Math.floor((power + EPS) / 2 * 10) / 10);\n      if (force < MIN_PUSH) force = 0;\n      for (var p = 0; p < enemies.length && ops.length < 20; p++) {\n        var pe = enemies[p];\n        if (!pe || pe.hp <= 0) continue;\n        if (dist(ex, ey, pe.x, pe.y) > BURST_R) continue;\n        var hd = dist(hero.x, hero.y, pe.x, pe.y);\n        if (hd > 6.9 || hd + force > 6.99) continue;\n        var ux = (pe.x - hero.x) / (hd || 1), uy = (pe.y - hero.y) / (hd || 1);\n        ops.push({ type: 'push', targetId: pe.id, dx: ux, dy: uy, force: force });\n        power -= force * 2;\n      }\n      owner.state = 'return';\n      owner.target = null;\n    }\n    return { ops: ops, memory: m };\n  }\n\n  // tick: steer every controlled orb.\n  var taken = {};\n  for (i = 0; i < m.orbs.length; i++) if (m.orbs[i].state === 'chase' && m.orbs[i].target) taken[m.orbs[i].target] = 1;\n  var near = nearestEnemy(enemies, hero.x, hero.y);\n  var spare = near ? nearestEnemy(enemies, hero.x, hero.y, taken) : null;\n\n  for (i = 0; i < m.orbs.length; i++) {\n    var o = m.orbs[i];\n    var bolt = lives[o.tag];\n    if (!bolt) { o.state = 'return'; o.target = null; continue; }\n    var bx = Number(bolt.x), by = Number(bolt.y);\n\n    if (o.state === 'chase') {\n      var te = findEnemy(enemies, o.target);\n      var giveUp = !te || dist(hero.x, hero.y, te.x, te.y) > 11 || dist(bx, by, te.x, te.y) < TOUCH_R;\n      if (giveUp) { o.state = 'return'; o.target = null; }\n    } else if (o.state === 'return') {\n      if (dist(bx, by, hero.x, hero.y) < ORBIT_R + 0.35) {\n        o.state = 'orbit';\n        o.ang = Math.atan2(by - hero.y, bx - hero.x);\n      }\n    }\n    // Circling orbs launch together at the nearest threatening enemy they can reach.\n    if (o.state === 'orbit') {\n      var pick = null;\n      if (near && near.d <= SENSE_R && dist(bx, by, near.enemy.x, near.enemy.y) <= DISPATCH_R) pick = near.enemy;\n      else if (spare && spare.d <= SENSE_R && dist(bx, by, spare.enemy.x, spare.enemy.y) <= DISPATCH_R) pick = spare.enemy;\n      if (pick) { o.state = 'chase'; o.target = pick.id; }\n    }\n\n    var tx, ty;\n    if (o.state === 'chase') {\n      var cur = findEnemy(enemies, o.target);\n      tx = cur.x; ty = cur.y;\n    } else {\n      o.ang += ORBIT_W * dt;\n      tx = hero.x + Math.cos(o.ang) * ORBIT_R;\n      ty = hero.y + Math.sin(o.ang) * ORBIT_R;\n    }\n    var ddx = tx - bx, ddy = ty - by, dd = Math.sqrt(ddx * ddx + ddy * ddy);\n    var vx = 0, vy = 0;\n    if (dd > 0.02) {\n      var sp = Math.min(CHASE_SPEED, dd * 8 + 1.5);\n      vx = ddx / dd * sp; vy = ddy / dd * sp;\n    }\n    ops.push({ type: 'steer', tag: o.tag, vx: round3(vx), vy: round3(vy) });\n  }\n  return { ops: ops, memory: m };\n}",
+    "manaCost": 58,
+    "cooldown": 10,
+    "duration": 12,
+    "tier": 2,
+    "generationId": "b08fe7ab-be0f-431d-81a6-34aa66f17477",
+    "sourceHash": "2870c2fc8aa01bb97d459a91adac7861a6959fb000414a8daf01b26e0bd3f35b",
+    "request": "在我周围留下六颗风球，敌人靠近时才追向最近的敌人，造成范围伤害并且把敌人推开；没有敌人时围绕我移动。",
+    "originalRequest": "在我周围留下六颗风球，敌人靠近时才追向最近的敌人，造成范围伤害并且把敌人推开；没有敌人时围绕我移动。",
+    "requestHistory": [
+      "在我周围留下六颗风球，敌人靠近时才追向最近的敌人，造成范围伤害并且把敌人推开；没有敌人时围绕我移动。"
+    ],
+    "id": "legacy-b08fe7ab-be0f-431d-81a6-34aa66f17477",
+    "version": 2,
+    "slot": "e",
+    "spaceVersion": 1
+  },
+  {
+    "name": "风洞",
+    "description": "在指定位置（施放时选定的地面位置，最远16格）创造半径2.5、持续4秒的风洞。风洞每0.25秒把范围内较近的可见目标向洞心牵引0.2格（墙体阻挡移动），并持续使范围内以及卷入过的目标受到“风蚀”（每秒2点、持续1秒的风元素持续伤害）。全部效果共享魔力预算：目标很多时按距洞心由近到远轮流覆盖，预算耗尽后停止施加新的风蚀。冷却7秒。",
+    "source": "function step(view,event,memory){\n  var ops=[];\n  var R=2.5;\n  var inRange=[];\n  var caught=[];\n  var i,j;\n  if(event.type==='cast'){\n    memory={cx:view.target.x,cy:view.target.y,pullAt:-1,dmgAt:-1,cursor:0,held:{}};\n    ops.push({type:'marker',tag:'vortex',x:memory.cx,y:memory.cy,radius:R,duration:4,element:'wind'});\n    return {ops:ops,memory:memory};\n  }\n  if(event.type!=='tick')return {ops:ops,memory:memory};\n  var t=event.elapsed||0;\n  var cx=memory.cx,cy=memory.cy;\n  var entities=(view.enemies||[]).concat(view.objects||[]);\n  for(i=0;i<entities.length;i++){\n    var e=entities[i];\n    if(!(e.hp>0))continue;\n    var d=Math.hypot(e.x-cx,e.y-cy);\n    if(d<=R){\n      inRange.push({e:e,d:d});\n      memory.held[e.id]=t;\n    }\n  }\n  for(i=0;i<entities.length;i++){\n    var o=entities[i];\n    if(!(o.hp>0))continue;\n    if(memory.held[o.id]===undefined)continue;\n    var known=false;\n    for(j=0;j<inRange.length;j++)if(inRange[j].e.id===o.id)known=true;\n    if(!known)caught.push({e:o,d:Math.hypot(o.x-cx,o.y-cy)});\n  }\n  inRange.sort(function(a,b){return a.d-b.d;});\n  // Pull pulses toward the centre; walls stop movement. Up to four nearer targets at a time.\n  if(t-memory.pullAt>=0.24&&t<3.9){\n    memory.pullAt=t;\n    var pulled=0;\n    for(j=0;j<inRange.length&&pulled<4;j++){\n      var pe=inRange[j].e,dd=inRange[j].d;\n      if(dd<0.1)continue;\n      ops.push({type:'push',targetId:pe.id,dx:(cx-pe.x)/dd,dy:(cy-pe.y)/dd,force:0.2});\n      pulled++;\n    }\n  }\n  // Damage: re-apply wind erosion to two nearby affected targets per beat, rotating through the list.\n  // Old remaining time is replaced rather than extended, so each re-application costs at most 2 points.\n  if(t-memory.dmgAt>=0.49&&t<3.9){\n    memory.dmgAt=t;\n    var list=inRange.concat(caught).sort(function(a,b){return a.d-b.d;});\n    var applied=0;\n    for(j=0;j<list.length&&applied<2&&ops.length<19;j++){\n      var idx=(memory.cursor+j)%list.length;\n      if(view.remainingPower<2.2)break;\n      ops.push({type:'status',targetId:list[idx].e.id,key:'wind-erosion',label:'风蚀',element:'wind',damage:2,duration:1});\n      applied++;\n    }\n    memory.cursor=(memory.cursor+2)%Math.max(1,list.length);\n  }\n  return {ops:ops,memory:memory};\n}",
+    "manaCost": 30,
+    "cooldown": 7,
+    "duration": 4,
+    "tier": 2,
+    "generationId": "b1a5ea26-0e8e-466b-989a-1907ac0767d4",
+    "sourceHash": "49068b770c98c2f8f2bb97fbaa3d35e52ff06b18d2d89e77afaba81f2d4baf45",
+    "request": "在指定位置创造一个风洞，持续牵引周围目标并造成伤害",
+    "originalRequest": "在指定位置创造一个风洞，持续牵引周围目标并造成伤害",
+    "requestHistory": [
+      "在指定位置创造一个风洞，持续牵引周围目标并造成伤害"
+    ],
+    "id": "legacy-b1a5ea26-0e8e-466b-989a-1907ac0767d4",
+    "version": 4,
+    "slot": "e",
+    "spaceVersion": 1
+  },
+  {
+    "name": "贯穿风刃",
+    "description": "向瞄准方向发射一道贯穿式风刃，沿直线飞行4.5的距离（速度9），对路径上碰到的所有敌人各造成一次伤害，并对其施加持续2秒的“定身”状态：被定身的敌人无法移动。若未朝向敌人，则风刃直飞到底。冷却6秒，消耗25魔力。",
+    "source": "function step(view,event,memory){\n  var ops=[];\n  if(event.type==='cast'){\n    memory.tag='wind-'+view.time;\n    memory.dirx=view.aim.x;\n    memory.diry=view.aim.y;\n    memory.hitCount=0;\n    memory.spawned=true;\n    ops.push({type:'projectile',tag:memory.tag,dx:view.aim.x*1.2,dy:view.aim.y*1.2,\n      vx:view.aim.x*9,vy:view.aim.y*9,damage:8,life:0.6,radius:0.28,\n      element:'wind',pierce:true});\n    return {ops:ops,memory:memory};\n  }\n  if(event.type==='impact'&&event.hits&&memory.spawned){\n    var seen={};\n    for(var i=0;i<event.hits.length;i++){\n      var h=event.hits[i];\n      if(h.kind!=='target'||!h.targetId)continue;\n      if(seen[h.targetId])continue;\n      seen[h.targetId]=true;\n      if(ops.length>=18)break;\n      ops.push({type:'status',targetId:h.targetId,key:'wind-bind',\n        label:'定身',element:'wind',damage:1,duration:2});\n    }\n  }\n  return {ops:ops,memory:memory};\n}",
+    "manaCost": 25,
+    "cooldown": 6,
+    "duration": 2.5,
+    "tier": 2,
+    "generationId": "368047cf-2a6d-4be2-82d8-d0c861cc08f2",
+    "sourceHash": "557ca1c717cb45b4515118371bc7526201de77160e737512ae3113ab3c6c80b1",
+    "request": "发射一道风刃，贯穿路径上的所有目标，并对命中的敌人施加“定身”状态，使敌人无法移动一段时间",
+    "originalRequest": "发射一道风刃，贯穿路径上的所有目标，并对命中的敌人施加“定身”状态，使敌人无法移动一段时间",
+    "requestHistory": [
+      "发射一道风刃，贯穿路径上的所有目标，并对命中的敌人施加“定身”状态，使敌人无法移动一段时间"
+    ],
+    "id": "legacy-368047cf-2a6d-4be2-82d8-d0c861cc08f2",
+    "version": 6,
+    "slot": "q",
+    "spaceVersion": 1
+  }
+]

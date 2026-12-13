@@ -1,0 +1,349 @@
+{
+  "app": "greywood-layers",
+  "schemaVersion": 3,
+  "epoch": 14,
+  "time": 42.5,
+  "location": "world",
+  "world": {
+    "id": "R",
+    "kind": "raid",
+    "name": "区域行动 · 三遗迹",
+    "seed": "raid-v3-seed",
+    "version": "greywood-layers-2",
+    "x": 16.0,
+    "y": 14.0,
+    "z": 2.0,
+    "surfaceId": "ruin-observatory:step-mid",
+    "layer": "mid",
+    "hp": 110,
+    "maxHp": 120,
+    "mana": 96,
+    "maxMana": 120,
+    "shield": 12,
+    "tier": 3,
+    "distance": 48.25,
+    "center": { "cx": 0, "cy": 0 },
+    "place": "阶梯高台中层平台",
+    "lift": {
+      "fromZ": 0,
+      "toZ": 4,
+      "landing": { "x": 20.5, "y": 16.0, "surfaceId": "ruin-observatory:upper-deck", "layer": "upper" },
+      "startedAt": 42.3,
+      "duration": 0.45
+    },
+    "zone": {
+      "moveSpeedScale": 1.25,
+      "cooldownScale": 0.75,
+      "manaRegenScale": 2.2,
+      "elementDamageMult": { "wind": 1.35 },
+      "activeAnomalies": [
+        { "id": "anom-gale-1", "kind": "gale-rift", "x": 18.0, "y": 12.0, "z": 2.0, "radius": 5.5, "label": "狂风裂隙" },
+        { "id": "anom-mana-1", "kind": "mana-cluster", "x": 15.5, "y": 15.0, "z": 2.0, "radius": 4.5, "label": "高能晶簇" }
+      ]
+    },
+    "vision": {
+      "inMist": false,
+      "mistLabel": "",
+      "underground": false,
+      "baseRadius": 18.5,
+      "enchantedBoost": 3,
+      "radius": 21.5,
+      "lights": [{ "id": "ruin-observatory:device-core", "x": 21.0, "y": 14.0, "z": 4.0, "radius": 8.5 }],
+      "corrosiveMist": false,
+      "mistSeverity": 0,
+      "purified": true
+    }
+  },
+  "mission": {
+    "id": "R",
+    "kind": "raid",
+    "runId": "run-v3-demo",
+    "nodes": ["ruin-skybridge:device-core", "ruin-aqueduct:device-core", "ruin-observatory:device-core"],
+    "restored": ["ruin-skybridge:device-core"],
+    "need": 2,
+    "completed": false,
+    "name": "随机区域行动",
+    "goal": "恢复任意两座立体遗迹的核心维持节点",
+    "nodeNames": [
+      { "node": "ruin-skybridge:device-core", "name": "天桥维护核心", "restored": true },
+      { "node": "ruin-aqueduct:device-core", "name": "暗渠深仓核心", "restored": false },
+      { "node": "ruin-observatory:device-core", "name": "高台观测核心", "restored": false }
+    ]
+  },
+  "movement": { "epoch": "ep-v3", "session": "tab-1", "ack": 120 },
+  "worlds": null,
+  "profile": {
+    "version": 1,
+    "tier": 3,
+    "researchPoints": 45,
+    "reservedPoints": 0,
+    "salvage": 60,
+    "trials": { "T1": { "cleared": true, "clears": 1 }, "T5": { "cleared": true, "clears": 1 } },
+    "restoredBeacons": 4,
+    "upgrades": { "maxMana": 2, "swordWave": 2 },
+    "legacy": false,
+    "weapon": "balanced",
+    "sparkAwakened": true,
+    "windAwakened": true,
+    "equipped": {
+      "q": "generated-6177fa70-d119-495b-b5ec-3d8203675fea",
+      "e": "generated-e670d814-49e8-4f19-bd31-f6dee890a526"
+    },
+    "chips": {
+      "companion": "generated-6177fa70-d119-495b-b5ec-3d8203675fea",
+      "anchor": "generated-e670d814-49e8-4f19-bd31-f6dee890a526"
+    },
+    "codex": ["rusher", "spore-nest", "wind-turbine", "defector"],
+    "relics": { "equipped": [], "owned": [] },
+    "raid": { "runs": 1, "successes": 0, "fullRestores": 0, "bestNodes": 1, "last": null },
+    "bonuses": { "maxHpBonus": 0, "maxManaBonus": 30, "cooldownScale": 1, "areaScale": 1, "shieldCapBonus": 0, "swordWaveLevel": 2 }
+  },
+  "hub": { "trials": [], "worlds": [] },
+  "nearby": { "id": "companion-1", "kind": "companion", "priority": 20, "label": "F · 唤醒巡修员" },
+  "message": "阶梯观测台维护协议已热更新至 v2。",
+  "savedAt": "2026-11-17T01:05:00.000Z",
+  "chunks": null,
+  "space": {
+    "version": 2,
+    "structures": [
+      {
+        "id": "ruin-observatory",
+        "bounds": [8, 4, 28, 22],
+        "surfaces": [
+          { "id": "ruin-observatory:step-mid", "label": "高台中层平台", "layer": "mid", "z": 2, "rect": [12, 10, 20, 18], "holes": [], "walkable": true },
+          { "id": "ruin-observatory:upper-deck", "label": "高台顶层", "layer": "upper", "z": 4, "rect": [18, 12, 26, 20], "holes": [[19.5, 14.5, 21.5, 16.5]], "walkable": true }
+        ],
+        "walls": [],
+        "links": [
+          { "id": "lift-1", "kind": "lift", "from": "ruin-observatory:step-mid", "to": "ruin-observatory:upper-deck", "landing": { "x": 20.5, "y": 16.0, "surfaceId": "ruin-observatory:upper-deck", "layer": "upper" } }
+        ],
+        "terrainHoles": [],
+        "mistZones": [],
+        "anchors": []
+      }
+    ]
+  },
+  "entities": [],
+  "combat": {
+    "player": {
+      "id": "hero",
+      "x": 16.0,
+      "y": 14.0,
+      "z": 2.0,
+      "surfaceId": "ruin-observatory:step-mid",
+      "layer": "mid",
+      "hp": 110,
+      "maxHp": 120,
+      "mana": 96,
+      "maxMana": 120,
+      "shield": 12,
+      "focusStacks": 2,
+      "focusRemaining": 6.4,
+      "enchant": { "element": "wind", "remaining": 2.5 },
+      "lastCast": { "element": "wind", "slot": "e", "remaining": 1.2 },
+      "mistCorrosion": 0,
+      "corrosionStage": 0,
+      "lift": {
+        "fromZ": 0,
+        "toZ": 4,
+        "landing": { "x": 20.5, "y": 16.0, "surfaceId": "ruin-observatory:upper-deck", "layer": "upper" },
+        "startedAt": 42.3,
+        "duration": 0.45
+      },
+      "zone": { "moveSpeedScale": 1.25, "cooldownScale": 0.75, "manaRegenScale": 2.2 }
+    },
+    "vision": { "inMist": false, "radius": 21.5, "lights": [] },
+    "mistEchoes": [],
+    "companions": [
+      {
+        "id": "companion-1",
+        "kind": "companion",
+        "name": "灰林巡修员",
+        "team": "hero",
+        "x": 14.5,
+        "y": 17.2,
+        "z": 2.0,
+        "surfaceId": "ruin-observatory:step-mid",
+        "layer": "mid",
+        "hp": 0,
+        "maxHp": 90,
+        "shield": 0,
+        "shieldUntil": 0,
+        "state": "stasis",
+        "stasis": true,
+        "stasisUntil": 54.1,
+        "equippedChip": "generated-6177fa70-d119-495b-b5ec-3d8203675fea",
+        "targetBeaconId": "ruin-observatory:device-core"
+      }
+    ],
+    "enemies": [
+      {
+        "id": "nest-1",
+        "kind": "spore-nest",
+        "name": "腐化孢巢",
+        "x": 22.0,
+        "y": 8.0,
+        "z": 0,
+        "surfaceId": "terrain",
+        "layer": "ground",
+        "hp": 160,
+        "maxHp": 160,
+        "hatchAt": 51.0,
+        "childIds": ["e101"],
+        "adaptations": ["adapt-fire", "adapt-carapace"]
+      },
+      {
+        "id": "defector-1",
+        "kind": "defector",
+        "name": "灰林叛逃者",
+        "elite": true,
+        "x": 23.0,
+        "y": 15.0,
+        "z": 4.0,
+        "surfaceId": "ruin-observatory:upper-deck",
+        "layer": "upper",
+        "hp": 140,
+        "maxHp": 180,
+        "telegraphUntil": 43.2,
+        "telegraphTarget": { "x": 16.0, "y": 14.0, "z": 2.0, "radius": 2.2, "label": "灼焰领域" },
+        "sampledSpells": [{ "id": "generated-e670d814-49e8-4f19-bd31-f6dee890a526", "name": "灼焰领域", "element": "fire" }],
+        "adaptations": []
+      }
+    ],
+    "props": [
+      {
+        "id": "ruin-observatory:device-core",
+        "kind": "beacon",
+        "name": "高台观测核心",
+        "x": 21.0,
+        "y": 14.0,
+        "z": 4.0,
+        "surfaceId": "ruin-observatory:upper-deck",
+        "layer": "upper",
+        "active": true,
+        "stationEvolution": { "state": "ready", "version": 2, "triggerSig": "sig-fire-carapace" }
+      },
+      {
+        "id": "mech-turbine-1",
+        "kind": "wind-turbine",
+        "name": "感风叶轮",
+        "x": 15.0,
+        "y": 12.0,
+        "z": 0,
+        "surfaceId": "terrain",
+        "layer": "ground",
+        "active": true,
+        "chargedUntil": 50.0,
+        "updraft": { "x": 15.0, "y": 12.0, "z": 0, "radius": 1.8, "height": 4.2, "targetSurfaceId": "ruin-observatory:upper-deck", "landing": { "x": 20.5, "y": 16.0, "surfaceId": "ruin-observatory:upper-deck", "layer": "upper" } }
+      },
+      {
+        "id": "mech-prism-1",
+        "kind": "refract-prism",
+        "name": "能量折射棱镜",
+        "x": 20.0,
+        "y": 13.0,
+        "z": 4.0,
+        "surfaceId": "ruin-observatory:upper-deck",
+        "layer": "upper",
+        "radius": 0.9,
+        "lastRefractAt": 42.4
+      },
+      {
+        "id": "mech-pad-1",
+        "kind": "plant-pad",
+        "trigger": "plant-decoy",
+        "name": "古木重力压板",
+        "x": 12.0,
+        "y": 9.0,
+        "z": -4.0,
+        "surfaceId": "ruin-aqueduct:cistern",
+        "layer": "basement",
+        "active": false,
+        "targetNodeId": "ruin-aqueduct:device-core"
+      },
+      {
+        "id": "anom-gale-1",
+        "kind": "gale-rift",
+        "name": "狂风裂隙",
+        "x": 18.0,
+        "y": 12.0,
+        "z": 2.0,
+        "surfaceId": "ruin-observatory:step-mid",
+        "layer": "mid",
+        "radius": 5.5,
+        "nextPulseAt": null
+      },
+      {
+        "id": "anom-mana-1",
+        "kind": "mana-cluster",
+        "name": "高能晶簇",
+        "x": 15.5,
+        "y": 15.0,
+        "z": 2.0,
+        "surfaceId": "ruin-observatory:step-mid",
+        "layer": "mid",
+        "radius": 4.5,
+        "nextPulseAt": null,
+        "overloadedUntil": null
+      },
+      {
+        "id": "anom-brood-1",
+        "kind": "brood-sac",
+        "name": "母体孢囊",
+        "x": 24.0,
+        "y": 10.0,
+        "z": 0,
+        "surfaceId": "terrain",
+        "layer": "ground",
+        "radius": 1.2,
+        "hp": 80,
+        "maxHp": 80,
+        "nextPulseAt": 54.0
+      }
+    ],
+    "projectiles": [],
+    "fields": [],
+    "effects": [
+      {
+        "id": "fx-tele-1",
+        "kind": "telegraph",
+        "x": 16.0,
+        "y": 14.0,
+        "z": 2.0,
+        "surfaceId": "ruin-observatory:step-mid",
+        "radius": 2.2,
+        "label": "灼焰领域",
+        "element": "fire",
+        "startedAt": 42.2,
+        "until": 43.2
+      },
+      {
+        "id": "fx-refract-1",
+        "kind": "refract-beam",
+        "x": 21.5,
+        "y": 14.0,
+        "z": 4.0,
+        "x1": 20.0,
+        "y1": 13.0,
+        "x2": 23.0,
+        "y2": 15.0,
+        "z2": 4.0,
+        "length": 3.605551,
+        "width": 0.25,
+        "angle": 0.588003,
+        "element": "ice",
+        "prismId": "mech-prism-1",
+        "depth": 1,
+        "until": 42.74
+      }
+    ],
+    "drops": [],
+    "skills": [],
+    "active": [],
+    "defeated": false,
+    "stats": { "kills": 2, "shots": 1, "basicHits": 3, "createdHits": 4, "createdDamage": 64, "abilityCasts": 2, "damageTaken": 10, "deaths": 0, "explored": 12, "usedSkills": [] },
+    "events": []
+  },
+  "library": null,
+  "stats": { "activeChunks": 9, "entities": 10, "programs": 0, "loaded": 9, "unloaded": 0, "peakChunks": 9, "peakEntities": 12, "chunkSize": 64, "loadRadius": 1 }
+}

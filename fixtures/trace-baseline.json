@@ -1,0 +1,214 @@
+{
+  "records": [
+    {
+      "skillId": "generated-6177fa70-d119-495b-b5ec-3d8203675fea",
+      "skillName": "烬落火雨",
+      "spaceVersion": 2,
+      "scenarioName": "outpost-hall",
+      "hash": "054ddbf72db76b73f4605410dd5b7f619f4f586bb6e6bf707da42397a7879d97",
+      "passed": true,
+      "eventCount": 4,
+      "traceCount": 13
+    },
+    {
+      "skillId": "generated-6177fa70-d119-495b-b5ec-3d8203675fea",
+      "skillName": "烬落火雨",
+      "spaceVersion": 2,
+      "scenarioName": "outpost-terrace",
+      "hash": "b9ee42cef6e9a3c1733a01024cb6d1d3f00b7e9bcdb8a727c8fcffe9facd3bb9",
+      "passed": true,
+      "eventCount": 4,
+      "traceCount": 13
+    },
+    {
+      "skillId": "generated-6177fa70-d119-495b-b5ec-3d8203675fea",
+      "skillName": "烬落火雨",
+      "spaceVersion": 2,
+      "scenarioName": "outpost-basement",
+      "hash": "fb4383f8c1ba9654b4b3062c1051caec6a1d3cf3a43961e25a7a38e332f092ad",
+      "passed": true,
+      "eventCount": 4,
+      "traceCount": 13
+    },
+    {
+      "skillId": "legacy-1a129fef-670e-4d75-8529-c96b1b41d663",
+      "skillName": "风弹爆裂",
+      "spaceVersion": 1,
+      "scenarioName": "outpost-hall",
+      "hash": "e27546909cd5170f346c81c6f05f44130aa9326e650628ebb9656cd63479f2b6",
+      "passed": true,
+      "eventCount": 5,
+      "traceCount": 13
+    },
+    {
+      "skillId": "legacy-1a129fef-670e-4d75-8529-c96b1b41d663",
+      "skillName": "风弹爆裂",
+      "spaceVersion": 1,
+      "scenarioName": "outpost-terrace",
+      "hash": "af96432cfb0a9c43dae6e36d4b050821d2f81812d158d4895323aa13a5ee9533",
+      "passed": true,
+      "eventCount": 5,
+      "traceCount": 13
+    },
+    {
+      "skillId": "legacy-1a129fef-670e-4d75-8529-c96b1b41d663",
+      "skillName": "风弹爆裂",
+      "spaceVersion": 1,
+      "scenarioName": "outpost-basement",
+      "hash": "ab3742fadc6883459b37fdba2614a61056be57172ba99014c1e4a963ea6ef13f",
+      "passed": true,
+      "eventCount": 5,
+      "traceCount": 13
+    },
+    {
+      "skillId": "generated-e670d814-49e8-4f19-bd31-f6dee890a526",
+      "skillName": "灼焰领域",
+      "spaceVersion": 2,
+      "scenarioName": "outpost-hall",
+      "hash": "a47c469cc127e0925fdb4c79550eb6878fc646f70442183517926d8e4b64f225",
+      "passed": true,
+      "eventCount": 3,
+      "traceCount": 13
+    },
+    {
+      "skillId": "generated-e670d814-49e8-4f19-bd31-f6dee890a526",
+      "skillName": "灼焰领域",
+      "spaceVersion": 2,
+      "scenarioName": "outpost-terrace",
+      "hash": "d619ead81c9673a657ac5696aefc22efc48fbfccdd1b8cbc174a19bc9dcd64f6",
+      "passed": true,
+      "eventCount": 3,
+      "traceCount": 13
+    },
+    {
+      "skillId": "generated-e670d814-49e8-4f19-bd31-f6dee890a526",
+      "skillName": "灼焰领域",
+      "spaceVersion": 2,
+      "scenarioName": "outpost-basement",
+      "hash": "7b7dcf9d308821017fd211a0c2e62b8b0c84abc585e6420801345fdb0a2c1356",
+      "passed": true,
+      "eventCount": 3,
+      "traceCount": 13
+    },
+    {
+      "skillId": "legacy-d3914144-6803-42e4-90f7-116676568589",
+      "skillName": "环侧火球",
+      "spaceVersion": 1,
+      "scenarioName": "outpost-hall",
+      "hash": "21fc3b23497cfa740007d44a732b6d0ba8ad57c7827992bec4d9c3e4a6695be8",
+      "passed": true,
+      "eventCount": 6,
+      "traceCount": 13
+    },
+    {
+      "skillId": "legacy-d3914144-6803-42e4-90f7-116676568589",
+      "skillName": "环侧火球",
+      "spaceVersion": 1,
+      "scenarioName": "outpost-terrace",
+      "hash": "b3879af86231c61965d9c39e9e5bfed51da374b4615087749c0d1bf573eb9698",
+      "passed": true,
+      "eventCount": 6,
+      "traceCount": 13
+    },
+    {
+      "skillId": "legacy-d3914144-6803-42e4-90f7-116676568589",
+      "skillName": "环侧火球",
+      "spaceVersion": 1,
+      "scenarioName": "outpost-basement",
+      "hash": "207123d8dff1ec408960a73ebdf2130e83bcc1fbb3b1f43b7922dbb8e8cc398b",
+      "passed": true,
+      "eventCount": 6,
+      "traceCount": 13
+    },
+    {
+      "skillId": "legacy-b08fe7ab-be0f-431d-81a6-34aa66f17477",
+      "skillName": "风环六球",
+      "spaceVersion": 1,
+      "scenarioName": "outpost-hall",
+      "hash": "aa139274acc6902ce2df22dde3f833206b24f29a100115813ea7ac94efda66c1",
+      "passed": true,
+      "eventCount": 14,
+      "traceCount": 13
+    },
+    {
+      "skillId": "legacy-b08fe7ab-be0f-431d-81a6-34aa66f17477",
+      "skillName": "风环六球",
+      "spaceVersion": 1,
+      "scenarioName": "outpost-terrace",
+      "hash": "4ba61c22925ee694b2a36464dc1a24e828ba1083513957a5142d482975b2f5ca",
+      "passed": true,
+      "eventCount": 14,
+      "traceCount": 13
+    },
+    {
+      "skillId": "legacy-b08fe7ab-be0f-431d-81a6-34aa66f17477",
+      "skillName": "风环六球",
+      "spaceVersion": 1,
+      "scenarioName": "outpost-basement",
+      "hash": "da66492a3cbfa63344070cc65509e034b3d5214db99ef9944c5f80e8a7b98e76",
+      "passed": true,
+      "eventCount": 14,
+      "traceCount": 13
+    },
+    {
+      "skillId": "legacy-b1a5ea26-0e8e-466b-989a-1907ac0767d4",
+      "skillName": "风洞",
+      "spaceVersion": 1,
+      "scenarioName": "outpost-hall",
+      "hash": "f435a809221cf8d1719d15849a73352c996a48f0427babe76f4b0c7fb09f9801",
+      "passed": true,
+      "eventCount": 6,
+      "traceCount": 13
+    },
+    {
+      "skillId": "legacy-b1a5ea26-0e8e-466b-989a-1907ac0767d4",
+      "skillName": "风洞",
+      "spaceVersion": 1,
+      "scenarioName": "outpost-terrace",
+      "hash": "108180a9ffbd1f51926a5346e7daf01008dc6498cfd38fd2082fc522bac07f13",
+      "passed": true,
+      "eventCount": 6,
+      "traceCount": 13
+    },
+    {
+      "skillId": "legacy-b1a5ea26-0e8e-466b-989a-1907ac0767d4",
+      "skillName": "风洞",
+      "spaceVersion": 1,
+      "scenarioName": "outpost-basement",
+      "hash": "b32ccb431150ac6633494e57fb6888cb9a1c3d8ecb030b91c35472692565a1dc",
+      "passed": true,
+      "eventCount": 6,
+      "traceCount": 13
+    },
+    {
+      "skillId": "legacy-368047cf-2a6d-4be2-82d8-d0c861cc08f2",
+      "skillName": "贯穿风刃",
+      "spaceVersion": 1,
+      "scenarioName": "outpost-hall",
+      "hash": "361abe4759fac67d755d3d2b94d3ce79cbd53be3450e5cd65dbe00c136486928",
+      "passed": true,
+      "eventCount": 1,
+      "traceCount": 13
+    },
+    {
+      "skillId": "legacy-368047cf-2a6d-4be2-82d8-d0c861cc08f2",
+      "skillName": "贯穿风刃",
+      "spaceVersion": 1,
+      "scenarioName": "outpost-terrace",
+      "hash": "498b321d0e5fdf4d12063c48c1362ec6cec20b3d4c7be41540426408fd30410c",
+      "passed": true,
+      "eventCount": 4,
+      "traceCount": 13
+    },
+    {
+      "skillId": "legacy-368047cf-2a6d-4be2-82d8-d0c861cc08f2",
+      "skillName": "贯穿风刃",
+      "spaceVersion": 1,
+      "scenarioName": "outpost-basement",
+      "hash": "8cbfcafcf58ca427ab7683f29d9b595b0f8d6e0d05367c5433cc52fd4d9b6956",
+      "passed": true,
+      "eventCount": 1,
+      "traceCount": 13
+    }
+  ]
+}

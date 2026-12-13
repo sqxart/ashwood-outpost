@@ -1,0 +1,59 @@
+services:
+  app:
+    ports: !reset []
+    mem_limit: 1024m
+    memswap_limit: 2048m
+    read_only: true
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    networks: [ashwood_net]
+    environment:
+      - NODE_OPTIONS=--max-old-space-size=512
+      - ASHWOOD_PORT=63941
+      - ASHWOOD_MULTIUSER=1
+      - ASHWOOD_PUBLIC_MODE=1
+      - ASHWOOD_ENABLE_REVIEW=0
+      - ASHWOOD_ALLOW_SERVER_SIM=0
+      - ASHWOOD_TRUST_PROXY=1
+      - ASHWOOD_TRUSTED_PROXY_CIDRS=172.28.0.0/24
+      - ASHWOOD_ALLOWED_HOSTS=${ASHWOOD_DOMAIN:-example.com},www.${ASHWOOD_DOMAIN:-example.com}
+      - ASHWOOD_ALLOWED_ORIGINS=https://${ASHWOOD_DOMAIN:-example.com},https://www.${ASHWOOD_DOMAIN:-example.com}
+      - ASHWOOD_MAX_ACTIVE=${ASHWOOD_MAX_ACTIVE:-10}
+      - ASHWOOD_MAX_JOBS=${ASHWOOD_MAX_JOBS:-2}
+      - ASHWOOD_FREE_AI_QUOTA=${ASHWOOD_FREE_AI_QUOTA:-2}
+      - ASHWOOD_IP_AI_LIMIT=${ASHWOOD_IP_AI_LIMIT:-4}
+      - ASHWOOD_DAILY_JOB_BUDGET=${ASHWOOD_DAILY_JOB_BUDGET:-80}
+      - ASHWOOD_DAILY_TOKEN_BUDGET=${ASHWOOD_DAILY_TOKEN_BUDGET:-800000}
+      - ASHWOOD_MODEL=${ASHWOOD_MODEL:-qwen3.7-flash}
+      - ASHWOOD_STRONG_MODEL=${ASHWOOD_STRONG_MODEL:-qwen3.8-max}
+      - ASHWOOD_PROVIDER=${ASHWOOD_PROVIDER:-dashscope}
+      - ASHWOOD_FALLBACK_CHAIN=${ASHWOOD_FALLBACK_CHAIN:-}
+      - DASHSCOPE_API_KEY=${DASHSCOPE_API_KEY:-${ASHWOOD_API_KEY:-}}
+      - QIANWEN_TOKEN_PLAN_KEY=${QIANWEN_TOKEN_PLAN_KEY:-}
+      - ASHWOOD_VIP_CODE=${ASHWOOD_VIP_CODE:-}
+      - ASHWOOD_BLOCKLIST_FILE=${ASHWOOD_BLOCKLIST_FILE:-}
+      - ASHWOOD_ICP_NUMBER=${ASHWOOD_ICP_NUMBER:-}
+      - ASHWOOD_MPS_NUMBER=${ASHWOOD_MPS_NUMBER:-}
+      - ASHWOOD_MPS_CODE=${ASHWOOD_MPS_CODE:-}
+      - ASHWOOD_SITE_NOTICE=${ASHWOOD_SITE_NOTICE:-}
+      - ASHWOOD_ASSET_BASE=${ASHWOOD_ASSET_BASE:-}
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    mem_limit: 160m
+    memswap_limit: 320m
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment: ["ASHWOOD_DOMAIN=${ASHWOOD_DOMAIN:-example.com}"]
+    volumes: ["./deploy/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy-data:/data", "caddy-config:/config"]
+    depends_on: { app: { condition: service_healthy } }
+    networks: [ashwood_net]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  ashwood_net:
+    driver: bridge
+    ipam: { config: [{ subnet: 172.28.0.0/24 }] }
+volumes:
+  caddy-data: {}
+  caddy-config: {}

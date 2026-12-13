@@ -1,0 +1,877 @@
+{
+  "version": 1,
+  "slots": {
+    "hero": {
+      "url": "/assets/models/hero.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "existing",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 1.85
+    },
+    "rusher": {
+      "url": "/assets/models/rusher.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "existing",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 1.95
+    },
+    "ranger": {
+      "url": "/assets/models/ranger.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "existing",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 1.95
+    },
+    "elite": {
+      "url": "/assets/models/elite.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "existing",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 2.35
+    },
+    "companion": {
+      "url": "/assets/models/companion.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "existing",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 1.7
+    },
+    "defector": {
+      "url": "/assets/models/defector.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "existing",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 1.9
+    },
+    "spore-nest": {
+      "url": "/assets/models/spore-nest.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "existing",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 1.85
+    },
+    "beacon": {
+      "url": "/assets/models/beacon.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "existing",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 2.15
+    },
+    "crate": {
+      "url": "/assets/models/crate.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "existing",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 1.2
+    },
+    "barrel": {
+      "url": "/assets/models/barrel.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "existing",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 1.38
+    },
+    "wind-turbine": {
+      "url": "/assets/models/wind-turbine.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "existing",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 1.75
+    },
+    "refract-prism": {
+      "url": "/assets/models/refract-prism.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "existing",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 1.85
+    },
+    "gale-rift": {
+      "url": "/assets/models/gale-rift.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "existing",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 1.8
+    },
+    "brood-sac": {
+      "url": "/assets/models/brood-sac.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "existing",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 1.55
+    },
+    "cursed-chest": {
+      "url": "/assets/models/cursed-chest.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "existing",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 1.25
+    },
+    "stair-stone-moss": {
+      "url": "/assets/models/stair-stone-moss.glb",
+      "type": "prefab",
+      "status": "ready",
+      "channel": "lap",
+      "category": "architecture",
+      "scale": 1,
+      "yaw": 0
+    },
+    "stair-wood-tower": {
+      "url": "/assets/models/stair-wood-tower.glb",
+      "type": "prefab",
+      "status": "ready",
+      "channel": "lap",
+      "category": "architecture",
+      "scale": 1,
+      "yaw": 0
+    },
+    "stair-crypt-descent": {
+      "url": "/assets/models/stair-crypt-descent.glb",
+      "type": "prefab",
+      "status": "ready",
+      "channel": "lap",
+      "category": "architecture",
+      "scale": 1,
+      "yaw": 0
+    },
+    "stair-amethyst-spire": {
+      "url": "/assets/models/stair-amethyst-spire.glb",
+      "type": "prefab",
+      "status": "ready",
+      "channel": "lap",
+      "category": "architecture",
+      "scale": 1,
+      "yaw": 0
+    },
+    "arch-gate-moss": {
+      "url": "/assets/models/arch-gate-moss.glb",
+      "type": "prefab",
+      "status": "ready",
+      "channel": "lap",
+      "category": "architecture",
+      "scale": 1,
+      "yaw": 0
+    },
+    "window-stone-tracery": {
+      "url": "/assets/models/window-stone-tracery.glb",
+      "type": "prefab",
+      "status": "ready",
+      "channel": "lap",
+      "category": "architecture",
+      "scale": 1,
+      "yaw": 0
+    },
+    "iron-grate-wall": {
+      "url": "/assets/models/iron-grate-wall.glb",
+      "type": "prefab",
+      "status": "ready",
+      "channel": "lap",
+      "category": "architecture",
+      "scale": 1,
+      "yaw": 0
+    },
+    "pillar-carved-ruin": {
+      "url": "/assets/models/pillar-carved-ruin.glb",
+      "type": "prefab",
+      "status": "ready",
+      "channel": "lap",
+      "category": "architecture",
+      "scale": 1,
+      "yaw": 0
+    },
+    "balustrade-stone": {
+      "url": "/assets/models/balustrade-stone.glb",
+      "type": "prefab",
+      "status": "ready",
+      "channel": "lap",
+      "category": "architecture",
+      "scale": 1,
+      "yaw": 0
+    },
+    "rail-timber": {
+      "url": "/assets/models/rail-timber.glb",
+      "type": "prefab",
+      "status": "ready",
+      "channel": "lap",
+      "category": "architecture",
+      "scale": 1,
+      "yaw": 0
+    },
+    "brazier-hanging": {
+      "url": "/assets/models/brazier-hanging.glb",
+      "type": "prefab",
+      "status": "ready",
+      "channel": "lap",
+      "category": "architecture",
+      "scale": 1,
+      "yaw": 0
+    },
+    "bridge-gate": {
+      "url": "/assets/models/bridge-gate.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "lap",
+      "category": "architecture",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 3.65
+    },
+    "decor-bookshelf": {
+      "url": "/assets/models/decor-bookshelf.glb",
+      "type": "prefab",
+      "status": "ready",
+      "channel": "lap",
+      "category": "architecture",
+      "scale": 1,
+      "yaw": 0
+    },
+    "decor-stone-table": {
+      "url": "/assets/models/decor-stone-table.glb",
+      "type": "prefab",
+      "status": "ready",
+      "channel": "lap",
+      "category": "architecture",
+      "scale": 1,
+      "yaw": 0
+    },
+    "decor-banner-tattered": {
+      "url": "/assets/models/decor-banner-tattered.glb",
+      "type": "prefab",
+      "status": "ready",
+      "channel": "lap",
+      "category": "architecture",
+      "scale": 1,
+      "yaw": 0
+    },
+    "decor-crate-stack": {
+      "url": "/assets/models/decor-crate-stack.glb",
+      "type": "prefab",
+      "status": "ready",
+      "channel": "lap",
+      "category": "architecture",
+      "scale": 1,
+      "yaw": 0
+    },
+    "decor-vine-curtain": {
+      "url": "/assets/models/decor-vine-curtain.glb",
+      "type": "prefab",
+      "status": "ready",
+      "channel": "lap",
+      "category": "architecture",
+      "scale": 1,
+      "yaw": 0
+    },
+    "decor-rubble-pile": {
+      "url": "/assets/models/decor-rubble-pile.glb",
+      "type": "prefab",
+      "status": "ready",
+      "channel": "lap",
+      "category": "architecture",
+      "scale": 1,
+      "yaw": 0
+    },
+    "sword-blade": {
+      "url": "/assets/models/sword-blade.glb",
+      "type": "attachment",
+      "status": "ready",
+      "channel": "lap",
+      "category": "weapon",
+      "scale": 1,
+      "yaw": 0
+    },
+    "sword-greatsword": {
+      "url": "/assets/models/sword-greatsword.glb",
+      "type": "attachment",
+      "status": "ready",
+      "channel": "lap",
+      "category": "weapon",
+      "scale": 1,
+      "yaw": 0,
+      "flipY": true
+    },
+    "sword-rapier": {
+      "url": "/assets/models/sword-rapier.glb",
+      "type": "attachment",
+      "status": "ready",
+      "channel": "lap",
+      "category": "weapon",
+      "scale": 1,
+      "yaw": 0
+    },
+    "golem": {
+      "url": "/assets/models/golem.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "lap",
+      "category": "companion",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 2.05
+    },
+    "raven": {
+      "url": "/assets/models/raven.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "lap",
+      "category": "companion",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 1.85
+    },
+    "trial-stele": {
+      "url": "/assets/models/trial-stele.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "lap",
+      "category": "landmark",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 2.3
+    },
+    "plant-pad": {
+      "url": "/assets/models/plant-pad.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "lap",
+      "category": "landmark",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 1.1
+    },
+    "element-altar": {
+      "url": "/assets/models/element-altar.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "lap",
+      "category": "landmark",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 2.15
+    },
+    "field-anvil": {
+      "url": "/assets/models/field-anvil.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "lap",
+      "category": "landmark",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 1.45
+    },
+    "glimmer-spring": {
+      "url": "/assets/models/glimmer-spring.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "lap",
+      "category": "landmark",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 1.5
+    },
+    "abyss-portal": {
+      "url": "/assets/models/abyss-portal.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "lap",
+      "category": "landmark",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 3.35
+    },
+    "mana-cluster": {
+      "url": "/assets/models/mana-cluster.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "lap",
+      "category": "landmark",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 2.2
+    },
+    "corrupt-obelisk": {
+      "url": "/assets/models/corrupt-obelisk.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "lap",
+      "category": "landmark",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 2.4
+    },
+    "road-lantern": {
+      "url": "/assets/models/road-lantern.glb",
+      "type": "prefab",
+      "status": "ready",
+      "channel": "lap",
+      "category": "landmark",
+      "scale": 1,
+      "yaw": 0
+    },
+    "waystone-signpost": {
+      "url": "/assets/models/waystone-signpost.glb",
+      "type": "prefab",
+      "status": "ready",
+      "channel": "lap",
+      "category": "landmark",
+      "scale": 1,
+      "yaw": 0
+    },
+    "shieldbearer": {
+      "url": "/assets/models/shieldbearer.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "lap",
+      "category": "monster",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 2.15
+    },
+    "spore-bomber": {
+      "url": "/assets/models/spore-bomber.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "colab",
+      "category": "monster",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 2.05
+    },
+    "spell-weaver": {
+      "url": "/assets/models/spell-weaver.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "lap",
+      "category": "monster",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 2.05
+    },
+    "moss-burrower": {
+      "url": "/assets/models/moss-burrower.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "colab",
+      "category": "monster",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 2.05
+    },
+    "root-warden": {
+      "url": "/assets/models/root-warden.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "colab",
+      "category": "monster",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 2.45
+    },
+    "prism-eye": {
+      "url": "/assets/models/prism-eye.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "lap",
+      "category": "monster",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 2.15
+    },
+    "mycelia-broodmother": {
+      "url": "/assets/models/mycelia-broodmother.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "colab",
+      "category": "monster",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 2.25
+    },
+    "shadow-hound": {
+      "url": "/assets/models/shadow-hound.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "colab",
+      "category": "monster",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 2.05
+    },
+    "echo-mimic": {
+      "url": "/assets/models/echo-mimic.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "lap",
+      "category": "monster",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 2.2
+    },
+    "boss-skybridge": {
+      "url": "/assets/models/boss-skybridge.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "lap",
+      "category": "boss",
+      "scale": 1.25,
+      "yaw": 0,
+      "hpBarY": 3.3
+    },
+    "boss-aqueduct": {
+      "url": "/assets/models/boss-aqueduct.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "lap",
+      "category": "boss",
+      "scale": 1.25,
+      "yaw": 0,
+      "hpBarY": 3.3
+    },
+    "boss-observatory": {
+      "url": "/assets/models/boss-observatory.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "lap",
+      "category": "boss",
+      "scale": 1.25,
+      "yaw": 0,
+      "hpBarY": 3.3
+    },
+    "boss-abyss": {
+      "url": "/assets/models/boss-abyss.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "lap",
+      "category": "boss",
+      "scale": 1.3,
+      "yaw": 0,
+      "hpBarY": 3.45
+    },
+    "organ-crystal-spines": {
+      "url": "/assets/models/organ-crystal-spines.glb",
+      "type": "attachment",
+      "status": "ready",
+      "channel": "lap",
+      "category": "organ",
+      "scale": 1,
+      "yaw": 0
+    },
+    "organ-arcane-halo": {
+      "url": "/assets/models/organ-arcane-halo.glb",
+      "type": "attachment",
+      "status": "ready",
+      "channel": "lap",
+      "category": "organ",
+      "scale": 1,
+      "yaw": 0
+    },
+    "organ-bone-shield": {
+      "url": "/assets/models/organ-bone-shield.glb",
+      "type": "attachment",
+      "status": "ready",
+      "channel": "lap",
+      "category": "organ",
+      "scale": 1,
+      "yaw": 0
+    },
+    "organ-venom-sac": {
+      "url": "/assets/models/organ-venom-sac.glb",
+      "type": "attachment",
+      "status": "ready",
+      "channel": "colab",
+      "category": "organ",
+      "scale": 1,
+      "yaw": 0
+    },
+    "organ-shadow-wings": {
+      "url": "/assets/models/organ-shadow-wings.glb",
+      "type": "attachment",
+      "status": "ready",
+      "channel": "colab",
+      "category": "organ",
+      "scale": 1,
+      "yaw": 0
+    },
+    "tree-ashwood-oak": {
+      "url": "/assets/models/tree-ashwood-oak.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "colab",
+      "biome": "ashwood",
+      "scale": 1,
+      "yaw": 0
+    },
+    "tree-ashwood-fir": {
+      "url": "/assets/models/tree-ashwood-fir.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "colab",
+      "biome": "ashwood",
+      "scale": 1,
+      "yaw": 0
+    },
+    "prop-moss-stump": {
+      "url": "/assets/models/prop-moss-stump.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "colab",
+      "biome": "ashwood",
+      "scale": 1,
+      "yaw": 0
+    },
+    "rock-ashwood-fern": {
+      "url": "/assets/models/rock-ashwood-fern.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "colab",
+      "biome": "ashwood",
+      "scale": 1,
+      "yaw": 0
+    },
+    "shrub-ashwood-fern": {
+      "url": "/assets/models/shrub-ashwood-fern.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "colab",
+      "biome": "ashwood",
+      "scale": 1,
+      "yaw": 0
+    },
+    "groves-shallow-pool": {
+      "url": "/assets/models/groves-shallow-pool.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "colab",
+      "biome": "ashwood",
+      "scale": 1,
+      "yaw": 0
+    },
+    "tree-autumn-maple": {
+      "url": "/assets/models/tree-autumn-maple.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "colab",
+      "biome": "autumn",
+      "scale": 1,
+      "yaw": 0
+    },
+    "tree-autumn-ginkgo": {
+      "url": "/assets/models/tree-autumn-ginkgo.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "colab",
+      "biome": "autumn",
+      "scale": 1,
+      "yaw": 0
+    },
+    "tree-autumn-birch": {
+      "url": "/assets/models/tree-autumn-birch.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "colab",
+      "biome": "autumn",
+      "scale": 1,
+      "yaw": 0
+    },
+    "rock-autumn-leafstone": {
+      "url": "/assets/models/rock-autumn-leafstone.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "colab",
+      "biome": "autumn",
+      "scale": 1,
+      "yaw": 0
+    },
+    "shrub-autumn-bramble": {
+      "url": "/assets/models/shrub-autumn-bramble.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "colab",
+      "biome": "autumn",
+      "scale": 1,
+      "yaw": 0
+    },
+    "prop-fallen-leafpile": {
+      "url": "/assets/models/prop-fallen-leafpile.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "colab",
+      "biome": "autumn",
+      "scale": 1,
+      "yaw": 0
+    },
+    "tree-mycelia-cap": {
+      "url": "/assets/models/tree-mycelia-cap.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "colab",
+      "biome": "mycelia",
+      "scale": 1,
+      "yaw": 0
+    },
+    "tree-mycelia-twisted": {
+      "url": "/assets/models/tree-mycelia-twisted.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "colab",
+      "biome": "mycelia",
+      "scale": 1,
+      "yaw": 0
+    },
+    "rock-mycelia-glow": {
+      "url": "/assets/models/rock-mycelia-glow.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "colab",
+      "biome": "mycelia",
+      "scale": 1,
+      "yaw": 0
+    },
+    "prop-bounce-mushroom": {
+      "url": "/assets/models/prop-bounce-mushroom.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "colab",
+      "biome": "mycelia",
+      "scale": 1,
+      "yaw": 0
+    },
+    "prop-dew-bud": {
+      "url": "/assets/models/prop-dew-bud.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "colab",
+      "biome": "mycelia",
+      "scale": 1,
+      "yaw": 0
+    },
+    "shrub-mycelia-spores": {
+      "url": "/assets/models/shrub-mycelia-spores.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "colab",
+      "biome": "mycelia",
+      "scale": 1,
+      "yaw": 0
+    },
+    "crystal-amethyst-spire": {
+      "url": "/assets/models/crystal-amethyst-spire.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "lap",
+      "biome": "amethyst",
+      "scale": 1,
+      "yaw": 0
+    },
+    "tree-amethyst-charred": {
+      "url": "/assets/models/tree-amethyst-charred.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "colab",
+      "biome": "amethyst",
+      "scale": 1,
+      "yaw": 0
+    },
+    "rock-amethyst-obsidian": {
+      "url": "/assets/models/rock-amethyst-obsidian.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "lap",
+      "biome": "amethyst",
+      "scale": 1,
+      "yaw": 0
+    },
+    "prop-amethyst-resonant": {
+      "url": "/assets/models/prop-amethyst-resonant.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "lap",
+      "biome": "amethyst",
+      "scale": 1,
+      "yaw": 0
+    },
+    "shrub-amethyst-thorns": {
+      "url": "/assets/models/shrub-amethyst-thorns.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "lap",
+      "biome": "amethyst",
+      "scale": 1,
+      "yaw": 0
+    },
+    "rock-amethyst-riftshard": {
+      "url": "/assets/models/rock-amethyst-riftshard.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "lap",
+      "biome": "amethyst",
+      "scale": 1,
+      "yaw": 0
+    },
+    "tree-ecotone-crystaloak": {
+      "url": "/assets/models/tree-ecotone-crystaloak.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "colab",
+      "biome": "ecotone",
+      "scale": 1,
+      "yaw": 0
+    },
+    "prop-ecotone-mosslog": {
+      "url": "/assets/models/prop-ecotone-mosslog.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "colab",
+      "biome": "ecotone",
+      "scale": 1,
+      "yaw": 0
+    },
+    "rock-ecotone-waymarker": {
+      "url": "/assets/models/rock-ecotone-waymarker.glb",
+      "type": "instanced",
+      "status": "ready",
+      "channel": "lap",
+      "biome": "ecotone",
+      "scale": 1,
+      "yaw": 0
+    },
+    "shadow-core": {
+      "url": "/assets/models/shadow-core.glb",
+      "type": "entity",
+      "status": "ready",
+      "channel": "colab",
+      "category": "mechanism",
+      "scale": 1,
+      "yaw": 0,
+      "hpBarY": 2.05
+    }
+  }
+}

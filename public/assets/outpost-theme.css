@@ -1,0 +1,76 @@
+/* Ashwood Outpost — Original UI Design Tokens & Inspect Surface Styles */
+:root {
+  --aw-paper: #f4f4f2;
+  --aw-panel: #ffffff;
+  --aw-ink: #161616;
+  --aw-ink-2: #5c5c5c;
+  --aw-rule: #d9d9d6;
+  --aw-chip: #e4e4e0;
+  --aw-yellow: #fffa00;
+  --aw-purple: #a855f7;
+  --aw-blue: #00d4ff;
+  --aw-signal: var(--aw-yellow);
+  --aw-tri-a: #fffa00;
+  --aw-tri-b: #a855f7;
+  --aw-tri-c: #00d4ff;
+  --aw-spectrum: linear-gradient(90deg, #fffa00 0 34%, #a855f7 34% 67%, #00d4ff 67% 100%);
+  --aw-hatch: repeating-linear-gradient(135deg, transparent 0 6px, rgba(22, 22, 22, 0.05) 6px 7px);
+  --aw-font-ui: 'Saira', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  --aw-font-text: 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  --aw-font-mono: ui-monospace, 'SFMono-Regular', 'Cascadia Code', Consolas, monospace;
+  --aw-wide: 112%;
+  --aw-wider: 125%;
+  --aw-mech: cubic-bezier(0.7, 0, 0.2, 1);
+}
+
+html[data-density='compact'] {
+  font-size: 14px;
+}
+
+body.aw-page {
+  margin: 0;
+  background: var(--aw-paper);
+  color: var(--aw-ink);
+  font: 14px/1.6 var(--aw-font-ui);
+}
+
+.aw-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 7px 14px;
+  border: 1px solid var(--aw-ink);
+  border-radius: 0;
+  background: var(--aw-panel);
+  color: var(--aw-ink);
+  font: 700 13px/1.2 var(--aw-font-ui);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background-color 0.16s var(--aw-mech), color 0.16s var(--aw-mech);
+}
+
+.aw-btn:hover:not(:disabled),
+.aw-btn:focus-visible:not(:disabled) {
+  background: var(--aw-signal);
+  color: var(--aw-ink);
+  outline: 2px solid var(--aw-ink);
+  outline-offset: -4px;
+}
+
+.aw-btn.go {
+  background: var(--aw-ink);
+  color: var(--aw-panel);
+}
+
+.aw-btn.go:hover:not(:disabled),
+.aw-btn.go:focus-visible:not(:disabled) {
+  background: var(--aw-signal);
+  color: var(--aw-ink);
+}
+
+.aw-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}

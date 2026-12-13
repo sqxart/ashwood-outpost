@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-density="compact">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f4f2">
+  <title>灰林前哨 · 运行检视</title>
+  <link rel="stylesheet" href="/assets/outpost-theme.css">
+  <style>
+    body { margin:0; background:var(--aw-paper); color:var(--aw-ink); }
+    .command { padding:16px 4vw; background:#161616; color:#ededed; display:flex; justify-content:space-between; gap:16px; align-items:center; }
+    .command strong { font-size:20px; } .command a { color:inherit; }
+    main { max-width:1600px; margin:auto; padding:32px 4vw 60px; }
+    h1 { font-size:clamp(28px,3vw,44px); margin:4px 0 12px; } h2 { margin:0 0 16px; font-size:22px; } h3 { margin:0; font-size:17px; }
+    p { line-height:1.7; } .muted { color:var(--aw-ink-2); } .eyebrow { font:600 12px var(--aw-font-ui); letter-spacing:.14em; }
+    .toolbar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:18px 0; }
+    button,select,input { font:inherit; } button,select,.import { min-height:44px; }
+    button { cursor:pointer; } button:disabled { cursor:default; opacity:.5; }
+    .import { display:flex; align-items:center; gap:10px; flex-wrap:wrap; } input[type=file] { max-width:270px; width:100%; }
+    select { background:var(--aw-panel); color:var(--aw-ink); border:1px solid var(--aw-rule); padding:8px; max-width:100%; }
+    .status { min-height:26px; padding:10px 12px; border-left:4px solid var(--aw-ink); background:var(--aw-chip); }
+    .metrics { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); border-block:1px solid var(--aw-rule); margin:24px 0 32px; }
+    .metric { padding:22px 16px; border-right:1px solid var(--aw-rule); } .metric:last-child { border:0; }
+    .metric strong { display:block; font:700 clamp(24px,3vw,40px) var(--aw-font-ui); font-variant-numeric:tabular-nums; }
+    .metric span { color:var(--aw-ink-2); font-size:13px; }
+    .workspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(380px,1fr); gap:28px; align-items:start; }
+    .panel { min-width:0; background:var(--aw-panel); padding:22px; border-top:3px solid var(--aw-ink); }
+    .stage-panel { position:sticky; top:16px; } .stage { height:380px; position:relative; background:#dfe7df; }
+    canvas { display:block; width:100%; height:100%; } .stage-message { position:absolute; bottom:8px; left:10px; right:10px; padding:6px; background:#ffffffdf; font-size:13px; }
+    .record { padding:18px 0; border-top:1px solid var(--aw-rule); overflow-wrap:anywhere; }
+    .record:first-child { border:0; } .record-head { display:flex; justify-content:space-between; align-items:start; gap:10px; }
+    .badge { display:inline-block; padding:3px 7px; background:var(--aw-chip); font-size:12px; }
+    .record p { margin:10px 0; } details { margin-top:12px; } summary { cursor:pointer; min-height:32px; font-weight:600; }
+    pre { max-height:340px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; padding:14px; background:var(--aw-paper); font:12px/1.7 var(--aw-font-mono); }
+    .syntax-key { font-weight:700; text-decoration:underline; } .syntax-string { color:#456948; } .syntax-comment { color:var(--aw-ink-2); }
+    .table-scroll { overflow:auto; } table { width:100%; border-collapse:collapse; font-size:13px; } th,td { border-bottom:1px solid var(--aw-rule); padding:10px 8px; text-align:left; vertical-align:top; overflow-wrap:anywhere; }
+    .evolution { margin-top:28px; } .timeline { width:100%; accent-color:var(--aw-ink); } .stage-controls { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    .stage-controls select { flex:1; min-width:0; } .empty { padding:22px 0; color:var(--aw-ink-2); }
+    :focus-visible { outline:2px solid currentColor; outline-offset:3px; }
+    @media(max-width:1000px) { .workspace { grid-template-columns:1fr; } .stage-panel { position:static; grid-row:1; } .stage { height:340px; } }
+    @media(max-width:600px) { main { padding:22px 16px; } .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } .metric { padding:14px; border-bottom:1px solid var(--aw-rule); } .panel { padding:16px; } .command { padding:14px 16px; } .stage { height:280px; } .command .eyebrow { display:none; } }
+    @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "/vendor/three/three.module.js", "three/addons/": "/vendor/three/addons/" } }
+  </script>
+</head>
+<body class="aw-page">
+  <header class="command"><strong>灰林前哨 / 运行检视</strong><span class="eyebrow">研发记录 · 演化战报 · 试演回放</span><a href="/">返回前哨</a></header>
+  <main>
+    <div class="eyebrow">// 01 · 会话证据</div>
+    <h1>从研发意图到试演结果</h1>
+    <p class="muted">审阅法术源码、核对模型用量，并在独立舞台回看试演。</p>
+    <div class="toolbar">
+      <label class="import">导入检视 .json 文件 <input id="import-file" type="file" accept=".json,application/json"></label>
+      <button class="aw-btn" id="load-demo">加载内置演示样例</button>
+      <button class="aw-btn go" id="export-json" disabled>导出检视 JSON</button>
+      <button class="aw-btn" id="export-md" disabled>导出检视 Markdown</button>
+    </div>
+    <p id="data-status" class="status" role="status" aria-live="polite">正在读取当前会话证据。</p>
+    <section id="metrics" class="metrics" aria-label="概览指标"></section>
+    <div class="workspace">
+      <section class="panel"><div class="eyebrow">// 02</div><h2>法术研发与源码审阅</h2><p id="queue-summary" class="muted"></p><div id="research-list"></div></section>
+      <section class="panel stage-panel" aria-label="三维回放舞台">
+        <div class="eyebrow">// 03</div><h2>3D VFX 回放舞台</h2>
+        <div class="stage" id="stage"><div class="stage-message" id="stage-message" role="status">选择一条试演记录开始回放。</div></div>
+        <p id="replay-label" class="muted">尚未选择试演。</p>
+        <div class="stage-controls"><label for="replay-select">切换法术 / 场景</label><select id="replay-select"><option value="">请选择记录</option></select></div>
+        <div class="toolbar"><button class="aw-btn" id="play" disabled>播放</button><button class="aw-btn" id="restart" disabled>重播</button><output id="replay-time">0.00 / 0.00 秒</output></div>
+        <label for="timeline">回放进度</label><input id="timeline" class="timeline" type="range" min="0" max="1" step="0.01" value="0" disabled>
+        <div class="toolbar"><button class="aw-btn" id="combo-preview">元素连招 / 受击飘字</button><button class="aw-btn" id="telegraph-preview">宿敌预警圈</button></div>
+        <p class="muted">合成预览仅展示 VFX；试演结论以录制报告与检查项为准。源码仅供审阅。</p>
+      </section>
+    </div>
+    <section class="panel evolution"><div class="eyebrow">// 04</div><h2>维护站演化 · v1 → v2</h2><div id="evolution-list"></div></section>
+    <section class="panel evolution"><div class="eyebrow">// 05</div><h2>模型分级路由与用量</h2><div id="usage-list"></div></section>
+    <section class="panel evolution" id="v4-archive-panel" hidden><div class="eyebrow">// 06</div><h2>V4 生态 · 伙伴与深渊探索档案</h2><div id="v4-archive-list"></div></section>
+  </main>
+  <script type="module" src="/review.mjs"></script>
+</body>
+</html>

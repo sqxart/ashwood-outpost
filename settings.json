@@ -1,0 +1,8 @@
+{
+  "provider": "qianwen-plan",
+  "model": "qwen3.8-max",
+  "strongModel": "qwen4-max",
+  "reasoningEffort": "medium",
+  "timeoutMs": 60000,
+  "maxCalls": null
+}

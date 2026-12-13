@@ -1,0 +1,232 @@
+<!doctype html><html lang="zh-CN" data-theme="light" data-density="compact"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light"><title>灰林前哨 · 前哨枢纽</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/assets/outpost-theme.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/mobile.css">
+<style id="bootSplashStyle">
+#bootSplash{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:24px;background:var(--aw-ink,#161616);color:#fff;font:16px system-ui}
+#bootSplash>div{width:min(100%,360px)}
+#bootSplash strong{font-size:clamp(16px,4vw,20px);letter-spacing:.04em}
+#bootSplash p{margin:16px 0 10px}
+#bootSplash .boot-progress{height:3px;background:var(--aw-yellow,#ffde00)}
+#bootEnterBtn{margin-top:18px;min-height:44px;padding:0 18px;background:var(--aw-yellow,#ffde00);color:var(--aw-ink,#161616);border:0;font:inherit;font-weight:700}
+#bootEnterBtn[hidden],#webviewNotice[hidden]{display:none}
+</style></head>
+<body>
+<div id="bootSplash" role="status" aria-live="polite"><div>
+  <strong>灰林前哨 · ASHWOOD OUTPOST</strong>
+  <p id="bootSplashText">正在载入前哨场景…</p>
+  <div class="boot-progress" aria-hidden="true"></div>
+  <button id="bootEnterBtn" type="button" hidden>进入前哨</button>
+</div></div>
+<div id="webviewNotice" role="region" aria-label="浏览器提示" hidden>
+  <span>当前处于应用内浏览器，建议点右上角「…」在系统浏览器打开，以获得横屏全屏与更稳固的存档。</span>
+  <button id="webviewNoticeClose" type="button" aria-label="关闭提示">知道了</button>
+</div>
+<header class="command">
+  <div class="brand"><b class="brand-mark">灰</b><div><small>// ASHWOOD / FIELD STATION</small><strong>灰林前哨 <span>前哨枢纽</span></strong></div></div>
+  <div class="header-state"><span id="headerTier" class="header-tier">Tier 0 · 灰林来客</span><span id="location">前哨据点</span><span id="saveStatus">连接中</span></div>
+  <nav><button id="researchCapsule" class="research-capsule" hidden></button><button id="relicChoiceCapsule" class="relic-capsule" hidden></button><a id="reviewLink" class="quiet nav-link" href="/review" target="_blank" rel="noopener noreferrer">运行检视</a><button id="magicButton" class="quiet">法术工坊 <kbd>R</kbd></button><button id="helpButton" class="quiet">操作 <kbd>H</kbd></button><button id="campButton">返营 <kbd>B</kbd></button></nav>
+</header>
+<main id="playArea">
+  <canvas id="worldCanvas" tabindex="0" aria-label="灰林前哨探索画面"></canvas>
+  <div id="worldHud" class="world-hud" hidden>
+    <aside id="inspectTooltip" class="inspect-tooltip" hidden role="status"></aside>
+    <div id="enemyBadges" aria-hidden="true"></div>
+    <div id="pauseBanner" role="status" hidden>战术暂停中 · 按 T 继续战斗</div>
+    <div id="routeLabels"></div><div id="floorLabels"></div><div id="floorStack" class="floor-stack" hidden role="status" aria-label="当前楼层"></div>
+    <section class="location-panel">
+      <small>// WORLD <span id="worldId">A</span> / <span id="sector"></span></small>
+      <h1 id="worldName"></h1>
+      <div class="floor-line"><b id="floorBadge">1F 地面</b><span id="placeName"></span><span id="difficultyBadge" class="difficulty-badge"></span></div>
+      <p id="routeHint"></p>
+      <div id="missionBox" class="mission-box" hidden><p id="missionGoal"></p><div id="missionNodes" class="mission-nodes"></div></div>
+      <div id="encounterHud" class="encounter-hud" hidden></div>
+      <div class="coordinates"><span id="position"></span><span id="distance"></span></div>
+      <p id="health" class="vital-bars" role="status" aria-label="生命与魔力"></p><div id="combatStatusHud" class="combat-status-hud" role="status" aria-label="剑意与元素状态"></div>
+      <small id="relicCombatHint" hidden></small>
+      <div id="dashHud" class="dash-hud" role="status" aria-label="闪避充能"></div>
+    </section>
+    <aside class="map-panel"><div class="map-heading"><span>本层路线</span><span>N ↑</span></div><canvas id="minimap" width="184" height="184" aria-label="前哨当前楼层路线"></canvas><p>红点 敌人 · 金菱 精锐 · 紫金星 首领</p><div class="tactical-controls"><button id="pauseButton" aria-pressed="false">⏸ 暂停 [T]</button><button id="inspectToggleButton" aria-pressed="true">检视: 开 [G]</button></div><button id="diagnosticsButton" class="small">展开运行信息</button><dl id="diagnostics" hidden></dl><div id="stationProtocols" class="station-protocols" hidden aria-label="维护站协议控制"></div></aside>
+    <div id="interaction" hidden><button id="activateButton"><kbd>F</kbd> 激活设备</button></div><div id="targetInfo"></div>
+    <section class="magic-bar" id="magicBar" aria-label="六槽法术栏"></section>
+    <section class="action-strip"><span><kbd>W A S D</kbd> 移动</span><span><kbd>Shift</kbd> 奔跑</span><span><kbd>左键</kbd> 指向挥剑 / 整备剑气</span><span><kbd>Space</kbd> 双段闪避（极限闪避回魔）/ 闪避接左键冲刺斩</span><span><kbd>Q E 1 2 3 4</kbd> 施法 / 长按过载</span><span><kbd>F</kbd> 激活</span><span><kbd>T</kbd> 暂停</span><span><kbd>G</kbd> 检视</span><span><kbd>滚轮</kbd> 缩放</span></section>
+  </div>
+  <section id="campPanel" class="camp-panel" hidden>
+    <aside class="camp-sidebar">
+      <div class="tier-card">
+        <small>// FIELD CLEARANCE</small>
+        <div class="tier-head"><span id="tierBadge" class="tier-badge">Tier 0</span><h2 id="tierTitle">灰林来客</h2></div>
+        <p id="tierBrief" class="tier-brief"></p>
+      </div>
+      <div class="profile">
+        <div><strong id="researchPointsCount">0</strong><span>研究点</span></div>
+        <div><strong id="salvageCount">0</strong><span>残骸材料</span></div>
+        <div><strong id="beaconCount">0</strong><span>恢复设备</span></div>
+      </div>
+      <nav class="hub-nav" aria-label="据点功能导航">
+        <button type="button" class="hub-tab active" data-hub-tab="rift">裂隙大厅 · 出行入口</button>
+        <button type="button" class="hub-tab" id="hubWorkshopBtn" data-hub-tab="workshop">法术工坊 · 研究与装配</button>
+        <button type="button" class="hub-tab" data-hub-tab="armory">前哨整备处 · 属性强化</button>
+        <button type="button" class="hub-tab" data-hub-tab="codex">共鸣网络 · 蓝图图鉴</button>
+      </nav>
+      <p class="profile-note">长期档案跨五阶试炼、区域短局与持久世界永久共享。</p>
+      <details id="sessionPanel" class="session-panel" hidden>
+        <summary>访客沙盒与跨设备导出码</summary>
+        <p id="sessionStatus" role="status"></p>
+        <div class="session-actions"><button type="button" id="sessionExport">生成导出码</button></div>
+        <div id="sessionExportResult" hidden>
+          <label for="sessionExportCode">本次导出码<input id="sessionExportCode" readonly autocomplete="off" spellcheck="false"></label>
+          <div class="session-actions"><button type="button" id="sessionCopy">复制导出码</button><button type="button" id="sessionRevoke">吊销此码</button></div>
+        </div>
+        <button type="button" id="sessionRevokeAll">吊销全部导出码</button>
+        <form id="sessionSwitchForm">
+          <label for="sessionSwitchKind">切换方式<select id="sessionSwitchKind"><option value="exportCode">导出码</option><option value="roomCode">自定房间码（至少 12 位）</option></select></label>
+          <label for="sessionSwitchCode">切入存档的代码<input id="sessionSwitchCode" required autocomplete="off" spellcheck="false"></label>
+          <button type="submit">切入存档</button>
+        </form>
+        <form id="sessionVipForm">
+          <label for="sessionVipCode">VIP 通行码<input type="password" id="sessionVipCode" required autocomplete="off"></label>
+          <button type="submit">提交通行码</button>
+        </form>
+        <p id="sessionFeedback" role="status" aria-live="polite"></p>
+      </details>
+    </aside>
+    <div class="camp-main">
+      <section id="hubRift" class="hub-pane">
+        <fieldset class="difficulty-panel"><legend>灾变难度</legend>
+          <div id="difficultySelector" aria-label="灾变难度"></div>
+          <p id="difficultyDescription" aria-live="polite"></p>
+        </fieldset>
+        <div class="hub-section">
+          <small>// TRIAL COURTYARDS</small>
+          <h2>五阶渐进试炼层</h2>
+          <p class="hub-desc">首次通关永久解锁对应权限与能力槽，已通关层可随时重玩练习。</p>
+          <div id="trialCards" class="trial-grid"></div>
+        </div>
+        <div class="hub-section">
+          <small>// REGIONAL EXPEDITION</small>
+          <h2>随机区域行动</h2>
+          <p class="hub-desc">七层行动中，出口的裂隙门通往不同战场和整备点。三遗迹行动可使用预先锻造的蓝图。</p>
+          <div id="raidCard" class="raid-card"></div>
+          <div id="raidBlueprintBox" class="blueprint-forge-box">
+            <p id="raidBlueprintStatus" class="row-stats">AI 建筑师预制池待命</p>
+            <div class="blueprint-forge-controls">
+              <input id="raidBlueprintPrompt" type="text" maxlength="200" placeholder="可选主题词条，如：风桥高塔+迷雾孢巢、折返立交…">
+              <button type="button" id="forgeBlueprintBtn">锻造三遗迹蓝图</button>
+              <button type="button" id="enterRuinRaid">进入三遗迹行动</button>
+            </div>
+          </div>
+        </div>
+        <div class="hub-section">
+          <small>// PERSISTENT WORLDS</small>
+          <div class="world-toolbar"><h2>持久扩展大世界</h2><button type="button" id="newWorldBtn" class="primary">+ 新建世界</button></div>
+          <p class="hub-desc">每个世界独立保存探索进度。通过第五试炼层后可新建世界。</p>
+          <div id="worldCards" class="world-grid"></div>
+        </div>
+      </section>
+      <section id="hubWorkshop" class="hub-pane" hidden>
+        <div class="hub-section workshop-header-card">
+          <div class="pane-head workshop-pane-head"><div><small>// SPELL WORKSHOP 2.0</small><h2>法术工坊 · 研究与装配</h2><p class="hub-desc">创造新术式、修订既有法术或升阶重铸；支持最多 3 项后台并行研究，切换分页或返回探索后仍在后台运行。</p></div><button type="button" id="closeWorldWorkshop" class="ghost" hidden>返回探索 (Esc / R)</button></div>
+          <div id="workshopToast" class="workshop-toast" hidden role="status" aria-live="polite"></div>
+          <section id="workshopSlotBar" class="workshop-slot-bar" aria-label="当前槽位装配栏"></section>
+        </div>
+        <div class="workshop-workbench">
+          <div class="hub-section workshop-col-left"><div class="workshop-status"><div><span>可用研究点</span><strong id="workshopPoints">0</strong></div><div><span>预留中</span><strong id="workshopReserved">0</strong></div><div><span>并行研发槽</span><strong id="workshopSlots">0 / 3</strong></div></div><section class="research-panel"><div class="workshop-row"><label>研究模式<select id="researchMode"><option value="create">新建术式（预留 10 点）</option><option value="revise">修订旧术式（预留 6 点）</option><option value="reforge">同题升阶重铸 · Tier 2+（预留 12 点）</option><option value="fusion">融合魔法 · Tier 2+（预留 14 点）</option></select></label><label>参照 / 修订对象<select id="researchBase"><option value="">从零构思新术式</option></select></label><label id="researchSecondaryLabel" hidden>副法术 B<select id="researchSecondary" disabled><option value="">选择副法术 B</option></select></label></div>
+            <section class="compass-panel">
+              <h3>三步造法方向罗盘</h3>
+              <details id="workshopGuide">
+                <summary>造法规则与构思指南</summary>
+                <h4>一、七大源系与共鸣</h4>
+                <p>炽焰（燃烧持续伤）/ 狂岚（推拉聚怪、吹散孢雾）/ 狂雷（高速穿透与连锁）/ 玄冰（冻结减速压制）/ 植物（缠绕定身、图腾可压动古木机关板）/ 空间（瞬移无敌闪避、折跃聚怪）/ 暗影（易伤印记与破甲）。不同槽位在 2.5s 内接连施放不同源系会触发异系共鸣。</p>
+                <h4>二、可用形态与进阶</h4>
+                <p>基础阶段（T1，射程 8m，持续 ≤4s）支持飞弹（直飞/抛射/贯穿/落地派生）、光束、爆发与路径指示；复合阶段（T2+，射程 16m，持续 ≤16s）解锁持续领域（同标签随动 0 功耗）、可升级与吞噬引爆的印记（1.25× 结算）、推撞打断、个人护盾、诱饵图腾（24HP，可作代理发射点）及闪现位移。</p>
+                <h4>三、功率预算与避坑红线</h4>
+                <p>单次施法总功率 = 魔耗 × 2（最高 120；长按过载或 3 层剑意瞬发时范围 ×1.25、伤害 ×1.35）。聚焦 1~2 个核心联动最稳定；实心墙体与整块楼板会截断射线，窗口与露台边缘可跨层施法。<strong>不支持</strong>：直接治疗回血、无限召唤大军、永久破坏墙壁或改造地图。</p>
+                <div class="guide-examples">
+                  <button type="button" data-example="向瞄准点抛出一枚炽焰榴弹，落地时爆发，对附近敌人造成燃烧持续伤。">炽焰抛物线榴弹</button>
+                  <button type="button" data-example="在身边形成随动的狂岚旋风，持续将附近敌人牵引到风眼。">狂岚随动牵引旋风</button>
+                  <button type="button" data-example="命中时施加暗影易伤印记，再次命中同一目标时吞噬印记并引爆。">暗影印记吞噬引爆</button>
+                  <button type="button" data-example="在瞄准点立起植物诱饵图腾，从图腾向靠近的敌人发射狂雷飞弹。">植物图腾联动狂雷</button>
+                </div>
+              </details>
+              <div id="spellCompass"></div>
+              <div class="tag-section"><div class="tag-head"><span>3 · 战术灵感词条（可多选）</span><button type="button" id="applyTagsBtn" class="small-btn">组合填入描述框</button></div><div id="inspirationTags" class="tag-grid"></div></div>
+            </section>
+            <label>描述术式想法<textarea id="researchRequest" rows="3" maxlength="4000" placeholder="描述你希望魔法怎样影响目标、元素与上下层空间……"></textarea></label><p id="researchCostHint" class="cost-hint">发起时预留研究点，沙箱试演通过入库才结算；失败、报错或取消全额退还。</p><p id="researchSafetyNotice" class="cost-hint">AI 生成内容仅用于游戏内法术构筑，请勿输入违法违规或站外引流信息。</p><div class="research-actions"><button id="researchStart" class="primary">发起后台研究</button><button id="researchCancel" hidden>取消当前任务</button><button id="researchResume" hidden>继续调试</button></div>
+            <p id="researchQuotaLine" hidden></p><div id="researchQuotaGuide" hidden><button id="quotaOpenByok" type="button">展开自带网关 (BYOK)</button><button id="quotaOpenShare" type="button">导入 AW1: 分享码</button></div><p id="researchStatus" role="status"></p>
+            <details id="modelStats"><summary>模型路由与调用统计</summary>
+              <p id="modelRoute"></p><div id="modelHistory" aria-live="polite"></div>
+            </details>
+            </section><section class="jobs-section"><h3>进行中的研究与记录</h3><div id="researchJobs" class="jobs-list"></div></section></div>
+          <div class="hub-section workshop-col-right"><section class="library-section"><h3>魔法库与版本谱系（据点与世界内均可装配）</h3><div id="magicList"></div></section></div>
+        </div>
+      </section>
+      <section id="hubArmory" class="hub-pane" hidden>
+        <div class="hub-section">
+          <small>// FIELD ARMORY</small>
+          <h2>前哨整备处</h2>
+          <p class="hub-desc">利用探索回收的残骸材料提升体魄上限或强化法术槽位参数，所有强化跨世界永久生效且不提高法术魔力消耗。</p>
+          <div id="weaponCards" class="weapon-cards" aria-label="剑种切换"></div>
+          <div id="armoryStats" class="armory-stats"></div>
+          <div id="armoryList" class="armory-list"></div>
+          <div id="relicArmorySection" class="relic-armory-section">
+            <div class="relic-armory-head">
+              <h4>战术圣物装配</h4>
+              <button id="openPendingRelicBtn" type="button" class="quiet" hidden>待选圣物</button>
+            </div>
+            <p id="relicEquippedHint" class="note"></p>
+            <p id="relicModifierBrief" class="note"></p>
+            <div id="relicGrid" class="relic-grid"></div>
+          </div>
+        </div>
+      </section>
+      <section id="hubCodex" class="hub-pane" hidden>
+        <div class="hub-section">
+          <small>// RESONANCE CODEX</small>
+          <h2>前哨共鸣网络与蓝图图鉴</h2>
+          <p class="hub-desc">展示魔法库中已录入的术式蓝图铭牌；每条铭牌记录消耗、冷却与实际行为说明。</p>
+          <div id="codexSpells" class="codex-grid"></div>
+        </div>
+        <section class="hub-section">
+          <div class="relic-gallery-head"><h3>战术圣物陈列馆</h3>
+            <label>筛选圣物 <select id="codexRelicsFilter"></select></label></div>
+          <div id="codexRelicsProgress"></div>
+          <div id="codexRelics" class="relic-grid"></div>
+        </section>
+        <div class="hub-section">
+          <small>// ARCHIVE LEDGER</small>
+          <h3>档案收支流水</h3>
+          <ul id="ledgerList" class="ledger-list"></ul>
+        </div>
+      </section>
+    </div>
+  </section>
+  <aside id="batchNotice" class="batch-notice" hidden role="status" aria-live="polite"></aside>
+  <div class="connection-banner" id="connectionBanner" hidden role="alert">服务连接中断，正在重连。暂时停止移动。</div>
+  <div class="event" id="event" role="status"></div>
+</main>
+<footer><span id="siteNoticeBanner" hidden></span><span>灰林前哨 / 前哨枢纽</span><span>本地自动保存</span><button id="saveButton" class="footer-button">立即保存</button></footer>
+<dialog id="helpDialog"><form method="dialog"><button class="close" aria-label="关闭操作说明">×</button></form><small>// FIELD GUIDE</small><h2>一座前哨，三层空间</h2><ol><li>从南侧正门入内。西侧黄色楼梯上二层，东侧楼梯下地下。</li><li>二层南门通向露台。完整楼板和墙体挡住攻击；窗口、楼梯开口和露台边缘允许合理跨层瞄准。</li><li>地下走到楼梯北端，再向东绕过楼梯进入出口走廊，沿坡道回到野外。</li><li>鼠标瞄准后，左键挥出三段剑技。按住 Shift 疾跑，按 Space 双段闪避。迎击前一刻闪避可回复魔力。闪避后接左键，长剑回旋、重剑肩撞、细剑突刺。Q / E 施法，R 打开法术工坊。</li><li>靠近设备按 F 激活。B 返营后可切换世界，重开网页继续探索。</li></ol><p>屋顶和挡住角色的上层会自动切开显示；切开只帮助观察，墙和楼板仍会阻挡攻击。远处区块与暂离的世界暂停运行，返回后接续状态。</p><div class="help-keys"><p><kbd>W A S D</kbd> 移动　<kbd>Shift</kbd> 常态疾跑　<kbd>Space</kbd> 双段闪避　<kbd>滚轮</kbd> 缩放</p><p><kbd>左键</kbd> 三段剑技　<kbd>Q / E</kbd> 魔法　<kbd>F</kbd> 激活</p><p><kbd>B</kbd> 返营　<kbd>R</kbd> 魔法　<kbd>C</kbd> 复位镜头</p><p><kbd>T</kbd> 战术暂停 / 继续　<kbd>G</kbd> 开关悬停检视（记住上次设置）</p></div><div class="help-touch-guide"><p><strong>触屏操作：</strong>左下滑动移动（推满自动疾跑）· 右下主攻键智能锁敌连挥 · 拖动技能轮盘精准瞄准，按住 0.55 秒蓄力过载，滑至取消区松手撤回 · 双指捏合缩放视野。</p></div><form method="dialog"><button class="primary">开始探索</button></form></dialog>
+<dialog id="createDialog" aria-labelledby="createTitle"><form id="createForm">
+  <button class="close" type="button" id="cancelCreate" aria-label="取消创建">×</button><h2 id="createTitle">创建世界</h2>
+  <label>世界名称<input id="worldNameInput" required maxlength="30"></label>
+  <label for="worldSeedInput">世界种子</label><div class="seed-row"><input id="worldSeedInput" required maxlength="64"><button type="button" id="rollSeedBtn" class="quiet">随机种子</button></div>
+  <fieldset class="world-traits"><legend>世界风味（可多选）</legend><div id="worldTraitsBox"></div></fieldset>
+  <label>AI 共创遗迹词条（可选）<input id="worldBlueprintPrompt" maxlength="200" placeholder="例如：风桥高塔、林间暗渠"></label>
+  <button class="primary" type="submit" id="createSubmit">创建并探索</button></form></dialog>
+<dialog id="deleteWorldDialog" aria-labelledby="deleteWorldTitle">
+  <h2 id="deleteWorldTitle">删除世界</h2><strong id="deleteWorldName"></strong><p id="deleteWorldSeed"></p>
+  <p>这个世界的建筑、信标和探索记录将永久删除。</p>
+  <div class="delete-actions"><button type="button" id="cancelDeleteWorldBtn" autofocus>取消</button><button type="button" class="primary" id="confirmDeleteWorldBtn">确认删除</button></div>
+</dialog>
+<dialog id="magicDialog" hidden aria-hidden="true"></dialog>
+<dialog id="relicDialog" class="relic-dialog">
+  <div class="relic-dialog-head">
+    <h3 id="relicDialogTitle">战术圣物三选一</h3>
+    <button id="closeRelicDialog" type="button" class="quiet">稍后再选</button>
+  </div>
+  <p id="relicDialogSub" class="note"></p>
+  <div id="relicChoiceCards" class="relic-choice-grid"></div>
+</dialog>
+<script type="importmap">
+{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/addons/"}}
+</script>
+<script type="module" src="/app.mjs"></script>
+</body></html>

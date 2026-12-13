@@ -1,0 +1,56 @@
+[
+  {
+    "id": "seed-fire",
+    "name": "炽焰抛射爆",
+    "description": "抛出一枚火弹，落地或命中后炸开，灼伤附近敌人。",
+    "manaCost": 24, "cooldown": 4, "duration": 3, "spaceVersion": 2, "tier": 2,
+    "requirements": ["火弹带有弧线，命中后爆炸"],
+    "assumptions": ["墙壁会挡住火弹"],
+    "source": "function step(v,e,m){var ops=[];if(e.type==='cast'){var dx=v.target.x-v.hero.x,dy=v.target.y-v.hero.y,d=Math.hypot(dx,dy)||1;ops.push({type:'projectile',tag:'ember',dx:dx/d*.5,dy:dy/d*.5,vx:dx/d*8,vy:dy/d*8,z:.8,vz:2,gravity:6,damage:8,life:2,element:'fire'});}if(e.type==='impact'&&!m.burst){for(var h of e.hits||[]){if(h.tag==='ember'){ops.push({type:'burst',x:h.x,y:h.y,z:h.z,surfaceId:h.surfaceId,radius:2,damage:10,element:'fire'});m.burst=true;break;}}}return {ops:ops,memory:m};}"
+  },
+  {
+    "id": "seed-wind",
+    "name": "狂岚牵引旋风",
+    "description": "在落点唤起旋风，持续牵引并割伤附近敌人。",
+    "manaCost": 24, "cooldown": 6, "duration": 3, "spaceVersion": 2, "tier": 2,
+    "requirements": ["旋风持续三秒，将敌人拉向中心"],
+    "assumptions": ["旋风留在选定楼层"],
+    "source": "function step(v,e,m){return {ops:e.type==='cast'?[{type:'field',tag:'vortex',x:v.target.x,y:v.target.y,z:v.target.z,surfaceId:v.target.surfaceId,radius:2.5,damage:3,duration:3,pull:2,element:'wind'}]:[],memory:m};}"
+  },
+  {
+    "id": "seed-lightning",
+    "name": "狂雷穿透光束",
+    "description": "向前放出一道雷光，贯穿同层直线上的敌人。",
+    "manaCost": 18, "cooldown": 3, "duration": 1, "spaceVersion": 2, "tier": 2,
+    "requirements": ["一道雷光可击中多个敌人"],
+    "assumptions": ["雷光无法穿墙"],
+    "source": "function step(v,e,m){var ops=[];if(e.type==='cast'){var dx=v.target.x-v.hero.x,dy=v.target.y-v.hero.y,d=Math.hypot(dx,dy);if(d<.01){dx=1;dy=0;d=1;}ops.push({type:'beam',x2:v.hero.x+dx/d*10,y2:v.hero.y+dy/d*10,width:.4,damage:12,element:'lightning'});}return {ops:ops,memory:m};}"
+  },
+  {
+    "id": "seed-ice",
+    "name": "玄冰印记引爆",
+    "description": "给落点附近的一名敌人刻下寒霜印记，片刻后引爆余霜。",
+    "manaCost": 18, "cooldown": 5, "duration": 2, "spaceVersion": 2, "tier": 2,
+    "requirements": ["寒霜持续伤害，半秒后引爆剩余印记"],
+    "assumptions": ["只选取落点附近的同层敌人"],
+    "source": "function step(v,e,m){var ops=[];if(e.type==='cast'){var list=(v.enemies||[]).filter(function(t){return t.hp>0&&Math.abs((t.z||0)-(v.hero.z||0))<.5&&Math.hypot(t.x-v.target.x,t.y-v.target.y)<3;}).sort(function(a,b){return Math.hypot(a.x-v.target.x,a.y-v.target.y)-Math.hypot(b.x-v.target.x,b.y-v.target.y);});if(list.length){m.target=list[0].id;ops.push({type:'status',targetId:m.target,key:'frost',label:'寒霜',damage:3,duration:3,element:'ice'});}}if(e.type==='tick'&&e.elapsed>=.5&&m.target&&!m.done){ops.push({type:'status',targetId:m.target,key:'frost',consume:true,element:'ice'});m.done=true;}return {ops:ops,memory:m};}"
+  },
+  {
+    "id": "seed-plant",
+    "name": "植物诱饵图腾",
+    "description": "在落点生出草木图腾，吸引敌人攻击，为自己争取喘息。",
+    "manaCost": 16, "cooldown": 7, "duration": 6, "spaceVersion": 2, "tier": 2,
+    "requirements": ["草木图腾吸引敌人，最多维持六秒"],
+    "assumptions": ["图腾需要落在同层空地"],
+    "source": "function step(v,e,m){return {ops:e.type==='cast'?[{type:'decoy',x:v.target.x,y:v.target.y,z:v.target.z,surfaceId:v.target.surfaceId,radius:.6,duration:6,element:'plant'}]:[],memory:m};}"
+  },
+  {
+    "id": "seed-space",
+    "name": "空间折跃护盾",
+    "description": "向落点折跃一小段距离，同时获得短暂护盾。",
+    "manaCost": 24, "cooldown": 6, "duration": 3, "spaceVersion": 2, "tier": 2,
+    "requirements": ["折跃最多四格，获得二十点护盾"],
+    "assumptions": ["落脚处需能站立，护盾持续三秒"],
+    "source": "function step(v,e,m){var ops=[];if(e.type==='cast'){var dx=v.target.x-v.hero.x,dy=v.target.y-v.hero.y,d=Math.hypot(dx,dy);if(d>=.5){var n=Math.min(4,d)/d;ops.push({type:'shift',x:v.hero.x+dx*n,y:v.hero.y+dy*n,z:v.hero.z,surfaceId:v.hero.surfaceId});}ops.push({type:'shield',amount:20,duration:3});}return {ops:ops,memory:m};}"
+  }
+]

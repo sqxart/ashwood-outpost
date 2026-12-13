@@ -1,0 +1,176 @@
+[
+  {
+    "id": "manual-t1-fire-lightning",
+    "trial": "T1",
+    "element": "fire",
+    "minTier": 1,
+    "tier": 1,
+    "slotHint": "q",
+    "name": "炽雷破障术",
+    "description": "抛出火弹炸开路障。火弹落地后，雷光从落点向前射出。",
+    "manaCost": 30,
+    "cooldown": 4,
+    "duration": 3,
+    "spaceVersion": 2,
+    "requirements": [
+      "抛射火弹越过矮障并触发小范围烈焰爆裂",
+      "爆裂同时从命中点向前放出一道短程雷光"
+    ],
+    "assumptions": [
+      "火弹抛射受重力下落，落点邻近敌人或机关时同时结算火与雷伤害"
+    ],
+    "source": "function step(v,e,m){var ops=[];if(e.type==='cast'){var dx=v.target.x-v.hero.x,dy=v.target.y-v.hero.y,d=Math.hypot(dx,dy)||1;ops.push({type:'projectile',tag:'spark',dx:dx/d*0.4,dy:dy/d*0.4,vx:dx/d*8,vy:dy/d*8,z:0.8,vz:2.4,gravity:6,damage:9,life:1.8,element:'fire'});}if(e.type==='impact'&&!m.hit){for(var h of e.hits||[]){if(h.tag==='spark'){ops.push({type:'burst',x:h.x,y:h.y,z:h.z,surfaceId:h.surfaceId,radius:1.5,damage:8,element:'fire'});ops.push({type:'beam',x1:h.x,y1:h.y,x2:h.x+v.aim.x*2.4,y2:h.y+v.aim.y*2.4,width:0.3,damage:8,element:'lightning',surfaceId:h.surfaceId});m.hit=true;break;}}}return {ops:ops,memory:m};}"
+  },
+  {
+    "id": "manual-t1-lightning-beam",
+    "trial": "T1",
+    "element": "lightning",
+    "minTier": 1,
+    "tier": 1,
+    "slotHint": "q",
+    "name": "迅雷贯甲束",
+    "description": "沿准星射出雷光，可贯穿敌群、激活导雷桩。",
+    "manaCost": 22,
+    "cooldown": 3,
+    "duration": 1,
+    "spaceVersion": 2,
+    "requirements": [
+      "雷光沿准星直线贯穿敌群"
+    ],
+    "assumptions": [
+      "直线射程不超过 8m，遇实心墙体截断"
+    ],
+    "source": "function step(v,e,m){var ops=[];if(e.type==='cast'){var dx=v.target.x-v.hero.x,dy=v.target.y-v.hero.y,d=Math.hypot(dx,dy);if(d<0.01){dx=v.aim.x||1;dy=v.aim.y||0;d=Math.hypot(dx,dy)||1;}ops.push({type:'beam',x2:v.hero.x+dx/d*7.9,y2:v.hero.y+dy/d*7.9,width:0.32,damage:12,element:'lightning'});}return {ops:ops,memory:m};}"
+  },
+  {
+    "id": "manual-t2-wind-gale",
+    "trial": "T2",
+    "element": "wind",
+    "minTier": 1,
+    "tier": 1,
+    "slotHint": "e",
+    "name": "朔风推澜矢",
+    "description": "风箭在落点炸开，可驱散毒瘴，也能把井边的重装哨兵推下去。",
+    "manaCost": 32,
+    "cooldown": 4,
+    "duration": 3,
+    "spaceVersion": 2,
+    "requirements": [
+      "以一阶风系法术造成伤害并击退目标",
+      "落点气爆可驱动感风叶轮并驱散周围迷雾"
+    ],
+    "assumptions": [
+      "冲击力为正值，优先向外推离敌方单位"
+    ],
+    "source": "function step(v,e,m){var ops=[];if(e.type==='cast'){var dx=v.target.x-v.hero.x,dy=v.target.y-v.hero.y,d=Math.hypot(dx,dy)||1;ops.push({type:'projectile',tag:'gale',dx:dx/d*0.45,dy:dy/d*0.45,vx:dx/d*10,vy:dy/d*10,z:0.7,damage:8,life:1.5,element:'wind'});}if(e.type==='impact'&&!m.blown){for(var h of e.hits||[]){if(h.tag==='gale'){ops.push({type:'burst',x:h.x,y:h.y,z:h.z,surfaceId:h.surfaceId,radius:2.2,damage:8,impulse:2.8,element:'wind'});m.blown=true;break;}}}return {ops:ops,memory:m};}"
+  },
+  {
+    "id": "manual-t2-ice-lance",
+    "trial": "T2",
+    "element": "ice",
+    "minTier": 1,
+    "tier": 1,
+    "slotHint": "q",
+    "name": "凝霜双矢",
+    "description": "两枚冰箭相隔 0.25 秒飞出。让它们命中同一个敌人，叠加寒霜。",
+    "manaCost": 24,
+    "cooldown": 4,
+    "duration": 2,
+    "spaceVersion": 2,
+    "requirements": [
+      "施放时即射出首枚冰箭，0.25 秒后再补射第二枚"
+    ],
+    "assumptions": [
+      "两箭都沿施放时的准星方向飞行"
+    ],
+    "source": "function step(v,e,m){var ops=[];if(e.type==='cast'){var dx=v.target.x-v.hero.x,dy=v.target.y-v.hero.y,d=Math.hypot(dx,dy)||1;m.ux=dx/d;m.uy=dy/d;ops.push({type:'projectile',tag:'frost1',dx:m.ux*0.4,dy:m.uy*0.4,vx:m.ux*10,vy:m.uy*10,damage:7,life:1.6,element:'ice'});}if(e.type==='tick'&&e.elapsed>=0.25&&!m.second){ops.push({type:'projectile',tag:'frost2',dx:m.ux*0.4,dy:m.uy*0.4,vx:m.ux*10,vy:m.uy*10,damage:7,life:1.6,element:'ice'});m.second=true;}return {ops:ops,memory:m};}"
+  },
+  {
+    "id": "manual-t3-space-blink",
+    "trial": "T3",
+    "element": "space",
+    "minTier": 2,
+    "tier": 2,
+    "slotHint": "e",
+    "name": "星界折跃步",
+    "description": "朝准星折跃过崖，落地获得 16 点护盾。",
+    "manaCost": 26,
+    "cooldown": 5,
+    "duration": 3,
+    "spaceVersion": 2,
+    "requirements": [
+      "向准星方向折跃 4.4 至 6 米以飞渡裂谷断崖",
+      "落地获得 16 点护盾，持续 3 秒"
+    ],
+    "assumptions": [
+      "当目标点靠近断崖边缘时自动按视野空间取安全跨距"
+    ],
+    "source": "function step(v,e,m){var ops=[];if(e.type==='cast'){var dx=v.target.x-v.hero.x,dy=v.target.y-v.hero.y,d=Math.hypot(dx,dy),ux=d>0.01?dx/d:(v.aim.x||1),uy=d>0.01?dy/d:(v.aim.y||0);var dist=Math.max(4.4,Math.min(6,d||4.6));var tx=v.hero.x+ux*dist,ty=v.hero.y+uy*dist;var list=(v.space&&v.space.surfaces)||[],ok=false;for(var s of list){var r=s.rect;if(Math.abs((s.z||0)-(v.hero.z||0))<0.5&&tx>=r[0]+0.3&&tx<=r[2]-0.3&&ty>=r[1]+0.3&&ty<=r[3]-0.3){var inHole=false;for(var h of (s.holes||[])){if(tx>=h[0]&&tx<=h[2]&&ty>=h[1]&&ty<=h[3]){inHole=true;break;}}if(!inHole){ok=true;break;}}}if(!ok&&d>=0.5){var fallback=Math.min(6,d);tx=v.hero.x+ux*fallback;ty=v.hero.y+uy*fallback;}ops.push({type:'shift',mode:'blink',x:tx,y:ty,surfaceId:v.hero.surfaceId});ops.push({type:'shield',amount:16,duration:3});}return {ops:ops,memory:m};}"
+  },
+  {
+    "id": "manual-t4-plant-totem",
+    "trial": "T4",
+    "element": "plant",
+    "minTier": 3,
+    "tier": 3,
+    "slotHint": "q",
+    "name": "古木磐石图腾",
+    "description": "古木图腾能引开敌人、压住机关。放下后，图腾会向四周放出一圈棘刺。",
+    "manaCost": 24,
+    "cooldown": 6,
+    "duration": 4,
+    "spaceVersion": 2,
+    "requirements": [
+      "在落点生成可触发压板机关的植物图腾",
+      "约半秒后，图腾周围受到一次植物系伤害"
+    ],
+    "assumptions": [
+      "图腾需要落在施法同层可站立表面上"
+    ],
+    "source": "function step(v,e,m){var ops=[];if(e.type==='cast'){m.tx=v.target.x;m.ty=v.target.y;m.sid=v.target.surfaceId;ops.push({type:'decoy',x:m.tx,y:m.ty,surfaceId:m.sid,radius:0.55,duration:6,element:'plant'});}if(e.type==='tick'&&e.elapsed>=0.45&&!m.pulsed){ops.push({type:'burst',x:m.tx,y:m.ty,surfaceId:m.sid,radius:2.2,damage:8,element:'plant'});m.pulsed=true;}return {ops:ops,memory:m};}"
+  },
+  {
+    "id": "manual-t4-shadow-pierce",
+    "trial": "T4",
+    "element": "shadow",
+    "minTier": 3,
+    "tier": 3,
+    "slotHint": "e",
+    "name": "幽影穿障裂隙箭",
+    "description": "贴近铁栅射出暗影箭，击中墙后的核心。箭在命中处炸开，留下裂隙蚀痕。",
+    "manaCost": 28,
+    "cooldown": 4,
+    "duration": 3,
+    "spaceVersion": 2,
+    "requirements": [
+      "暗影箭可穿过起点 2.8 米内的墙体",
+      "命中目标后刷新蚀痕并触发小范围暗影爆裂"
+    ],
+    "assumptions": [
+      "施法者贴近铁栅时，穿透弹可直击墙后核心并击破虚影护罩"
+    ],
+    "source": "function step(v,e,m){var ops=[];if(e.type==='cast'){var dx=v.target.x-v.hero.x,dy=v.target.y-v.hero.y,d=Math.hypot(dx,dy)||1;ops.push({type:'projectile',tag:'rift',dx:dx/d*0.45,dy:dy/d*0.45,vx:dx/d*10,vy:dy/d*10,z:0.8,damage:12,life:2.2,element:'shadow',ignoreWalls:true});}if(e.type==='impact'&&!m.detonated){for(var h of e.hits||[]){if(h.tag==='rift'){ops.push({type:'burst',x:h.x,y:h.y,z:h.z,surfaceId:h.surfaceId,radius:1.5,damage:7,element:'shadow'});if(h.targetId)ops.push({type:'status',targetId:h.targetId,key:'rift-scar',label:'裂隙蚀痕',element:'shadow',damage:3,duration:4,surfaceId:h.surfaceId});m.detonated=true;break;}}}return {ops:ops,memory:m};}"
+  },
+  {
+    "id": "manual-t5-resonance-nova",
+    "trial": "T5",
+    "element": "fire",
+    "minTier": 3,
+    "tier": 3,
+    "slotHint": "e",
+    "name": "炽岚共鸣新星",
+    "description": "火涡在落点炸开，把附近敌人向中心拉拢 2.5 秒。接上另一源系的法术可触发共鸣。",
+    "manaCost": 34,
+    "cooldown": 5,
+    "duration": 3,
+    "spaceVersion": 2,
+    "requirements": [
+      "在落点维持聚拢敌军的火焰旋涡",
+      "展开后立即引爆一次初始炎浪"
+    ],
+    "assumptions": [
+      "领域留在目标所在楼层表面"
+    ],
+    "source": "function step(v,e,m){var ops=[];if(e.type==='cast'){ops.push({type:'field',tag:'nova',x:v.target.x,y:v.target.y,surfaceId:v.target.surfaceId,radius:2.4,damage:3,duration:2.5,pull:1.5,element:'fire'});ops.push({type:'burst',x:v.target.x,y:v.target.y,surfaceId:v.target.surfaceId,radius:2.0,damage:8,element:'fire'});}return {ops:ops,memory:m};}"
+  }
+]

@@ -1,0 +1,262 @@
+#mobileControlsRoot[hidden], #mobileControlsRoot [hidden] { display: none; }
+#mobileControlsRoot {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  color: var(--aw-ink);
+}
+#mobileControlsRoot, html[data-touch-mode="1"] #worldCanvas {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+#mobileControlsRoot button {
+  box-sizing: border-box;
+  padding: 3px;
+  border: 2px solid var(--aw-rule);
+  border-radius: 50%;
+  clip-path: circle(50%);
+  background: var(--aw-ink);
+  color: var(--aw-panel);
+  pointer-events: auto;
+  touch-action: none;
+  line-height: 1.05;
+}
+#mobileControlsRoot button:active { border-color: var(--aw-yellow); }
+#mobileJoystickZone {
+  position: absolute;
+  left: max(28px, env(safe-area-inset-left, 0px));
+  bottom: max(20px, env(safe-area-inset-bottom, 0px));
+  width: min(38%, 220px);
+  height: min(35%, 214px);
+  pointer-events: auto;
+  touch-action: none;
+}
+#mobileJoystickBase {
+  position: absolute;
+  left: 50%; top: 60%;
+  width: 108px; height: 108px;
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--aw-rule);
+  border-radius: 50%;
+  background: rgb(22 22 22 / 38%);
+  display: grid; place-items: center;
+  pointer-events: none;
+}
+#mobileJoystickBase.is-active { border-color: var(--aw-blue); }
+#mobileJoystickBase.is-sprinting { border-color: var(--aw-yellow); }
+#mobileJoystickStick {
+  width: 32px; height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--aw-ink);
+  background: var(--aw-panel);
+}
+#mobileActionCluster {
+  position: absolute;
+  right: max(12px, env(safe-area-inset-right, 0px));
+  bottom: max(20px, env(safe-area-inset-bottom, 0px));
+  width: 76px; height: 76px;
+  --wheel-radius: 136px;
+}
+#mobileActionCluster button { position: absolute; }
+#mobileControlsRoot #mobileAttackBtn {
+  inset: 0; width: 76px; height: 76px;
+  background: var(--aw-yellow); color: var(--aw-ink);
+  border: 3px double var(--aw-ink);
+  font-size: 18px; font-weight: 800;
+}
+#mobileDashBtn { right: 64px; bottom: 64px; width: 52px; height: 52px; }
+#mobileDashBtn svg { position: absolute; inset: 0; width: 100%; transform: rotate(-90deg); }
+#mobileDashBtn circle { fill: none; stroke: var(--aw-blue); stroke-width: 3; stroke-dasharray: 100; }
+#mobileDashBtn b { position: absolute; bottom: 4px; left: 0; width: 100%; font: bold 10px var(--aw-font-mono); color: var(--aw-blue); }
+#mobileInteractBtn { right: 86px; bottom: 4px; width: 58px; height: 52px; font-size: 11px; overflow-wrap: anywhere; }
+#mobileSkillWheel button {
+  right: calc(12px + var(--wheel-radius) * var(--arc-x));
+  bottom: calc(12px + var(--wheel-radius) * var(--arc-y));
+  width: 52px; height: 52px;
+  display: grid; align-content: center; justify-items: center; gap: 1px;
+  padding: 2px;
+  border-color: var(--slot-color, var(--aw-rule));
+  overflow: hidden;
+}
+#mobileSkillWheel [data-element="fire"] { --slot-color: #e05a3a; }
+#mobileSkillWheel [data-element="wind"] { --slot-color: #3f9b6f; }
+#mobileSkillWheel [data-element="ice"] { --slot-color: var(--aw-blue); }
+#mobileSkillWheel [data-element="lightning"] { --slot-color: var(--aw-purple); }
+#mobileSkillWheel [data-element="space"] { --slot-color: #3b82f6; }
+#mobileSkillWheel [data-element="shadow"] { --slot-color: #ad72de; }
+#mobileSkillWheel [data-element="plant"] { --slot-color: #87c24b; }
+#mobileSkillWheel b { font: bold 13px/1 var(--aw-font-mono); color: var(--slot-color, var(--aw-rule)); }
+#mobileSkillWheel span { max-width: 42px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 9px; line-height: 1.1; }
+#mobileSkillWheel small { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(22 22 22 / 82%); color: white; font: bold 13px var(--aw-font-mono); }
+#mobileSkillWheel .is-charging::after {
+  content: ''; position: absolute; inset: 1px; border-radius: inherit;
+  border: 2px solid var(--aw-yellow); animation: mobile-charge 550ms linear forwards;
+}
+@keyframes mobile-charge { from { clip-path: inset(100% 0 0); } to { clip-path: inset(0); } }
+#mobileSkillWheel .is-overcharged-ready { background: var(--aw-purple); border-color: var(--aw-yellow); }
+#mobileAimVector { position: absolute; height: 3px; transform-origin: left center; background: var(--aw-yellow); box-shadow: 0 0 0 1px var(--aw-ink); }
+#mobileSkillCancelZone {
+  position: absolute; right: 12px; top: 12px; width: 72px; height: 72px;
+  display: grid; place-items: center; border-radius: 50%; border: 2px dashed var(--aw-purple);
+  background: var(--aw-panel); font-size: 12px; font-weight: bold;
+}
+#mobileSkillCancelZone.is-selected { color: white; background: var(--aw-purple); }
+.help-touch-guide { display: none; }
+
+html[data-touch-mode="1"] :is(button, [role="button"], a[href]) { min-block-size: 44px; min-inline-size: 44px; }
+html[data-touch-mode="1"] :is(input, textarea, select) { font-size: 16px; }
+html[data-touch-mode="1"] .action-strip,
+html[data-touch-mode="1"] .in-world :is(.v4-combat-action-row .magic-bar, #interaction) { display: none; }
+html[data-touch-mode="1"] .v4-combat-action-row { overflow: visible; overflow-x: visible; }
+html[data-touch-mode="1"] .help-touch-guide { display: block; }
+html[data-touch-mode="1"] body.in-world #playArea { height: 100vh; height: 100dvh; min-height: 0; }
+html[data-touch-mode="1"] #worldHud {
+  inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+html[data-touch-mode="1"] .command {
+  padding-top: max(6px, env(safe-area-inset-top, 0px));
+  padding-inline: max(8px, env(safe-area-inset-left, 0px)) max(8px, env(safe-area-inset-right, 0px));
+}
+html[data-touch-mode="1"] :is(.camp-panel, dialog[open]) {
+  box-sizing: border-box;
+  max-height: var(--aw-vvh, 100dvh);
+  overflow-y: auto;
+  padding-top: max(16px, env(safe-area-inset-top, 0px));
+  padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px) + var(--aw-kb-offset, 0px));
+  scroll-padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px) + var(--aw-kb-offset, 0px));
+}
+@media (pointer: coarse) {
+  :is(button, [role="button"], a[href]) { min-block-size: 44px; min-inline-size: 44px; }
+  :is(input, textarea, select) { font-size: 16px; }
+  .action-strip, body.in-world .v4-combat-action-row .magic-bar { display: none; }
+  .v4-combat-action-row { overflow: visible; overflow-x: visible; }
+  #worldCanvas { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+}
+html[data-touch-mode="1"] .v4-quick-bar {
+  top: 8px; left: 8px; gap: 4px; flex-wrap: nowrap; max-width: calc(100% - 114px);
+}
+html[data-touch-mode="1"] .v4-quick-btn {
+  position: relative; min-block-size: 32px; min-inline-size: 44px; padding: 3px 6px; font-size: 10px; white-space: nowrap;
+}
+html[data-touch-mode="1"] .v4-quick-btn::after { content: ""; position: absolute; inset: -6px 0; }
+html[data-touch-mode="1"] .world-hud .map-panel {
+  top: 8px; right: 8px; width: 96px; padding: 4px;
+}
+html[data-touch-mode="1"] .world-hud .map-panel #minimap { width: 84px; height: 84px; }
+html[data-touch-mode="1"] .world-hud .map-panel > p,
+html[data-touch-mode="1"] .world-hud .map-panel :is(#inspectToggleButton, #diagnosticsButton) { display: none; }
+html[data-touch-mode="1"] #v4MapToolsToggle { min-height: 32px; padding-inline: 4px; }
+html[data-touch-mode="1"] .world-hud .map-panel .tactical-controls button {
+  position: relative; min-block-size: 30px; font-size: 10px; padding: 2px 4px;
+}
+html[data-touch-mode="1"] .world-hud .map-panel .tactical-controls button::after { content: ""; position: absolute; inset: -7px 0; }
+html[data-touch-mode="1"] .v4-combat-vitals-row #dashHud { display: none; }
+html[data-touch-mode="1"] :is(.v4-quick-btn, .world-hud .location-panel, .world-hud .map-panel,
+  .v4-combat-vitals-row, .v4-combat-action-row .magic-bar button, #trialGuideBar, .v4-guide-bar,
+  .v4-world-top .v4-panel:not(#onboardingTutorial), #bossBarHud, #steleBorrowBanner, body.in-world .event) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(244, 244, 242, 0.94);
+}
+html[data-touch-mode="1"] #onboardingTutorial {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(22, 26, 28, 0.94);
+}
+html[data-touch-mode="1"] .camp-panel.world-workshop-mode {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(22, 22, 22, 0.72);
+}
+@media (pointer: coarse) {
+  :is(.v4-quick-btn, .world-hud .location-panel, .world-hud .map-panel,
+    .v4-combat-vitals-row, .v4-combat-action-row .magic-bar button, #trialGuideBar, .v4-guide-bar,
+    .v4-world-top .v4-panel:not(#onboardingTutorial), #bossBarHud, #steleBorrowBanner, body.in-world .event) {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(244, 244, 242, 0.94);
+  }
+  #onboardingTutorial {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(22, 26, 28, 0.94);
+  }
+  .camp-panel.world-workshop-mode {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(22, 22, 22, 0.72);
+  }
+}
+#webviewNotice:not([hidden]) {
+  position: fixed; z-index: 101; top: calc(env(safe-area-inset-top, 0px) + 8px);
+  inset-inline: 8px; margin-inline: auto; max-width: 500px; padding: 8px 10px;
+  display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 1.4;
+  color: var(--aw-ink, #161616); background: #f4f4f2; border: 1px solid currentColor;
+}
+#webviewNoticeClose { flex: none; min-height: 36px; padding-inline: 8px; }
+html[data-touch-mode="1"] #event {
+  bottom: auto; top: 44px; left: 50%; transform: translateX(-50%);
+  max-width: min(320px, calc(100% - 124px)); padding: 4px 10px; font-size: 11px; line-height: 1.35;
+}
+@media (orientation: portrait) {
+  html[data-touch-mode="1"] .command { height: auto; flex-wrap: wrap; }
+  html[data-touch-mode="1"] .command nav { flex-wrap: wrap; }
+  html[data-touch-mode="1"] .world-hud .location-panel {
+    top: 46px; left: 8px; min-width: 0; max-width: calc(100% - 114px); padding: 3px 6px;
+  }
+  html[data-touch-mode="1"] .world-hud .location-panel .floor-line { flex-wrap: nowrap; gap: 4px; overflow: hidden; }
+  html[data-touch-mode="1"] .world-hud .location-panel .floor-line :is(b, span) { font-size: 10px; white-space: nowrap; }
+  html[data-touch-mode="1"] .world-hud .location-panel :is(.mission-box, .difficulty-badge, #v4LocationDetailToggle, .sim-mode-hint, small, p) { display: none; }
+  html[data-touch-mode="1"] .v4-combat-dock {
+    top: 76px; bottom: auto; left: 8px; transform: none;
+    width: min(256px, calc(100% - 114px));
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  html[data-touch-mode="1"] .v4-combat-vitals-row { order: 1; padding: 4px 6px; gap: 4px; }
+  html[data-touch-mode="1"] .v4-combat-status-row { order: 2; justify-content: flex-start; }
+  html[data-touch-mode="1"] #trialGuideBar {
+    top: 158px; left: 8px; width: min(256px, calc(100% - 114px)); max-height: 112px; overflow-y: auto; font-size: 11px;
+  }
+  html[data-touch-mode="1"] #trialGuideBar :is(.v4-guide-cards, svg) { display: none; }
+  html[data-touch-mode="1"] #trialGuideBar :is(h3, strong) { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  html[data-touch-mode="1"] #event { top: auto; bottom: max(226px, 28%); max-width: calc(100% - 32px); }
+  html[data-touch-mode="1"] #mobileJoystickZone { width: min(34%, 148px); height: min(26%, 184px); }
+  html[data-touch-mode="1"] #mobileActionCluster { --wheel-radius: clamp(118px, 32vw, 140px); }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  html[data-touch-mode="1"] #mobileJoystickZone { height: 46%; width: min(28%, 168px); }
+  html[data-touch-mode="1"] #mobileActionCluster { --wheel-radius: 122px; }
+  html[data-touch-mode="1"] .world-hud .location-panel { top: 44px; left: 8px; min-width: 0; max-width: 170px; padding: 3px 6px; }
+  html[data-touch-mode="1"] .world-hud .location-panel :is(.mission-box, .difficulty-badge, #v4LocationDetailToggle, #simModeStatus) { display: none; }
+  html[data-touch-mode="1"] .v4-world-top {
+    top: 44px; left: 50%; transform: translateX(-50%);
+    width: min(340px, calc(100% - 340px)); gap: 4px;
+  }
+  html[data-touch-mode="1"] #trialGuideBar { max-height: 82px; overflow-y: auto; font-size: 11px; padding: 6px 8px; }
+  html[data-touch-mode="1"] #trialGuideBar :is(.v4-guide-cards, svg) { display: none; }
+  html[data-touch-mode="1"] #onboardingTutorial { padding: 6px 8px; font-size: 11px; }
+  html[data-touch-mode="1"] #event { top: auto; bottom: 72px; max-width: min(360px, calc(100% - 340px)); }
+  html[data-touch-mode="1"] .v4-combat-dock { bottom: 8px; max-width: calc(100% - 430px); }
+  html[data-touch-mode="1"] .world-hud .map-panel { width: 76px; }
+  html[data-touch-mode="1"] .world-hud .map-panel #minimap { width: 64px; height: 64px; }
+}
+html[data-toy-mode="1"] { --toy-hud-top: max(52px, calc(env(safe-area-inset-top, 0px) + 44px)); }
+html[data-toy-mode="1"] #simModeStatus { display: none !important; }
+html[data-toy-mode="1"] .command {
+  padding-top: var(--toy-hud-top);
+  padding-inline: max(12px, var(--toy-safe-left, env(safe-area-inset-left, 0px))) max(12px, var(--toy-safe-right, env(safe-area-inset-right, 0px)));
+  height: auto;
+  min-height: 60px;
+}
+html[data-toy-mode="1"] #worldHud {
+  inset: var(--toy-hud-top) max(0px, var(--toy-safe-right, env(safe-area-inset-right, 0px)))
+    max(0px, var(--toy-safe-bottom, env(safe-area-inset-bottom, 0px))) max(0px, var(--toy-safe-left, env(safe-area-inset-left, 0px)));
+}
+html[data-toy-mode="1"] .v4-quick-btn { padding: 3px 5px; font-size: 9.5px; }
+html[data-toy-mode="1"] :is(#researchQuotaLine, #researchQuotaGuide, #siteNoticeBanner, #reviewLink, #sessionPanel, #webviewNotice, #researchCapsule, #raidBlueprintPrompt, #forgeBlueprintBtn, #worldBlueprintPrompt, .workshop-col-left, #workshopCreateTab, #hubWorkshopBtn, #byokPanel, .v45-share-inline, .share-copy-btn, #modelStats) { display: none !important; }
+html[data-toy-mode="1"] .workshop-workbench { grid-template-columns: 1fr; }
