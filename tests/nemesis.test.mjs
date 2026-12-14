@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { cast, makeWorld, stepWorld } from '../world.mjs';
 import { trialAbility } from '../trial.mjs';
 import { inspectChipCompatibility, clearChipCache } from '../src/caster.mjs';
@@ -101,7 +101,10 @@ function profileFor(t) {
   const store = new WorldStore(join(folder, 'profile.sqlite'));
   t.after(() => {
     store.close();
-    assert.ok(resolve(folder).startsWith(resolve(tmpdir()) + '\\'));
+    const tempRoot = resolve(tmpdir());
+    const tempPrefix = tempRoot.endsWith(sep) ? tempRoot : tempRoot + sep;
+    const target = resolve(folder);
+    assert.ok(target !== tempRoot && target.startsWith(tempPrefix));
     rmSync(folder, { recursive: true, force: true });
   });
   return { profile: new Profile(store), store };
