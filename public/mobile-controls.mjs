@@ -59,7 +59,7 @@ export function computeWheelAimTarget(origin, dx, dy, { radius = 72, maxRange = 
 }
 
 export function mountMobileControls({ doc, win, canvas, input, movement, getState, unlockedSlots, castSlot,
-  beginCharge, cancelCharge, isModalOpen }) {
+  beginCharge, cancelCharge, isModalOpen, onTone }) {
   const get = id => doc.getElementById(id);
   function element(tag, parent, id, text) {
     const node = doc.createElement(tag);
@@ -87,14 +87,158 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
   const count = element('b', dash);
   const interact = element('button', cluster, 'mobileInteractBtn');
   interact.setAttribute('aria-label', '激活交互');
+  const borrowedButton = element('button', cluster, 'mobileBorrowedBtn');
+  borrowedButton.setAttribute('aria-label', '\u65bd\u653e\u501f\u7528\u79d8\u5178');
+  borrowedButton.hidden = true;
+  const borrowedName = element('span', borrowedButton, null, '\u79d8\u5178');
+  const borrowedCooldown = element('small', borrowedButton);
   const wheel = element('div', cluster, 'mobileSkillWheel');
   const vector = element('div', root, 'mobileAimVector');
   const cancel = element('div', root, 'mobileSkillCancelZone', '取消施法');
   cancel.setAttribute('aria-label', '拖到此处取消施法');
   cancel.hidden = vector.hidden = true;
 
-  const removers = [], fingers = new Map(), buttons = new Map();
+  const removers = [], fingers = new Map(), buttons = new Map(), cdStates = new Map();
   let touchMode = false, joystick = null, attacker = null, skill = null, interval;
+  const CD_FLASH_MS = 520;
+  const CD_CUT_FLASH_MS = 260;
+  const CD_CUT_POP_MS = 560;
+  const MANA_DENY_MS = 180;
+  const getTimerFn = () => (typeof win.setTimeout === 'function' ? win.setTimeout.bind(win) : setTimeout);
+  const stopTimer = id => { if (id != null) (win.clearTimeout?.(id) ?? clearTimeout(id)); };
+  const setCss = (el, key, value) => {
+    if (!el?.style) return;
+    if (typeof el.style.setProperty === 'function') el.style.setProperty(key, value);
+    else el.style[key] = value;
+  };
+  const clearCss = (el, key) => {
+    if (!el?.style) return;
+    if (typeof el.style.removeProperty === 'function') el.style.removeProperty(key);
+    else delete el.style[key];
+  };
+  const clearCutPop = st => {
+    stopTimer(st?.popTimer);
+    if (st) st.popTimer = null;
+    st?.cutPopEl?.remove?.();
+    if (st) st.cutPopEl = null;
+  };
+  const clearCdState = btn => {
+    const st = cdStates.get(btn);
+    if (st) {
+      stopTimer(st.timer);
+      stopTimer(st.cutTimer);
+      stopTimer(st.denyTimer);
+      clearCutPop(st);
+    }
+    cdStates.delete(btn);
+    if (!btn) return;
+    delete btn.dataset.cdState;
+    delete btn.dataset.cdSoon;
+    delete btn.dataset.manaLow;
+    btn.classList?.toggle?.('is-cd-ready-flash', false);
+    btn.classList?.toggle?.('is-cd-cut-flash', false);
+    btn.classList?.toggle?.('is-mana-deny', false);
+    clearCss(btn, '--cd-remain');
+    clearCss(btn, '--cd-progress');
+  };
+  const triggerMobileManaDeny = btn => {
+    if (!btn) return;
+    let st = cdStates.get(btn);
+    if (!st) {
+      st = { prev: 0, prevTime: null, peak: 0, soonPlayed: false, timer: null, cutTimer: null, popTimer: null, denyTimer: null, cutPopEl: null, sig: '', spellId: '' };
+      cdStates.set(btn, st);
+    }
+    stopTimer(st.denyTimer);
+    btn.classList?.toggle?.('is-mana-deny', false);
+    void btn.offsetWidth;
+    btn.classList?.toggle?.('is-mana-deny', true);
+    st.denyTimer = getTimerFn()(() => { st.denyTimer = null; btn.classList?.toggle?.('is-mana-deny', false); }, MANA_DENY_MS);
+    st.denyTimer?.unref?.();
+    onTone?.('manaDeny');
+  };
+  const updateMobileCd = (btn, { spell, remaining, expectedTotal, manaLow, time }) => {
+    if (!spell) { clearCdState(btn); return; }
+    let st = cdStates.get(btn);
+    if (!st) {
+      st = { prev: 0, prevTime: null, peak: 0, soonPlayed: false, timer: null, cutTimer: null, popTimer: null, denyTimer: null, cutPopEl: null, sig: '', spellId: spell.id ?? '' };
+      cdStates.set(btn, st);
+    }
+    if ((spell.id ?? '') !== st.spellId) {
+      stopTimer(st.timer); stopTimer(st.cutTimer); clearCutPop(st);
+      st.prev = 0; st.prevTime = null; st.peak = 0; st.soonPlayed = false; st.timer = null; st.cutTimer = null; st.sig = ''; st.spellId = spell.id ?? '';
+      btn.classList?.toggle?.('is-cd-ready-flash', false);
+      btn.classList?.toggle?.('is-cd-cut-flash', false);
+    }
+    if (remaining > 0) {
+      if (st.prev <= 0 || remaining > st.peak) {
+        st.peak = Math.max(remaining, expectedTotal, 0.2);
+        st.soonPlayed = false;
+      } else if (st.prevTime != null) {
+        const expectedRemain = Math.max(0, st.prev - Math.max(0, time - st.prevTime));
+        const drop = expectedRemain - remaining;
+        if (drop >= 0.25) {
+          stopTimer(st.cutTimer);
+          clearCutPop(st);
+          btn.classList?.toggle?.('is-cd-cut-flash', false);
+          void btn.offsetWidth;
+          btn.classList?.toggle?.('is-cd-cut-flash', true);
+          st.cutTimer = getTimerFn()(() => { st.cutTimer = null; btn.classList?.toggle?.('is-cd-cut-flash', false); }, CD_CUT_FLASH_MS);
+          st.cutTimer?.unref?.();
+          const pop = doc.createElement?.('em');
+          if (pop) {
+            pop.className = 'v4-cd-cut-pop';
+            pop.textContent = `-${drop.toFixed(1)}s`;
+            pop.setAttribute?.('aria-hidden', 'true');
+            btn.append?.(pop);
+            st.cutPopEl = pop;
+            st.popTimer = getTimerFn()(() => { st.popTimer = null; pop.remove?.(); if (st.cutPopEl === pop) st.cutPopEl = null; }, CD_CUT_POP_MS);
+            st.popTimer?.unref?.();
+          }
+          onTone?.('cdCut');
+        }
+      }
+      if (st.timer != null) { stopTimer(st.timer); st.timer = null; btn.classList?.toggle?.('is-cd-ready-flash', false); }
+      const isSoon = remaining <= 0.5 && st.peak >= 1.5;
+      if (isSoon) {
+        btn.dataset.cdSoon = '1';
+        if (!st.soonPlayed) { st.soonPlayed = true; onTone?.('cdCharge'); }
+      } else {
+        delete btn.dataset.cdSoon;
+      }
+      const remainRatio = clamp(remaining / Math.max(st.peak, 0.2), 0, 1);
+      const sig = `cooling|${remainRatio.toFixed(4)}|0|${isSoon ? 1 : 0}`;
+      if (st.sig !== sig) {
+        st.sig = sig;
+        btn.dataset.cdState = 'cooling';
+        btn.dataset.manaLow = '0';
+        setCss(btn, '--cd-remain', remainRatio.toFixed(4));
+        setCss(btn, '--cd-progress', (1 - remainRatio).toFixed(4));
+      }
+    } else {
+      if (st.prev > 0) {
+        stopTimer(st.timer);
+        btn.classList?.toggle?.('is-cd-ready-flash', false);
+        void btn.offsetWidth;
+        btn.classList?.toggle?.('is-cd-ready-flash', true);
+        st.timer = getTimerFn()(() => { st.timer = null; btn.classList?.toggle?.('is-cd-ready-flash', false); }, CD_FLASH_MS);
+        st.timer?.unref?.();
+      }
+      st.peak = 0;
+      st.soonPlayed = false;
+      delete btn.dataset.cdSoon;
+      const manaFlag = manaLow ? '1' : '0';
+      const sig = `ready|0|${manaFlag}|0`;
+      if (st.sig !== sig) {
+        st.sig = sig;
+        btn.dataset.cdState = 'ready';
+        btn.dataset.manaLow = manaFlag;
+        setCss(btn, '--cd-remain', '0');
+        setCss(btn, '--cd-progress', '1');
+      }
+    }
+    st.prev = remaining;
+    st.prevTime = time;
+  };
   const now = () => win.performance.now();
   const origin = () => movement?.position ?? getState()?.world;
   const inWorld = state => Boolean(touchMode && state?.world && !doc.hidden && !isModalOpen() &&
@@ -158,6 +302,17 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
   });
   on(interact, 'click', () => { if (playable() && !get('interaction').hidden) get('activateButton').click(); });
   on(wheel, 'contextmenu', e => e.preventDefault());
+  on(borrowedButton, 'pointerdown', e => {
+    if (!playable() || borrowedButton.disabled || e.button !== 0) return;
+    if (borrowedButton.dataset.manaLow === '1' && borrowedButton.dataset.cdState !== 'cooling') {
+      e.preventDefault();
+      triggerMobileManaDeny(borrowedButton);
+      return;
+    }
+    e.preventDefault(); capture(borrowedButton, e);
+    const target = findSmartTarget(getState(), origin(), { maxRange: 15, includeMechanisms: true });
+    castSlot('borrowed', false, target);
+  });
 
   function aim(e) {
     const dx = e.clientX - skill.x, dy = e.clientY - skill.y;
@@ -168,6 +323,7 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
     if (aiming) {
       vector.style.width = `${result.ratio * 72}px`;
       vector.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+      vector.classList.toggle('is-cancelling', result.cancelled);
       cancel.classList.toggle('is-selected', result.cancelled);
     }
     return result;
@@ -179,6 +335,8 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
     skill = null;
     win.clearTimeout(timer); cancelCharge(key);
     button.classList.remove('is-charging', 'is-overcharged-ready');
+    vector.classList.remove('is-cancelling');
+    cancel.classList.remove('is-selected');
     cancel.hidden = vector.hidden = true;
     if (result && !result.cancelled) {
       const target = result.isAiming ? result.target : findSmartTarget(getState(), origin(), { maxRange: 15, includeMechanisms: true });
@@ -188,6 +346,11 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
   on(wheel, 'pointerdown', e => {
     const button = e.target.closest('button');
     if (!button || button.disabled || skill || e.button !== 0 || !playable()) return;
+    if (button.dataset.manaLow === '1' && button.dataset.cdState !== 'cooling') {
+      e.preventDefault();
+      triggerMobileManaDeny(button);
+      return;
+    }
     capture(button, e);
     const slot = button.dataset.slot, key = `mobile-${slot}`;
     skill = { slot, key, button, id: e.pointerId, x: e.clientX, y: e.clientY, start: now() };
@@ -241,16 +404,31 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
       const arcAngle = outer
         ? (slots.length === 5 ? 0.78 : (index === 4 ? 0.48 : 1.12))
         : (Math.min(slots.length, 4) === 1 ? Math.PI / 4 : index * Math.PI / (2 * (Math.min(slots.length, 4) - 1)));
-      const ring = outer ? 1.4 : 1;
+      const ring = outer ? 1.55 : 1;
       button.style.setProperty('--arc-x', `${Math.cos(arcAngle) * ring}`);
       button.style.setProperty('--arc-y', `${Math.sin(arcAngle) * ring}`);
+      if (outer) {
+        const shortAngle = index === 4 ? 0.12 : 0.56;
+        button.style.setProperty('--short-arc-x', `${Math.cos(shortAngle) * ring}`);
+        button.style.setProperty('--short-arc-y', `${Math.sin(shortAngle) * ring}`);
+      } else {
+        button.style.removeProperty('--short-arc-x');
+        button.style.removeProperty('--short-arc-y');
+      }
       const spell = state.combat?.skills?.find(s => s.slot === slot);
       const remaining = Math.max(0, (state.world.cooldowns?.[slot] ?? 0) - state.time);
+      const zoneCd = state.world?.zone?.cooldownScale;
+      const altarScale = (state.combat?.player?.altarBoon?.until ?? 0) > state.time ? 0.75 : 1;
+      const cdScale = (state.profile?.bonuses?.cooldownScale || 1) * (Number.isFinite(zoneCd) ? zoneCd : 1) * altarScale;
+      const expectedTotal = spell?.cooldown > 0 ? spell.cooldown * cdScale : 0;
+      const mana = state.world?.mana ?? state.combat?.player?.mana;
+      const manaLow = Boolean(spell && Number.isFinite(mana) && Number.isFinite(spell.manaCost) && mana < spell.manaCost);
       button.dataset.element = spell?.element ?? '';
       button.children[1].textContent = spell?.name ?? '空槽';
       button.children[2].textContent = remaining > 0 ? remaining.toFixed(1) : '';
       button.children[2].hidden = remaining <= 0;
       button.disabled = !spell || remaining > 0 || state.world.paused || state.world.tacticalPaused;
+      updateMobileCd(button, { spell, remaining, expectedTotal, manaLow, time: state.time ?? 0 });
     }
     if (skill && (skill.button.hidden || skill.button.disabled)) endSkill();
     const p = movement?.position ?? state.world, charges = p.dashCharges ?? 2;
@@ -258,6 +436,27 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
     arc.style.strokeDashoffset = String(100 * (1 - fill)); count.textContent = String(charges);
     interact.hidden = !get('interaction') || get('interaction').hidden;
     if (!interact.hidden) interact.textContent = get('activateButton').textContent.trim();
+    const borrowed = state.combat?.player?.borrowed;
+    const hasBorrowed = Boolean(borrowed?.skill && (borrowed.until == null || borrowed.until > state.time));
+    borrowedButton.hidden = !hasBorrowed;
+    if (hasBorrowed) {
+      const key = 'borrowed:' + borrowed.skill.id;
+      const remaining = Math.max(0, (state.world.cooldowns?.[key] ?? 0) - state.time);
+      const zoneCd = state.world?.zone?.cooldownScale;
+      const altarScale = (state.combat?.player?.altarBoon?.until ?? 0) > state.time ? 0.75 : 1;
+      const cdScale = (state.profile?.bonuses?.cooldownScale || 1) * (Number.isFinite(zoneCd) ? zoneCd : 1) * altarScale;
+      const expectedTotal = borrowed.skill?.cooldown > 0 ? borrowed.skill.cooldown * cdScale : 0;
+      const mana = state.world?.mana ?? state.combat?.player?.mana;
+      const manaLow = Boolean(Number.isFinite(mana) && Number.isFinite(borrowed.skill?.manaCost) && mana < borrowed.skill.manaCost);
+      borrowedButton.dataset.element = borrowed.skill?.element ?? '';
+      borrowedName.textContent = borrowed.skill.name || '\u79d8\u5178';
+      borrowedCooldown.textContent = remaining > 0 ? remaining.toFixed(1) : '';
+      borrowedCooldown.hidden = remaining <= 0;
+      borrowedButton.disabled = remaining > 0 || state.world.paused || state.world.tacticalPaused;
+      updateMobileCd(borrowedButton, { spell: borrowed.skill, remaining, expectedTotal, manaLow, time: state.time ?? 0 });
+    } else {
+      clearCdState(borrowedButton);
+    }
   }
 
   const html = doc.documentElement, viewport = win.visualViewport;
@@ -292,6 +491,7 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
       attackId: attacker, skillSlot: skill?.slot ?? null, pinchPointers: fingers.size }),
     dispose() {
       setTouchMode(false); for (const remove of removers) remove();
+      for (const btn of [...cdStates.keys()]) clearCdState(btn);
       root.remove(); delete html.dataset.touchMode;
     },
   };

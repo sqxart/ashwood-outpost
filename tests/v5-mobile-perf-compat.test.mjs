@@ -259,8 +259,9 @@ test('首屏字节数、移动端遮罩、WebView 提示和切后台存档', () 
   assert.match(splash, /id="bootEnterBtn"[^>]+hidden/);
   assert.match(html, /id="webviewNotice"[^>]+hidden/);
   const css = source('mobile.css');
-  assert.match(css, /html\[data-touch-mode="1"\][^{]+\.v4-quick-btn[^}]+backdrop-filter: none/);
+  assert.match(css, /html:is\(\[data-touch-mode="1"\], \[data-toy-mode="1"\]\)[^{]+\.v4-quick-btn[^}]+backdrop-filter: none/);
   assert.match(css, /@media \(pointer: coarse\)\s*\{\s*:is\(\.v4-quick-btn[^}]+backdrop-filter: none/);
+  assert.doesNotMatch(css, /(?:-webkit-)?backdrop-filter:\s*(?!none\b)\S/);
 
   const app = source('app.mjs'), connection = source('connection.mjs');
   const flush = app.slice(app.indexOf("window.addEventListener('pagehide'"), app.indexOf('/** 渲染与本地移动预测'));

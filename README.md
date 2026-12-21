@@ -5,6 +5,8 @@
 ## 核心特性
 
 - **自然语言造法与沙箱试演**：支持新造、修订、升阶重铸与双系融合四种研究模式。所有玩家与 AI 编写的法术运行在隔离的 QuickJS 沙箱内，受严格的 12 项原语、七大源系与功率预算约束（详见 [CONTRACT.md](./CONTRACT.md)）。
+- **法术殿堂与 106 道内置秘典**：开局即可按元素、阶位、标签与来源五维筛选 106 道经过沙箱验证的术式，支持免覆盖靶场试玩、收藏、零外链技能卡生成与 `AW1:` 短分享码导入导出。
+- **0 Token 离线自由造法与符文积木**：内置纯前端 `<30 KB` 自然语言意图编译器与 4 段符文积木拼装器（不依赖任何云端模型 API），拼出的法术同样经过本地 QuickJS 沙箱试演后入库；开源自部署版另外支持探测本机 Ollama 服务与一键复制「外置网页 AI 咒语桥」提示词。
 - **多层立体遗迹与肉鸽玩法**：内置 T1–T5 立体试炼、基于 52 个立体构件组装的随机区域行动（7 种房间机制 + 3 座首领圣殿）、支持长期地形/信标留存的流式区块世界，以及带增幅、异变与圣物构筑的深渊试炼。
 - **三剑种与 36 件圣物**：可在制式长剑、灰林重剑与流光细剑间切换整备，搭配共鸣芯片、巡修员与哨戒锚点协同作战。
 - **双轨零阻塞运行**：浏览器默认通过 Browser Worker 在本地独立推进 30Hz 权威模拟与 IndexedDB 存档，无需等待远程服务器往返；同时支持 Node.js 服务端权威模式与 `SQLite WAL` 持久化。
@@ -23,7 +25,13 @@ npm start
 
 启动后访问 `http://127.0.0.1:63941/` 即可开始试玩。
 
-> 无需配置任何外部大模型 API Key 也能完整体验近战、预设法术库、T1–T5 试炼、随机区域行动、持久世界、无尽深渊与 `AW1:` 法术分享码导入。
+> 无需配置任何外部大模型 API Key 也能完整体验近战、106 道法术殿堂秘典、0 Token 离线自由造法与符文积木、T1–T5 试炼、随机区域行动、持久世界、无尽深渊与 `AW1:` 法术分享码导入。
+
+### 无 Key 本地模型 / 网页 AI 造法（开源版可选）
+
+除了内置 0 Token 意图编译器与 4 段符文积木外，桌面/自部署模式下可在法术工坊展开「本机模型 / 外置免费网页 AI 咒语桥」：
+- **本机 Ollama**：在本机启动 Ollama 后，可一键探测并选择本地编程模型直接造法，同样经 QuickJS 沙箱试演入库。
+- **外置网页 AI 咒语桥**：一键复制精简造法契约提示词到任意对话工具，粘回返回的 JSON 即可自动校验试演入库。
 
 ### 启用 AI 造法与蓝图锻造（可选）
 
@@ -90,12 +98,18 @@ npm test
 
 # 合规与敏感词/路径泄露扫描
 node scripts/scan-public-compliance.mjs
+
+# 打包纯静态 B 站 Toy 发布包（输出 dist-toy/ 与 dist-toy.zip）
+node scripts/build-toy.mjs
 ```
+
+> B 站 Toy 纯静态包已集成 `toy.checkInputSafety`、`toy.llmChat`（2 轮上限 + 失败自动降级 0 Token 造法）以及 1024B 分片云存档同步，打包脚本会自动剥离非 Toy 专属本地模型探测块并拦截根绝对资源路径与 `.mjs` 后缀。
 
 ## 文档索引
 
 - [CONTRACT.md](./CONTRACT.md)：法术运行时契约、12 项原语、七系元素效果与预算红线
 - [CONTEXT.md](./CONTEXT.md)：游戏核心概念与领域术语表
+- [CHANGELOG.md](./CHANGELOG.md)：公开版本更新日志
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)：系统架构、30Hz 同步、Browser Worker、渲染与公网隔离设计
 - 架构决策记录（`docs/adr/`）：[ADR-0001](./docs/adr/0001-server-authoritative-movement-and-session-handoff.md) · [ADR-0002](./docs/adr/0002-per-visitor-sqlite-sandbox-and-ai-quota.md) · [ADR-0003](./docs/adr/0003-generalized-caster-and-dual-track-ai-evolution.md) · [ADR-0004](./docs/adr/0004-isomorphic-piece-port-and-modifier-hooks.md)
 - [docs/AUDIO-PROVENANCE.json](./docs/AUDIO-PROVENANCE.json)：全部 35 轨（105 文件）音频版权与 SHA-256 溯源清单

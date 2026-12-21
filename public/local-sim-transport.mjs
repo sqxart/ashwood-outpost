@@ -2,7 +2,7 @@ export const LOCAL_ACTIONS = new Set([
   'input', 'attack', 'dash', 'cast', 'activate', 'pause', 'camp', 'save', 'create', 'delete-world',
   'enter', 'upgrade', 'difficulty', 'weapon', 'companion-kind', 'equip', 'unequip', 'equip-chip',
   'delete-skill', 'adopt-manual', 'abyss-boon', 'abyss-boon-reroll', 'overclock', 'relic-choose',
-  'relic-equip', 'relic-set', 'station-revert', 'spell-share', 'event-choice', 'trial-range',
+  'relic-equip', 'relic-set', 'station-revert', 'spell-share', 'trial-spell', 'event-choice', 'trial-range',
 ]);
 
 export const REMOTE_AI_SYNC_ACTIONS = new Set([

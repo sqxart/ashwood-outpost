@@ -23,6 +23,15 @@ export function isSoftwareRenderer(renderer) {
   return /SwiftShader|llvmpipe|Software|Basic Render Driver/i.test(name);
 }
 
+/** 判断 WebGL 上下文是否为 Intel UHD/HD 入门级核显，默认跳过高带宽 HDR 4× MSAA 后处理。 */
+export function isLowEndIntegratedGpu(renderer) {
+  const gl = renderer?.getContext?.();
+  if (!gl?.getParameter) return false;
+  const dbg = gl.getExtension?.('WEBGL_debug_renderer_info');
+  const name = [gl.getParameter(gl.RENDERER), dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : ''].filter(Boolean).join(' ');
+  return /Intel\(R\)\s*(UHD|HD)\s*Graphics/i.test(name);
+}
+
 export function resolveRendererProfile({ win = globalThis.window, software = false } = {}) {
   const params = new URLSearchParams(win?.location?.search);
   const isMobile = Boolean(params.get('mobile') === '1' || params.get('touch') === '1' ||
@@ -108,6 +117,7 @@ export class WorldScene {
     // 关闭每帧着色器编连后的同步 gl.getProgramInfoLog() 阻塞，避免战斗首发特效或受击时冻帧。
     if (this.renderer.debug) this.renderer.debug.checkShaderErrors = false;
     this.softwareRenderer = isSoftwareRenderer(this.renderer);
+    this.lowEndGpu = isLowEndIntegratedGpu(this.renderer);
     this.renderProfile = resolveRendererProfile({ software: this.softwareRenderer });
     this.renderer.setPixelRatio(this.renderProfile.pixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -353,12 +363,14 @@ export class WorldScene {
   }
   scatterGround(group,chunk,seed,options,theme){
     // One faceted primitive serves as a thin blade, rounded pebble or squat roadside stone.
+    const cap=this.renderProfile?.isMobile?28:56;
+    const tries=this.renderProfile?.isMobile?60:100;
     this.geo.groundChip??=new THREE.CylinderGeometry(.22,.5,1,5,1);
-    const detail=new THREE.InstancedMesh(this.geo.groundChip,this.mat(0xffffff),56);
+    const detail=new THREE.InstancedMesh(this.geo.groundChip,this.mat(0xffffff),cap);
     const dummy=new THREE.Object3D(),color=new THREE.Color(),areas=this.state?.space?.structures||chunk.structures||[];
     const random=i=>hash(seed,chunk.cx,chunk.cy,731+i);
     let count=0;
-    for(let i=0;i<100&&count<56;i++){
+    for(let i=0;i<tries&&count<cap;i++){
       const x=(chunk.cx+random(i*4))*CHUNK_SIZE,y=(chunk.cy+random(i*4+1))*CHUNK_SIZE;
       const ground=terrainAt(seed,x,y,options);
       if(ground.path||areas.some(({bounds:b})=>x>=b[0]&&x<=b[2]&&y>=b[1]&&y<=b[3]))continue;
@@ -366,7 +378,7 @@ export class WorldScene {
       const edge=terrainAt(seed,x+Math.cos(turn)*1.6,y+Math.sin(turn)*1.6,options).path;
       const grass=!edge&&ground.type!=='shale'&&roll>.26;
       const blades=grass?(roll>.7?3:2):1;
-      for(let j=0;j<blades&&count<56;j++){
+      for(let j=0;j<blades&&count<cap;j++){
         const yaw=turn+j*2.2,h=grass?.18+.14*roll:edge?.21:.11;
         dummy.scale.set(grass?.075:edge?.4:.25,h,grass?.035:edge?.23:.19);
         dummy.rotation.set(grass?.32:0,yaw,grass?.26:0,'YXZ');
@@ -395,7 +407,7 @@ export class WorldScene {
       });m.instanceMatrix.needsUpdate=true;group.add(m);
     };
     const hasUnderstory=!this.softwareRenderer&&this.understory;
-    if(hasUnderstory)this.understory.populate(group,chunk,seed,options,this.state?.space?.structures||chunk.structures||[]);
+    if(hasUnderstory)this.understory.populate(group,chunk,seed,options,this.state?.space?.structures||chunk.structures||[],{isMobile:Boolean(this.renderProfile?.isMobile)});
     const biomeForest=hasUnderstory&&options?.version==='greywood-layers-4'&&(!options.worldKind||options.worldKind==='persistent');
     const stylizedTrees=biomeForest?[]:hasUnderstory?trees.filter(e=>e.biome==='amethyst'||e.biome==='mycelia'):trees;
     instance(stylizedTrees,this.geo.trunk,theme.trunk,(e,d)=>{d.position.set(e.x,terrainAt(seed,e.x,e.y,options).height+1,e.y);d.scale.set(1,2,1);d.rotation.set(0,0,0);});
@@ -425,16 +437,57 @@ export class WorldScene {
     }
     this.chunks.delete(key);
   }
+  flushPendingChunks(budgetMs=4.5,maxCount=2){
+    const queue=this._pendingChunks;
+    if(!queue?.length||!this.state?.world)return 0;
+    const world=this.state.world,start=performance.now();
+    let built=0;
+    while(queue.length&&built<maxCount){
+      if(built>0&&performance.now()-start>=budgetMs)break;
+      const c=queue.shift();
+      const old=this.chunks.get(c.key);
+      if(old&&old.revision===c.revision)continue;
+      if(old)this.removeChunk(c.key);
+      this.chunks.set(c.key,this.buildChunk(c,world));
+      built++;
+    }
+    return built;
+  }
   update(state){
     const changedWorld=this.worldId!==state.world?.id||this.worldVersion!==state.world?.version||this.worldKind!==state.world?.kind;
     this.state=state;this.camp.visible=state.location==='camp';this.hero.visible=!this.camp.visible;this.aim.visible=!this.camp.visible;
-    if(changedWorld){for(const key of this.chunks.keys())this.removeChunk(key);this.worldId=state.world?.id;this.worldVersion=state.world?.version;this.worldKind=state.world?.kind;this.follow.set(state.world?.x??16,0,state.world?.y??16);this.hero.position.copy(this.follow);}
+    if(changedWorld){
+      if(this._pendingChunks)this._pendingChunks.length=0;
+      for(const key of this.chunks.keys())this.removeChunk(key);
+      this.worldId=state.world?.id;this.worldVersion=state.world?.version;this.worldKind=state.world?.kind;
+      this.follow.set(state.world?.x??16,0,state.world?.y??16);this.hero.position.copy(this.follow);
+    }
     // 合并增量后静态区块沿用同一数组，跳过每次快照的全场景遍历。
     if(state.chunks&&(changedWorld||state.chunks!==this.syncedChunks||this.chunks.size!==state.chunks.length)){
       this.syncedChunks=state.chunks;
-      const desired=new Set(state.chunks.map(c=>c.key));for(const key of this.chunks.keys())if(!desired.has(key))this.removeChunk(key);
-      for(const c of state.chunks){const old=this.chunks.get(c.key);if(!old||old.revision!==c.revision){this.removeChunk(c.key);this.chunks.set(c.key,this.buildChunk(c,state.world));}}
-      this.sceneObjects=0;this.scene.traverse(()=>this.sceneObjects++);
+      const desired=new Set(state.chunks.map(c=>c.key));
+      for(const key of this.chunks.keys())if(!desired.has(key))this.removeChunk(key);
+      const pending=[];
+      for(const c of state.chunks){
+        const old=this.chunks.get(c.key);
+        if(!old||old.revision!==c.revision)pending.push(c);
+      }
+      if(!this.renderer||changedWorld||pending.length<=1){
+        if(this._pendingChunks)this._pendingChunks.length=0;
+        for(const c of pending){
+          if(this.chunks.has(c.key))this.removeChunk(c.key);
+          this.chunks.set(c.key,this.buildChunk(c,state.world));
+        }
+      }else{
+        const hx=state.world?.x??0,hy=state.world?.y??0;
+        pending.sort((a,b)=>Math.hypot((a.cx+.5)*CHUNK_SIZE-hx,(a.cy+.5)*CHUNK_SIZE-hy)-Math.hypot((b.cx+.5)*CHUNK_SIZE-hx,(b.cy+.5)*CHUNK_SIZE-hy));
+        const nearest=pending.shift();
+        if(nearest){
+          if(this.chunks.has(nearest.key))this.removeChunk(nearest.key);
+          this.chunks.set(nearest.key,this.buildChunk(nearest,state.world));
+        }
+        this._pendingChunks=pending;
+      }
     }
   }
   ground(clientX,clientY){const r=this.canvasRect||this.cacheCanvasRect();this.ray.setFromCamera(new THREE.Vector2((clientX-r.left)/r.width*2-1,1-(clientY-r.top)/r.height*2),this.camera);const p=new THREE.Vector3();return this.ray.ray.intersectPlane(this.plane,p)?{x:p.x,y:p.z}:null;}
@@ -445,6 +498,7 @@ export class WorldScene {
       this.subViews.get(this.activeView)?.(now,pointer,this.renderer);
       return;
     }
+    this.flushPendingChunks?.(4.5,2);
     const dt=this.last==null?0:Math.min(.1,(now-this.last)/1000);if(this.last!=null)this.frameTimes.push(now-this.last);if(this.frameTimes.length>300)this.frameTimes.shift();this.last=now;
     if(!this.state)return;
     const w=this.state.world;
@@ -456,5 +510,5 @@ export class WorldScene {
     if(fx&&w){const dx=fx.tx-fx.x,dy=fx.ty-fx.y;this.beam.position.set((fx.x+fx.tx)/2,.9,(fx.y+fx.ty)/2);this.beam.scale.set(.07,.07,Math.hypot(dx,dy));this.beam.rotation.y=Math.atan2(dx,dy);}
     this.renderer.render(this.scene,this.camera);
   }
-  diagnostics(){const frames=[...this.frameTimes].sort((a,b)=>a-b);return {renderChunks:this.chunks.size,sceneObjects:this.sceneObjects,geometries:this.renderer.info.memory.geometries,drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,frameP95:frames[Math.floor(frames.length*.95)]||0};}
+  diagnostics(){let sceneObjects=0;this.scene?.traverse(()=>sceneObjects++);this.sceneObjects=sceneObjects;const frames=[...this.frameTimes].sort((a,b)=>a-b);return {renderChunks:this.chunks.size,sceneObjects,geometries:this.renderer.info.memory.geometries,drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,frameP95:frames[Math.floor(frames.length*.95)]||0};}
 }

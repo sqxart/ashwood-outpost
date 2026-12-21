@@ -531,6 +531,7 @@ export function mountV4Client({
     audio.playLocalInteract?.(kind);
   }
 
+  const lastManaDenyBySlot = new Map();
   function tryPredictLocalCast(slot, overcharged = false) {
     const snap = currentSnapshot ?? getState?.();
     if (!snap || snap.location !== 'world' || !snap.world || snap.world.paused || snap.world.tacticalPaused || blocksCombat() || snap.combat?.defeated) return;
@@ -543,9 +544,17 @@ export function mountV4Client({
     const readyAt = snap.world.cooldowns?.[cdKey] ?? p?.cooldowns?.[cdKey] ?? (slot === 'borrowed' ? 0 : p?.cooldowns?.[slot]) ?? 0;
     if (readyAt > time) return;
     const now = performance.now();
-    if (now - (lastLocalCastBySlot.get(slot) ?? -Infinity) < 250) return;
     const mana = snap.world.mana ?? p?.mana ?? 0;
-    if (mana < (skill.manaCost ?? 0)) return;
+    if (mana < (skill.manaCost ?? 0)) {
+      if (now - (lastManaDenyBySlot.get(slot) ?? -Infinity) >= 240) {
+        lastManaDenyBySlot.set(slot, now);
+        if (slot === 'borrowed') guide?.triggerManaDeny?.();
+        else hudLayout?.triggerManaDeny?.(slot);
+        audio.playUiTone?.('manaDeny');
+      }
+      return;
+    }
+    if (now - (lastLocalCastBySlot.get(slot) ?? -Infinity) < 250) return;
     lastLocalCastBySlot.set(slot, now);
     const element = skill.element || 'fire';
     const focused = (p?.focusUntil ?? 0) > time && (p?.focusStacks ?? 0) >= 3;
@@ -1343,9 +1352,9 @@ export function mountV4Client({
     tagSection.append(v4TagFooter);
   }
 
-  let workshopView = toyMode ? 'library' : 'create', switchingToLibrary = false;
+  let workshopView = 'create', switchingToLibrary = false;
   let tutorial;
-  let workshopTabs = null, createViewTab = null, libraryViewTab = null;
+  let workshopTabs = null, createViewTab = null, libraryViewTab = null, hallViewTab = null;
   let createMainCol = null, createSideCol = null;
   const workshopNodeOrigins = [];
   const hubWorkshopBtn = get('hubWorkshopBtn');
@@ -1392,7 +1401,6 @@ export function mountV4Client({
       previewDirty = true;
     });
     createViewTab.id = 'workshopCreateTab';
-    if (toyMode) createViewTab.hidden = true;
     createViewTab.className = 'v4-workshop-tab';
     createViewTab.dataset.workshopTab = 'create';
     createViewTab.setAttribute('role', 'tab');
@@ -1405,13 +1413,21 @@ export function mountV4Client({
     libraryViewTab.className = 'v4-workshop-tab';
     libraryViewTab.dataset.workshopTab = 'library';
     libraryViewTab.setAttribute('role', 'tab');
-    workshopTabs.append(createViewTab, libraryViewTab);
+    hallViewTab = button('❖ 法术殿堂', () => {
+      setWorkshopView('hall');
+      audio.playUiTone('tab');
+      previewDirty = true;
+    });
+    hallViewTab.id = 'workshopHallTab';
+    hallViewTab.className = 'v4-workshop-tab';
+    hallViewTab.dataset.workshopTab = 'hall';
+    hallViewTab.setAttribute('role', 'tab');
+    workshopTabs.append(createViewTab, libraryViewTab, hallViewTab);
     if (workshopHeader) workshopHeader.append(workshopTabs);
     else workshopPane.insertBefore(workshopTabs, workshopWorkbench);
   }
 
   if (hubWorkshopBtn) {
-    if (toyMode) hubWorkshopBtn.hidden = true;
     hubWorkshopBtn.textContent = '法术创造 · 造法工坊';
     hubLibraryBtn = button('魔法库 · 术式装配', () => {
       switchingToLibrary = true;
@@ -1430,21 +1446,28 @@ export function mountV4Client({
     hubWorkshopBtn.after(hubLibraryBtn);
   }
 
-  /** 切换工坊「法术创造」与「魔法库与装配」双子视图并同步导航状态。 */
+  /** 切换工坊「法术创造」「魔法库与装配」「法术殿堂」三子视图并同步导航状态。 */
   function setWorkshopView(nextView, { syncSidebar = true } = {}) {
-    workshopView = toyMode || nextView === 'library' ? 'library' : 'create';
+    if (nextView === 'hall') workshopView = 'hall';
+    else workshopView = nextView === 'library' ? 'library' : 'create';
     if (workshopPane) {
       workshopPane.dataset.workshopView = workshopView;
       workshopPane.classList?.toggle?.('v4-workshop-create', workshopView === 'create');
       workshopPane.classList?.toggle?.('v4-workshop-library', workshopView === 'library');
+      workshopPane.classList?.toggle?.('v4-workshop-hall', workshopView === 'hall');
     }
     const isCreate = workshopView === 'create';
+    const isLibrary = workshopView === 'library';
+    const isHall = workshopView === 'hall';
     createViewTab?.classList?.toggle?.('is-active', isCreate);
     createViewTab?.setAttribute('aria-selected', String(isCreate));
     createViewTab?.setAttribute('aria-pressed', String(isCreate));
-    libraryViewTab?.classList?.toggle?.('is-active', !isCreate);
-    libraryViewTab?.setAttribute('aria-selected', String(!isCreate));
-    libraryViewTab?.setAttribute('aria-pressed', String(!isCreate));
+    libraryViewTab?.classList?.toggle?.('is-active', isLibrary);
+    libraryViewTab?.setAttribute('aria-selected', String(isLibrary));
+    libraryViewTab?.setAttribute('aria-pressed', String(isLibrary));
+    hallViewTab?.classList?.toggle?.('is-active', isHall);
+    hallViewTab?.setAttribute('aria-selected', String(isHall));
+    hallViewTab?.setAttribute('aria-pressed', String(isHall));
     if (syncSidebar && hubWorkshopBtn && hubLibraryBtn) {
       const workshopTabVisible = workshopPane ? workshopPane.hidden === false : true;
       if (workshopTabVisible) {
@@ -1452,6 +1475,11 @@ export function mountV4Client({
         hubLibraryBtn.classList?.toggle?.('active', !isCreate);
       } else {
         hubLibraryBtn.classList?.toggle?.('active', false);
+      }
+    }
+    if (isHall) {
+      if (typeof CustomEvent === 'function') {
+        workshopPane?.dispatchEvent?.(new CustomEvent('ashwood:workshop-hall-open', { bubbles: true }));
       }
     }
     tutorial?.refresh?.();
@@ -1478,6 +1506,7 @@ export function mountV4Client({
     if (workshopPane) {
       workshopPane.classList?.toggle?.('v4-workshop-create', false);
       workshopPane.classList?.toggle?.('v4-workshop-library', false);
+      workshopPane.classList?.toggle?.('v4-workshop-hall', false);
       delete workshopPane.dataset?.workshopView;
     }
   }
@@ -2000,7 +2029,8 @@ export function mountV4Client({
   function handleEnterRange(event) {
     const detail = event?.detail || {};
     const mode = detail.mode === 'equipped' ? 'equipped' : null;
-    const skill = detail.skill;
+    const isCodexInline = detail.mode === 'codex' || detail.inline === true;
+    const skill = detail.spell || detail.skill;
     if (!mode && !skill?.id && !skill?.source) return;
     if (currentSnapshot?.location === 'world' && currentSnapshot?.mission?.kind !== 'range') {
       showWorkshopToast('请先返回据点后再进入法术靶场');
@@ -2009,12 +2039,29 @@ export function mountV4Client({
     const closeOverlayBtn = get('closeWorldWorkshop');
     if (closeOverlayBtn && !closeOverlayBtn.hidden) closeOverlayBtn.click?.();
     clearInput?.();
-    const payload = mode === 'equipped' ? { mode: 'equipped' } : (skill.id ? { skillId: skill.id } : { spell: skill });
+    const payload = mode === 'equipped'
+      ? { mode: 'equipped' }
+      : (isCodexInline && skill.source ? { spell: skill } : (skill.id ? { skillId: skill.id } : { spell: skill }));
     void perform('trial-range', payload).then(ok => {
       if (ok && !disposed) {
-        showWorkshopToast('已进入法术靶场');
+        showWorkshopToast(isCodexInline ? `正在靶场试玩「${skill.name}」（未覆盖装备槽）` : '已进入法术靶场');
         audio.playUiTone('confirm');
         get('worldCanvas')?.focus?.({ preventScroll: true });
+      }
+    });
+  }
+  function handleCollectCodex(event) {
+    const { spell, equipSlot } = event?.detail || {};
+    if (!spell?.source) return;
+    void perform('spell-share', { spell }).then(async ok => {
+      if (!ok || disposed) return;
+      audio.playUiTone('confirm');
+      const targetId = currentSnapshot?.library?.find(s => s.source === spell.source && s.name === spell.name)?.id;
+      if (equipSlot && targetId) {
+        await perform('equip', { id: targetId, slot: equipSlot });
+        showWorkshopToast(`✓ 已收藏并装配「${spell.name}」至 ${equipSlot.toUpperCase()} 槽`);
+      } else {
+        showWorkshopToast(`✓ 已收藏「${spell.name}」至本地法术库`);
       }
     });
   }
@@ -2176,6 +2223,7 @@ export function mountV4Client({
   doc.addEventListener?.('ashwood:workshop-import-share', handleImportShare);
   doc.addEventListener?.('ashwood:workshop-export-share', handleExportShare);
   doc.addEventListener?.('ashwood:workshop-enter-range', handleEnterRange);
+  doc.addEventListener?.('ashwood:workshop-collect-codex', handleCollectCodex);
   doc.addEventListener?.('keyup', handleKeyUp);
   doc.addEventListener?.('visibilitychange', handleVisibilityChange);
   worldCanvas?.addEventListener?.('pointerdown', handleCanvasCapturePointerDown, true);
@@ -2258,6 +2306,7 @@ export function mountV4Client({
       doc.removeEventListener?.('ashwood:workshop-import-share', handleImportShare);
       doc.removeEventListener?.('ashwood:workshop-export-share', handleExportShare);
       doc.removeEventListener?.('ashwood:workshop-enter-range', handleEnterRange);
+      doc.removeEventListener?.('ashwood:workshop-collect-codex', handleCollectCodex);
       doc.removeEventListener?.('keyup', handleKeyUp);
       doc.removeEventListener?.('visibilitychange', handleVisibilityChange);
       worldCanvas?.removeEventListener?.('pointerdown', handleCanvasCapturePointerDown, true);

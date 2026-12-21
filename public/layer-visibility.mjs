@@ -118,7 +118,7 @@ export function isOpenBasinSurface(s){
 }
 export function createVisibilityView({THREE,visible,floorOf,floorMeta,wallFloor,CLIP_ABOVE}){
 return {
-  isEnemyKind,
+  isEnemyKind, isOpenBasinSurface,
   syncActorMotion, animateActorMotion,
   buildMistZone(mist){
     const g=new THREE.Group(),r=mist.rect,width=r[2]-r[0],depth=r[3]-r[1];g.userData.mistZone=mist;
@@ -237,6 +237,7 @@ return {
     for(const m of this.pitWallMeshes||[])m.visible=!info.underground&&-4<=cut-.2&&(level>-4||Boolean(info.stair));
     for(const frame of this.pitShaftFrames||[])frame.visible=level===-4&&!info.stair;
     for(const m of this.pitFloorMeshes||[])m.visible=hideBasement&&!info.underground&&cut>=-3.5;
+    for(const m of this.pitBaseMeshes||[])m.visible=(!hideBasement||info.underground)&&cut>=-4.5;
     for(const m of this.chasmMeshes||[])m.visible=!info.underground&&-4<=cut-.2;
     const hiddenBelow=obj=>hideBasement&&obj.z<-2&&!this.openBasinObjects?.has(obj);
     for(const g of this.decorGroups||[])g.visible=g.userData.decor.z<=cut-.2&&!hiddenBelow(g.userData.decor);
@@ -260,12 +261,16 @@ return {
     }
     for(const m of this.wallMeshes){const w=m.userData.wall,sign=m.userData.sign,ramp=m.userData.ramp,edge=m.userData.edge;
       if(w){
-        if(hideBasement&&wallFloor(w)===-4&&!this.openBasinObjects?.has(w)){m.visible=false;this.syncWallDecor(m,w.z2-w.z1);continue;}
-        const wLevel=wallFloor(w),isLintel=w.z1>wLevel+1.5;
+        const wLevel=wallFloor(w),spansLevel=w.z1<level&&w.z2>level+.5;
+        if(hideBasement&&wLevel===-4&&w.z2<=.5&&!this.openBasinObjects?.has(w)){m.visible=false;this.syncWallDecor(m,w.z2-w.z1);continue;}
+        const isLintel=w.z1>wLevel+1.5;
         if(shouldClip&&wLevel===level&&isLintel){m.visible=false;this.syncWallDecor(m,w.z2-w.z1);continue;}
         m.visible=w.z1<=cut-.2;
         const full=w.z2-w.z1;let h=full;
-        if(shouldClip&&w.kind!=='rail'&&wLevel===level&&w.z2>p.z){h=Math.min(full,w.rect[1]>18?.92:1.80);}
+        if(shouldClip&&w.kind!=='rail'&&(wLevel===level||spansLevel)&&w.z2>p.z){
+          const cap=w.rect[1]>18?.92:1.80;
+          h=Math.min(full,Math.max(.2,level+cap-w.z1));
+        }
         m.scale.y=h;m.position.y=w.z1+h/2;this.syncWallDecor(m,h);
       }else if(sign){
         const sameView=Math.abs(sign.z-level)<.1||info.stair?.from===-4||(hideBasement&&sign.z<-2&&this.openBasinObjects?.has(sign));

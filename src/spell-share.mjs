@@ -212,7 +212,7 @@ export function normalizeSharedSpell(raw) {
   const read = key => Object.hasOwn(raw, key) ? raw[key] : undefined;
   const tier = read('tier') === undefined ? 2 : read('tier');
   const spaceVersion = read('spaceVersion') === undefined ? 2 : read('spaceVersion');
-  if (!Number.isInteger(tier) || tier < 1 || tier > 4) throw new Error('法术阶级须为 1 至 4 的整数');
+  if (!Number.isInteger(tier) || tier < 1 || tier > 5) throw new Error('法术阶级须为 1 至 5 的整数');
   if (spaceVersion !== 1 && spaceVersion !== 2) throw new Error('空间版本须为 1 或 2');
   const name = checkedText(read('name'), 60, '法术名称');
   const description = checkedText(read('description'), 400, '法术描述');

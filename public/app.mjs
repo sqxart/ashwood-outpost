@@ -1,4 +1,5 @@
 import { signalTimeout } from './signal-compat.mjs';
+import { checkToyInputSafety } from './toy-bridge.mjs';
 import { detectTouchCapability } from './mobile-controls.mjs';
 import { AFFIX_CATALOG, ARCHETYPES } from './monster-catalog.mjs';
 import { syncLabels } from './hud-labels.mjs';
@@ -65,7 +66,7 @@ const workshop=createWorkshopUI({
     showWorkshopToast(active?`已卸下${slot==='companion'?'巡修员':'哨戒锚点'}芯片`:`✓ 已为${slot==='companion'?'巡修员':'哨戒锚点'}灌注「${skill.name}」`);
   }),
   onDelete:skill=>run(async()=>{await post('delete-skill',{id:skill.id});showWorkshopToast('已删除「'+skill.name+'」');}),
-  onJob:(action,job,slot)=>action==='research-adopt'?equipInWorkshop(action,job.candidate,slot,job.id):run(()=>postWorkshopJob(action,{jobId:job.id,feedback:$('researchRequest').value})),
+  onJob:(action,job,slot)=>action==='trial-spell'?post('trial-spell',job):action==='research-adopt'?equipInWorkshop(action,job.candidate,slot,job.id):run(()=>postWorkshopJob(action,{jobId:job.id,feedback:$('researchRequest').value})),
 });
 const isTouchMode=()=>document.documentElement?.dataset?.touchMode==='1';
 const bootParams = new URLSearchParams(window.location.search);
@@ -134,7 +135,7 @@ function updateBlueprintForgeStatus(){
   if(typeof toyMode !== 'undefined' && toyMode)return;
   const bf=state?.blueprintForge,statusEl=$('raidBlueprintStatus'),btn=$('forgeBlueprintBtn');
   if(!statusEl||!btn)return;
-  if(!bf){statusEl.textContent='本地肉鸽 DAG 生成器待命（每次随机组合 24 种立体房间）。';btn.disabled=true;return;}
+  if(!bf){statusEl.textContent='随机立体地牢已就绪（每次随机组合 24 种立体房间）。';btn.disabled=true;return;}
   if(bf.status==='forging'){
     statusEl.textContent=`AI 建筑师正在构思下局立体遗迹「${bf.prompt||'随机主题'}」…（期间可随时直接开局）`;
     btn.disabled=false;
@@ -142,10 +143,10 @@ function updateBlueprintForgeStatus(){
     statusEl.textContent=`AI 预制池 ${bf.readyCount}/${bf.maxPool} 就绪 · 下局《${bf.nextBlueprint.title}》：${bf.nextBlueprint.summary}`;
     btn.disabled=false;
   }else if(bf.lastError){
-    statusEl.textContent=`本地肉鸽 DAG 0ms 待命（上次 AI 锻造提示：${bf.lastError}）`;
+    statusEl.textContent=`随机立体地牢已就绪（上次 AI 锻造提示：${bf.lastError}）`;
     btn.disabled=false;
   }else{
-    statusEl.textContent=`本地肉鸽 DAG 0ms 待命 · 预制池 0/${bf.maxPool}（可填入词条让 AI 后台预锻造）`;
+    statusEl.textContent=`随机立体地牢已就绪 · 预制池 0/${bf.maxPool}（可填入词条让 AI 后台预锻造）`;
     btn.disabled=false;
   }
 }
@@ -302,7 +303,7 @@ function update(next){
   if(inWorld){
     const paused=Boolean(state.world.tacticalPaused);
     $('pauseBanner').hidden=!paused;
-    $('pauseButton').textContent=paused?'▶ 继续 [T]':'⏸ 暂停 [T]';
+    $('pauseButton').textContent=document.documentElement.dataset.touchMode==='1'?(paused?'▶ 继续':'⏸ 暂停'):(paused?'▶ 继续 [T]':'⏸ 暂停 [T]');
     $('pauseButton').disabled=Boolean(state.combat?.defeated);
     $('pauseButton').setAttribute('aria-pressed',String(paused));
     renderInspectToggle();
@@ -375,8 +376,15 @@ function enemyRank(e){
   if(e.kind==='elite'||e.elite||(['rusher','ranger'].includes(e.kind)&&(e.baseMaxHp??e.maxHp)>=100))return 'elite';
   return 'normal';
 }
-function drawMap(){const c=$('minimap'),ctx=c.getContext('2d'),p=state.world,level=floorOf(p.z),meta=floorMeta(level);ctx.fillStyle=level===-4?'#2b3836':'#c9d2c2';ctx.fillRect(0,0,184,184);const scale=3.8,ox=p.x-92/scale,oy=p.y-92/scale,px=x=>(x-ox)*scale,py=y=>(y-oy)*scale;
-  document.querySelector('.map-heading span').textContent=`本层路线 · ${meta.code} ${meta.name}`;
+function drawMap(){
+  const cache=drawMap._cache??=(drawMap._cache={at:0,id:'',level:null,title:'',span:null});
+  const p=state.world,level=floorOf(p.z),now=performance.now();
+  if(p.id===cache.id&&level===cache.level&&now-cache.at<100)return;
+  cache.at=now;cache.id=p.id;cache.level=level;
+  const c=$('minimap'),ctx=c.getContext('2d'),meta=floorMeta(level);ctx.fillStyle=level===-4?'#2b3836':'#c9d2c2';ctx.fillRect(0,0,184,184);const scale=3.8,ox=p.x-92/scale,oy=p.y-92/scale,px=x=>(x-ox)*scale,py=y=>(y-oy)*scale;
+  cache.span??=document.querySelector('.map-heading span');
+  const nextTitle=`本层路线 · ${meta.code} ${meta.name}`;
+  if(cache.span&&nextTitle!==cache.title){cache.title=nextTitle;cache.span.textContent=nextTitle;}
   const bounds=state.space?.arenaBounds;
   if(bounds){
     ctx.fillStyle='#516775';ctx.fillRect(0,0,184,184);
@@ -477,7 +485,9 @@ $('createForm').addEventListener('submit',e=>{
   e.preventDefault();$('createSubmit').disabled=true;
   const traits=[...$('worldTraitsBox').querySelectorAll('[aria-pressed="true"]')].map(b=>b.dataset.trait);
   run(async()=>{try{
-    await post('create',{id:currentCreate,name:$('worldNameInput').value,seed:$('worldSeedInput').value,blueprintPrompt:$('worldBlueprintPrompt')?.value.trim() ?? '',worldModifiers:{traits}});
+    const name=$('worldNameInput').value,seed=$('worldSeedInput').value,blueprintPrompt=$('worldBlueprintPrompt')?.value.trim() ?? '';
+    await checkToyInputSafety([name,seed,blueprintPrompt].filter(Boolean).join(' '),{scene:'world_create'});
+    await post('create',{id:currentCreate,name,seed,blueprintPrompt,worldModifiers:{traits}});
     $('createDialog').close();
   }finally{$('createSubmit').disabled=false;}});
 });
@@ -515,6 +525,15 @@ function updateResearch(){
   }
   $('researchStatus').textContent=quotaHint && !activeJob && !runN ? quotaHint : statusText;
   const mode=$('researchMode').value,tier=p?.tier??0;
+  if(typeof toyMode!=='undefined'&&toyMode){
+    $('researchStart').textContent='AI 一句话造法';
+    $('researchStart').disabled=false;
+    $('researchCostHint').textContent='B 站免费畅玩：写下想法由 AI 现场构筑，通过自动验术即可施放（繁忙时自动切极速本地造法）。';
+    $('researchCancel').hidden=true;
+    $('researchResume').hidden=true;
+    if(isWorkshopVisible())workshop.renderJobs(state);
+    return;
+  }
   $('researchStart').disabled=!p||!canResearch(p,mode)||runN>=maxS;
   $('researchCancel').hidden=latest?.status!=='running';
   $('researchResume').hidden=!latest?.generationId||!['interrupted','failed','cancelled'].includes(latest.status);
@@ -572,7 +591,19 @@ async function postWorkshopJob(action,data){
   try { return await post(action,data,['research','research-resume'].includes(action)?getByokHeaders():undefined); }
   finally { if(workshopQuota)void refreshSessionStatus().catch(()=>{}); }
 }
-$('researchStart').onclick=()=>run(async()=>{await postWorkshopJob('research',{request:$('researchRequest').value,baseId:$('researchBase').value,secondaryId:$('researchSecondary')?.value,mode:$('researchMode').value,tags:[...selectedTags]});selectedTags.clear();renderInspirationTags();});
+$('researchStart').onclick=()=>run(async()=>{
+  if(typeof toyMode!=='undefined'&&toyMode){
+    const btn=$('researchStart');
+    btn.disabled=true;
+    try{
+      if(globalThis.__ashwoodWorkshopForge?.runToyAi){
+        await globalThis.__ashwoodWorkshopForge.runToyAi($('researchRequest').value,{mode:$('researchMode').value});
+      }
+    }finally{btn.disabled=false;}
+    return;
+  }
+  await postWorkshopJob('research',{request:$('researchRequest').value,baseId:$('researchBase').value,secondaryId:$('researchSecondary')?.value,mode:$('researchMode').value,tags:[...selectedTags]});selectedTags.clear();renderInspirationTags();
+});
 $('researchCancel').onclick=()=>{const r=[...(state?.research?.jobs||[])].reverse().find(j=>j.status==='running');run(()=>post('research-cancel',{jobId:r?.id}));};
 $('researchResume').onclick=()=>run(()=>postWorkshopJob('research-resume',{feedback:$('researchRequest').value}));
 $('researchCapsule').onclick=openMagic;$('magicButton').onclick=openMagic;
@@ -673,8 +704,11 @@ function frame(now){
     if(a.x||a.y||sliding){
       scene.info=floorInfo(state.space,state.world);
       const w=state.world,meta=floorMeta(floorOf(w.z));
-      $('position').textContent=`高度 ${w.z.toFixed(1)} m · ${w.x.toFixed(1)} / ${w.y.toFixed(1)}`;
-      $('floorBadge').textContent=floorBadgeText(w);$('floorBadge').style.background=meta.css;
+      const posEl=$('position'),nextPos=`高度 ${w.z.toFixed(1)} m · ${w.x.toFixed(1)} / ${w.y.toFixed(1)}`;
+      if(posEl.textContent!==nextPos)posEl.textContent=nextPos;
+      const badgeEl=$('floorBadge'),nextBadge=floorBadgeText(w);
+      if(badgeEl.textContent!==nextBadge)badgeEl.textContent=nextBadge;
+      if(badgeEl.style.background!==meta.css)badgeEl.style.background=meta.css;
       updateFloorStack();
     }
   }
@@ -764,7 +798,7 @@ function renderWorkshopQuota(){
   else line.textContent=freeRemaining==null?'本站免费造法次数不限':`本站免费造法余量：${freeRemaining} / ${freeAIQuota} 次`;
   const exhausted=!vip && !Object.keys(getByokHeaders()).length && (dailyBudgetExhausted || freeRemaining===0);
   $('researchQuotaGuide').hidden=!exhausted;
-  quotaHint=exhausted?(dailyBudgetExhausted?'今日全站免费算力已用完':'你的免费造法次数已用尽')+'。可展开下方「自带模型网关 (BYOK)」继续造法，或导入 AW1: 法术分享码直接体验。':'';
+  quotaHint=exhausted?(dailyBudgetExhausted?'今日全站免费算力已用完':'你的免费造法次数已用尽')+'。可展开下方「自带模型网关 (BYOK)」继续造法，或导入法术口令直接体验。':'';
   updateResearch();
 }
 function focusWorkshopField(id){

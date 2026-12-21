@@ -1539,7 +1539,10 @@ test('Batch 2：运行时覆写冻结旧案文案、深渊顶栏、T4 重铸、�
 
   // 1. V4 操作指南覆写、去「剑意」与超限精炼满级按钮
   assert.equal(helpH2.textContent, '灰林前哨 · 探索与战斗指南');
-  assert.equal(helpOl.children.length, 5);
+  // 5 条桌面说明（后 3 条标为 PC 专属）外加 3 条触屏专属说明，由 CSS 按触屏态切换显示。
+  assert.equal(helpOl.children.length, 8);
+  assert.equal(helpOl.children.filter(item => item.className === 'help-touch-only').length, 3);
+  assert.equal(helpOl.children.filter(item => item.className === 'help-pc-only').length, 3);
   assert.match(helpOl.children[3].textContent, /1–4.*把控/);
   assert.match(helpKeys.textContent, /V.*M.*Tab/);
   assert.equal(combatStatusHud.getAttribute('aria-label'), '把控与元素状态');

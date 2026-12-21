@@ -20,6 +20,7 @@ import { StreamingWorld, registerWorldSystems } from './src/world.mjs';
 import { BlueprintForge } from './src/world-blueprint.mjs';
 import { isMission } from './src/missions.mjs';
 import { normalizeSharedSpell } from './src/spell-share.mjs';
+import { runWorkshopRangeTrial, trialAbility } from './trial.mjs';
 import { GENERATOR_VERSION_V4 } from './src/generator.mjs';
 import { ECONOMY, spellTier, unlockedSlots } from './src/economy.mjs';
 import { reviewResponse, collectReviewBundle, exportReviewJson, exportReviewMarkdown } from './src/review-export.mjs';
@@ -150,7 +151,7 @@ async function body(req) {
   for await (const part of req) { size+=part.length;if(size>32768)throw new Error('请求过大');chunks.push(part); }
   return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
 }
-const gamePosts = new Set(['create','delete-world','enter','camp','pause','input','attack','dash','research','research-resume','research-cancel','research-adopt','adopt-manual','research-dismiss','forge-blueprint','upgrade','weapon','difficulty','cast','equip','unequip','equip-chip','companion-kind','delete-skill','activate','save','station-revert','relic-choose','relic-equip','relic-set','abyss-boon','abyss-boon-reroll','overclock','spell-share','event-choice','trial-range']);
+const gamePosts = new Set(['create','delete-world','enter','camp','pause','input','attack','dash','research','research-resume','research-cancel','research-adopt','adopt-manual','research-dismiss','forge-blueprint','upgrade','weapon','difficulty','cast','equip','unequip','equip-chip','companion-kind','delete-skill','activate','save','station-revert','relic-choose','relic-equip','relic-set','abyss-boon','abyss-boon-reroll','overclock','spell-share','event-choice','trial-range','trial-spell']);
 const sessionPosts = new Set(['export','revoke-export','vip']);
 const values = value => (value || '').split(/[\s,]+/).filter(Boolean);
 function hosts() {
@@ -210,6 +211,7 @@ function validateFirstWrite(action, data) {
     case 'relic-set': return hub.guestGame().setEquippedRelics(data.ids);
     case 'relic-equip': return Array.isArray(data.ids) ? hub.guestGame().setEquippedRelics(data.ids) : hub.guestGame().equipRelic(data.relicId, data.equip !== false);
     case 'spell-share': return hub.guestGame().importSharedSpell(data?.code ?? data?.spell);
+    case 'trial-spell': return normalizeSharedSpell(data?.spell);
     case 'event-choice': throw new Error('当前无法处理肉鸽事件');
     case 'trial-range': {
       if (data?.action === 'exit') return;
@@ -818,6 +820,33 @@ async function gameApi(req, res, url, game, research, handle = null, parsedBody,
           const result = game.importSharedSpell(data?.code ?? data?.spell);
           return respond({ ok: true, ...result, research: research.public() });
         }
+        case '/api/trial-spell': {
+          const spell = normalizeSharedSpell(data?.spell);
+          const tier = Math.max(1, Number(data?.tier ?? spell.tier ?? 2));
+          compileCheckAbility(spell.source);
+          const range = runWorkshopRangeTrial(spell, { tier });
+          const restore = range.ok ? trialAbility({ ...spell, tier }, tier, {
+            scene: 'outpost',
+            hero: { x: 16, y: 16, z: 0 },
+            target: { id: 'restore-a', x: 16, y: 12, z: 0 },
+            aim: { x: 0, y: -1 },
+            enemies: [{ id: 'restore-a', x: 16, y: 12, z: 0, hp: 300 }],
+            duration: Math.min(8, Math.max(2.5, (spell.duration || 2) + 1)),
+            restoreAt: 0.5,
+          }) : { passed: false, errors: range.errors };
+          const hasEffect = range.summary.totalDamage > 0 || range.summary.heroShield > 0
+            || range.summary.heroDistanceMoved > 0.2 || (range.metrics?.totalSpawned || 0) > 0;
+          const errors = [...new Set([...(range.errors || []), ...(restore.errors || []), ...(!hasEffect && range.ok ? ['法术试演未产生有效伤害、护盾、位移或弹体'] : [])])];
+          const ok = range.ok && restore.passed && hasEffect && errors.length === 0;
+          const errorSummary = errors.join('；').slice(0, 600);
+          let entry = null;
+          if (ok && data?.commit) {
+            const imported = game.importSharedSpell(spell);
+            entry = imported.entry;
+            if (data?.equipSlot && entry?.id) game.equip(entry.id, data.equipSlot);
+          }
+          return respond({ ok, passed: ok, errors, errorSummary, summary: range.summary, entry, research: research.public() });
+        }
         case '/api/event-choice': {
           const result = game.chooseMissionEvent(data?.choiceId, { eventId: data?.eventId, runId: data?.runId });
           return respond({ ok: true, result, mission: game.snapshot().mission, research: research.public() });
@@ -876,6 +905,7 @@ export const SIM_SRC_ALLOWLIST = new Set([
   'monster-affixes.mjs',
   'movement.mjs',
   'nemesis.mjs',
+  'offline-spell-compiler.mjs',
   'pieces.mjs',
   'profile.mjs',
   'progression.mjs',
@@ -897,6 +927,7 @@ export const SIM_SRC_ALLOWLIST = new Set([
   'spell-state.mjs',
   'station-evolution.mjs',
   'structures.mjs',
+  'toy-spell-prompt.mjs',
   'trial-courtyards.mjs',
   'trial-manuals.mjs',
   'world.mjs',
@@ -980,7 +1011,7 @@ function serveBytes(req, res, filename, bytes, cacheControl = 'no-cache') {
 /** 静态页面及共享模块直接读盘，无须打开或驱逐游戏会话。 */
 async function serveStatic(req, res, url) {
   let filename;
-  if (['generator.mjs','space.mjs','structures.mjs','economy.mjs','movement.mjs','entity-kinds.mjs','pieces.mjs','ruin-dag.mjs','field-sites.mjs','spell-share.mjs','content-guard.mjs'].some(f=>url.pathname==='/shared/'+f)) filename=join(root,'src',url.pathname.split('/').at(-1));
+  if (['generator.mjs','space.mjs','structures.mjs','economy.mjs','movement.mjs','entity-kinds.mjs','pieces.mjs','ruin-dag.mjs','field-sites.mjs','spell-share.mjs','content-guard.mjs','toy-spell-prompt.mjs','offline-spell-compiler.mjs'].some(f=>url.pathname==='/shared/'+f)) filename=join(root,'src',url.pathname.split('/').at(-1));
   else if(url.pathname==='/public/monster-catalog.mjs') filename=join(root,'public','monster-catalog.mjs');
   else {
     const relative = decodeURIComponent(url.pathname === '/' ? '/index.html' : (url.pathname === '/review' || url.pathname === '/review/') ? '/review.html' : url.pathname);

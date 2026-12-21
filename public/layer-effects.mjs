@@ -102,7 +102,7 @@ export function createEffectsView({ THREE, ELEMENT_COLORS, trace, eye, supportNe
       let compile;
       try {
         this.renderer?.setRenderTarget?.(postTarget ?? null);
-        compile = effects.warmupVfxShaders.call(this, { mode, heroScene: this.heroScene });
+        compile = effects.warmupVfxShaders.call(this, { mode, heroScene: this.heroScene, clipPlane: this.clip });
       } catch (error) {
         probeTarget?.dispose?.();
         throw error;

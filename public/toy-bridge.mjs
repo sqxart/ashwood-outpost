@@ -9,59 +9,187 @@ export function normalizeToySafeArea(containerState) {
   };
   const top = inset('top'), immersive = Boolean(containerState?.immersive);
   return { top, right: inset('right'), bottom: inset('bottom'), left: inset('left'),
-    hudTop: Math.max(52, Math.ceil(top) + (immersive ? 44 : 16)), immersive,
+    hudTop: immersive ? Math.max(48, Math.ceil(top) + 8) : Math.max(16, Math.ceil(top) + 12), immersive,
     orientation: containerState?.orientation || 'auto' };
 }
 
 const saveKey = 'ashwood_save_v1';
+const saveMetaKey = 'ashwood_save_v1_meta';
+const saveChunkPrefix = 'ashwood_save_v1_c';
+const MAX_CHUNK_BYTES = 900;
+const MAX_CLOUD_KEYS = 64;
+const MAX_CHUNK_COUNT = MAX_CLOUD_KEYS - 1;
+const utf8Encoder = new TextEncoder();
+const utf8ByteLength = value => utf8Encoder.encode(value).byteLength;
+
+function fnvHash(text) {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+/** 按 UTF-8 安全字节上限切分字符串，避免截断多字节字符或代理对。 */
+function chunkByUtf8Bytes(text, maxBytes = MAX_CHUNK_BYTES) {
+  const chunks = [];
+  let buf = '', bytes = 0;
+  for (const ch of text) {
+    const chBytes = utf8ByteLength(ch);
+    if (buf && bytes + chBytes > maxBytes) {
+      chunks.push(buf);
+      buf = ch;
+      bytes = chBytes;
+    } else {
+      buf += ch;
+      bytes += chBytes;
+    }
+  }
+  if (buf) chunks.push(buf);
+  return chunks;
+}
+
+/** 精简可同步备份；若全量超容则降级保留核心档案、装备与自定义法术摘要，本地 IDB 仍存全量。 */
+function buildCompactCloudPayload(bundle) {
+  const full = JSON.stringify(bundle);
+  if (chunkByUtf8Bytes(full).length <= MAX_CHUNK_COUNT) {
+    return { text: full, degraded: false };
+  }
+  const snap = bundle?.meta?.memoryStoreSnapshot;
+  let coreSnap = snap;
+  if (snap && typeof snap === 'object') {
+    const meta = Array.isArray(snap.metadata) ? snap.metadata : [];
+    const compactMeta = meta.map(([k, v]) => {
+      if (k !== 'library' || typeof v !== 'string') return [k, v];
+      try {
+        const list = JSON.parse(v);
+        if (!Array.isArray(list)) return [k, v];
+        // 超容时优先保留非共享自创法术与最近 20 条收藏，避免丢失玩家进度
+        const custom = list.filter(s => s && !s.shared && !String(s.id || '').startsWith('shared-'));
+        const shared = list.filter(s => s && (s.shared || String(s.id || '').startsWith('shared-'))).slice(-20);
+        return [k, JSON.stringify([...custom, ...shared])];
+      } catch {
+        return [k, v];
+      }
+    });
+    coreSnap = {
+      ...snap,
+      chunks: [],
+      chunkGens: [],
+      ledger: Array.isArray(snap.ledger) ? snap.ledger.slice(-30) : [],
+      entities: [],
+      metadata: compactMeta,
+    };
+  }
+  const degradedBundle = {
+    schemaVersion: bundle?.schemaVersion ?? 1,
+    exportedAt: bundle?.exportedAt ?? Date.now(),
+    degradedCloudSync: true,
+    meta: {
+      memoryStoreSnapshot: coreSnap,
+      pendingBlueprintWorlds: [],
+      blueprintReceipts: [],
+    },
+  };
+  let text = JSON.stringify(degradedBundle);
+  if (chunkByUtf8Bytes(text).length > MAX_CHUNK_COUNT && coreSnap?.metadata) {
+    // 极限超容保活：仅保留 profileState 与世界索引，法术库留在本地 IDB
+    degradedBundle.meta.memoryStoreSnapshot = {
+      ...coreSnap,
+      metadata: coreSnap.metadata.filter(([k]) => k !== 'library'),
+      worlds: Array.isArray(coreSnap.worlds) ? coreSnap.worlds.slice(-8) : [],
+      visits: Array.isArray(coreSnap.visits) ? coreSnap.visits.slice(-16) : [],
+    };
+    text = JSON.stringify(degradedBundle);
+  }
+  return { text, degraded: true };
+}
+
+function readCloudValue(response, key) {
+  if (response && typeof response === 'object') {
+    if (Object.hasOwn(response, key)) return response[key];
+    if (response.data && typeof response.data === 'object' && Object.hasOwn(response.data, key)) return response.data[key];
+  }
+  return undefined;
+}
+
+/** 在 bilibili Toy 环境内校验玩家输入的文本内容，严格遵循官方 checkInputSafety 返回协议。 */
+export async function checkToyInputSafety(text, { scene = 'world_create', toy = globalThis.window?.toy,
+  toyMode = isStaticToyMode() } = {}) {
+  const cleaned = String(text ?? '').trim();
+  if (!cleaned) return { safe: true, skipped: true };
+  if (!toyMode && !toy) return { safe: true, skipped: true };
+  if (typeof toy?.checkInputSafety !== 'function') return { safe: true, skipped: true };
+  if (typeof toy?.isSupport === 'function' && !(await toy.isSupport('checkInputSafety'))) {
+    return { safe: true, skipped: true };
+  }
+  let result;
+  try {
+    result = await toy.checkInputSafety({ text: cleaned, scene });
+  } catch (error) {
+    const codeText = String(error?.code ?? error?.errCode ?? error?.status ?? error?.message ?? '');
+    if (codeText.includes('307044') || /rate.?limit/i.test(codeText)) {
+      throw Object.assign(new Error('安全检测请求过于频繁，请稍后重试。'), { code: 'rate_limited' });
+    }
+    throw Object.assign(new Error('当前暂时无法完成输入安全检测，请稍后重试。'), { code: 'safety_unavailable' });
+  }
+  if (result?.code !== undefined && Number(result.code) === 307044) {
+    throw Object.assign(new Error('安全检测请求过于频繁，请稍后重试。'), { code: 'rate_limited' });
+  }
+  if (result?.passed === true && result?.status !== 'rejected' && result?.status !== 'unavailable') {
+    return { safe: true, result };
+  }
+  if (result?.status === 'rejected' || result?.safe === false || result?.passed === false && result?.status !== 'unavailable') {
+    throw Object.assign(new Error('输入内容未通过安全检测，请调整用词后重试。'), { code: 'content_rejected' });
+  }
+  throw Object.assign(new Error('当前暂时无法完成输入安全检测，请稍后重试。'), { code: 'safety_unavailable' });
+}
 
 function backupSignature(bundle) {
   // 每次导出都会刷新时间戳，仅按实际存档内容去重。
   const { exportedAt, ...content } = bundle;
   const text = JSON.stringify(content);
-  let hash = 0;
-  for (let i = 0; i < text.length; i++) hash = (Math.imul(hash, 31) + text.charCodeAt(i)) | 0;
-  return `${text.length}/${hash}`;
+  return `${text.length}/${fnvHash(text)}`;
 }
 
 export function createToyCloudSync({ toy, getBackup, importBackup, minIntervalMs = 30000, now = Date.now }) {
   let nextWrite = -Infinity, backoffMs = 0, signature, writing = false;
-  let positional = toy?.setCloudStorage?.length >= 2;
-
-  async function call(method, args, usePositions) {
-    const response = await (usePositions ? toy[method](...Object.values(args)) : toy[method](args));
-    if (response?.code && Number(response.code) !== 0) throw response;
-    return response;
-  }
-
-  async function storage(method, args) {
-    try {
-      const result = await call(method, args, positional);
-      if (method !== 'getCloudStorage' || result != null) return result;
-    } catch (error) {
-      // 仅参数格式不兼容时改用另一种签名，避免在频控或网络故障时重复写入。
-      if (String(error?.message).includes('307044') || error?.code || !(error instanceof TypeError)) throw error;
-    }
-    const alternate = await call(method, args, !positional);
-    if (alternate != null || method === 'setCloudStorage') positional = !positional;
-    return alternate;
-  }
 
   async function tryRestore() {
     try {
-      if (!toy?.getCloudStorage) return { restored: false };
-      const response = await storage('getCloudStorage', { key: saveKey });
-      const raw = response?.data?.value ?? response?.value ?? response?.data ?? response;
+      if (typeof toy?.getCloudStorage !== 'function') return { restored: false };
+      const metaResp = await toy.getCloudStorage([saveMetaKey, saveKey]);
+      if (metaResp?.code !== undefined && Number(metaResp.code) !== 0) throw metaResp;
+      const metaRaw = readCloudValue(metaResp, saveMetaKey);
+      if (typeof metaRaw === 'string' && metaRaw) {
+        const meta = JSON.parse(metaRaw);
+        const count = Number(meta?.chunks);
+        if (meta?.v === 2 && Number.isInteger(count) && count >= 1 && count <= MAX_CHUNK_COUNT) {
+          const keys = Array.from({ length: count }, (_, i) => `${saveChunkPrefix}${i}`);
+          const chunkResp = await toy.getCloudStorage(keys);
+          if (chunkResp?.code !== undefined && Number(chunkResp.code) !== 0) throw chunkResp;
+          const parts = keys.map(k => readCloudValue(chunkResp, k));
+          if (parts.some(p => typeof p !== 'string')) return { restored: false, reason: 'missing_chunk' };
+          const joined = parts.join('');
+          if (meta.hash && fnvHash(joined) !== meta.hash) return { restored: false, reason: 'hash_mismatch' };
+          const bundle = JSON.parse(joined);
+          if (bundle?.schemaVersion !== 1 || !bundle.meta?.memoryStoreSnapshot) return { restored: false };
+          await importBackup(bundle);
+          signature = backupSignature(bundle);
+          return { restored: true, sharded: true, chunks: count, degraded: Boolean(meta.degraded) };
+        }
+      }
+      // 向下兼容旧版单 key 存档读取
+      const raw = readCloudValue(metaResp, saveKey) ?? metaResp?.data?.value ?? metaResp?.value;
+      if (raw === undefined) return { restored: false };
       const bundle = typeof raw === 'string' ? JSON.parse(raw) : raw;
       if (bundle?.schemaVersion !== 1 || !bundle.meta?.memoryStoreSnapshot) return { restored: false };
       await importBackup(bundle);
       signature = backupSignature(bundle);
-      return { restored: true };
+      return { restored: true, legacy: true };
     } catch { return { restored: false }; }
   }
 
   async function requestSave(reason = 'auto') {
-    if (!toy?.setCloudStorage) return { saved: false };
+    if (typeof toy?.setCloudStorage !== 'function') return { saved: false };
     if (writing || now() < nextWrite) return { skipped: 'throttled' };
     writing = true;
     try {
@@ -69,10 +197,19 @@ export function createToyCloudSync({ toy, getBackup, importBackup, minIntervalMs
       const nextSignature = backupSignature(bundle);
       if (signature === nextSignature) return { skipped: 'unchanged' };
       nextWrite = now() + minIntervalMs;
-      await storage('setCloudStorage', { key: saveKey, value: JSON.stringify(bundle) });
+      const { text, degraded } = buildCompactCloudPayload(bundle);
+      const parts = chunkByUtf8Bytes(text, MAX_CHUNK_BYTES);
+      if (parts.length > MAX_CHUNK_COUNT) {
+        return { saved: false, reason: 'cloud_quota_exceeded', degraded: true };
+      }
+      const metaObj = { v: 2, chunks: parts.length, hash: fnvHash(text), bytes: utf8ByteLength(text), degraded };
+      const payload = { [saveMetaKey]: JSON.stringify(metaObj) };
+      for (let i = 0; i < parts.length; i++) payload[`${saveChunkPrefix}${i}`] = parts[i];
+      const response = await toy.setCloudStorage(payload);
+      if (response?.code !== undefined && Number(response.code) !== 0) throw response;
       signature = nextSignature;
       backoffMs = 0;
-      return { saved: true, reason };
+      return { saved: true, reason, chunks: parts.length, degraded, keys: parts.length + 1 };
     } catch {
       backoffMs = Math.min(300000, backoffMs ? backoffMs * 2 : 60000);
       nextWrite = now() + Math.max(backoffMs, minIntervalMs);
@@ -87,6 +224,8 @@ export function mountToyBridge({ win = globalThis.window, doc = globalThis.docum
   if (!phaseA && !win?.toy) return { active: false, dispose() {} };
   const root = doc.documentElement, toy = win?.toy, buttons = [], timers = [], cleanup = [];
   const get = id => doc.getElementById?.(id);
+  const supports = name => typeof toy?.[name] === 'function' &&
+    (typeof toy?.isSupport !== 'function' || Boolean(toy.isSupport(name)));
   let disposed = false, immersive = false, switching = false, frame, stateRevision = 0;
   if (phaseA) {
     root.dataset.toyMode = '1';
@@ -99,7 +238,7 @@ export function mountToyBridge({ win = globalThis.window, doc = globalThis.docum
     }
     const status = get('raidBlueprintStatus'), description = doc.querySelector?.('#hubWorkshop .workshop-header-card .hub-desc');
     if (status) status.textContent = '本地立体遗迹生成器待命（每次随机组合 24 种立体房间）。';
-    if (description) description.textContent = '浏览并装配前哨预置法术与试炼秘典，亦可进入靶场试手法。';
+    if (description) description.textContent = '写下脑洞由 AI 现场构筑专属法术，也可用极速本地造法或法术殿堂试玩分享。';
   }
 
   function syncButtons() {
@@ -147,10 +286,10 @@ export function mountToyBridge({ win = globalThis.window, doc = globalThis.docum
   scheduleResize();
   const revision = stateRevision;
   try {
-    const unsubscribe = toy?.onContainerChange?.(scheduleResize);
+    const unsubscribe = supports('onContainerChange') ? toy.onContainerChange(scheduleResize) : undefined;
     if (typeof unsubscribe === 'function') cleanup.push(unsubscribe);
   } catch {}
-  Promise.resolve().then(() => toy?.getContainerState?.()).then(state => {
+  Promise.resolve().then(() => supports('getContainerState') ? toy.getContainerState() : undefined).then(state => {
     if (state && stateRevision === revision && !disposed) scheduleResize(state);
   }).catch(() => {});
 
@@ -166,7 +305,7 @@ export function mountToyBridge({ win = globalThis.window, doc = globalThis.docum
     } catch { if (!disposed) showEvent?.('当前容器暂时无法切换全屏'); }
     finally { switching = false; syncButtons(); scheduleResize(); }
   }
-  if (typeof toy?.setContainerMode === 'function') {
+  if (supports('setContainerMode')) {
     const mountButton = (host, id, className) => {
       if (!host || get(id)) return false;
       const button = doc.createElement('button');

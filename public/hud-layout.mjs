@@ -265,7 +265,9 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
     const pauseBanner = get('pauseBanner');
     if (pauseBanner) {
       relocate(pauseBanner, doc.querySelector?.('.v4-world-top'));
-      replaceText(pauseBanner, '// TACTICAL PAUSE · 战术暂停中 — 按 T 继续');
+      replaceText(pauseBanner, doc.documentElement?.dataset?.touchMode === '1'
+        ? '// TACTICAL PAUSE · 战术暂停中 — 点击继续' : '// TACTICAL PAUSE · 战术暂停中 — 按 T 继续');
+      pauseBanner.onclick = () => get('pauseButton')?.click();
     }
   }
 
@@ -304,7 +306,14 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
         'Q / E / 1–4 施放工坊装配法术，V 施放石碑借用的制式秘典；长按法术键 0.55 秒或攒满 3 层「把控」可触发强化过载。',
         '靠近终端、石碑或倒地伙伴按 F 交互；按 R 打开法术工坊，按 M 返回据点切换世界或整备强化。',
       ];
-      helpOl.replaceChildren(...steps.map(line => make('li', '', '', line)));
+      const touchSteps = [
+        '拖动左下摇杆移动，推满外圈自动疾跑；点右下「挥剑」自动锁敌连砍，「闪避」可二段冲刺并接挥剑打出冲刺斩。',
+        '点右侧技能键施放工坊装配的法术，拖动可精准瞄准，长按 0.55 秒或攒满 3 层「把控」触发强化过载，拖到取消区松手可撤回。',
+        '靠近终端、石碑或倒地伙伴点「交互」；点左上「工坊」装配法术，「返营」回据点，「暂停」可随时战术暂停。',
+      ];
+      const items = steps.map((line, index) => make('li', '', index >= 2 ? 'help-pc-only' : '', line));
+      items.push(...touchSteps.map(line => make('li', '', 'help-touch-only', line)));
+      helpOl.replaceChildren(...items);
     }
     const helpNote = Array.from(helpDialog?.querySelectorAll?.('p') ?? []).find(node => node.textContent?.includes('屋顶和挡住角色的上层'));
     if (helpNote) {
@@ -360,6 +369,167 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
   applyMinimalState(false);
 
   const slotLabels = new Map();
+  const slotCdStates = new Map();
+  const CD_FLASH_MS = 520;
+  const CD_CUT_FLASH_MS = 260;
+  const CD_CUT_POP_MS = 560;
+  const MANA_DENY_MS = 180;
+  const clamp01 = v => Math.min(1, Math.max(0, v));
+  const setCssVar = (el, key, value) => {
+    if (!el?.style) return;
+    if (typeof el.style.setProperty === 'function') el.style.setProperty(key, value);
+    else el.style[key] = value;
+  };
+  const clearCssVar = (el, key) => {
+    if (!el?.style) return;
+    if (typeof el.style.removeProperty === 'function') el.style.removeProperty(key);
+    else delete el.style[key];
+  };
+  const clearCdTimer = (state, key = 'flashTimer') => {
+    if (state?.[key] != null) {
+      clearTimeout(state[key]);
+      state[key] = null;
+    }
+  };
+  const clearCutPop = state => {
+    clearCdTimer(state, 'popTimer');
+    state?.cutPopEl?.remove?.();
+    if (state) state.cutPopEl = null;
+  };
+  const clearCdVisual = btn => {
+    const state = slotCdStates.get(btn);
+    if (state) {
+      clearCdTimer(state, 'flashTimer');
+      clearCdTimer(state, 'cutTimer');
+      clearCdTimer(state, 'denyTimer');
+      clearCutPop(state);
+      state.prevRemaining = 0;
+      state.prevTime = null;
+      state.peak = 0;
+      state.soonPlayed = false;
+      state.lastCssSig = '';
+    }
+    delete btn.dataset.cdState;
+    delete btn.dataset.cdSoon;
+    delete btn.dataset.manaLow;
+    btn.classList?.toggle?.('is-cd-ready-flash', false);
+    btn.classList?.toggle?.('is-cd-cut-flash', false);
+    btn.classList?.toggle?.('is-mana-deny', false);
+    clearCssVar(btn, '--cd-remain');
+    clearCssVar(btn, '--cd-progress');
+  };
+  const spawnCutFeedback = (btn, st, drop) => {
+    clearCdTimer(st, 'cutTimer');
+    clearCutPop(st);
+    btn.classList?.toggle?.('is-cd-cut-flash', false);
+    void btn.offsetWidth;
+    btn.classList?.toggle?.('is-cd-cut-flash', true);
+    st.cutTimer = setTimeout(() => {
+      st.cutTimer = null;
+      btn.classList?.toggle?.('is-cd-cut-flash', false);
+    }, CD_CUT_FLASH_MS);
+    st.cutTimer?.unref?.();
+    const pop = make('span', '', 'v4-cd-cut-pop', `-${drop.toFixed(1)}s`);
+    pop.setAttribute?.('aria-hidden', 'true');
+    btn.append?.(pop);
+    st.cutPopEl = pop;
+    st.popTimer = setTimeout(() => {
+      st.popTimer = null;
+      pop.remove?.();
+      if (st.cutPopEl === pop) st.cutPopEl = null;
+    }, CD_CUT_POP_MS);
+    st.popTimer?.unref?.();
+    onTone?.('cdCut');
+  };
+  const updateCdVisual = (btn, { slotState, remaining, expectedTotal, manaLow, time }) => {
+    if (slotState !== 'equipped') {
+      clearCdVisual(btn);
+      return;
+    }
+    let st = slotCdStates.get(btn);
+    if (!st) {
+      st = { prevRemaining: 0, prevTime: null, peak: 0, soonPlayed: false, flashTimer: null, cutTimer: null, popTimer: null, denyTimer: null, cutPopEl: null, lastCssSig: '' };
+      slotCdStates.set(btn, st);
+    }
+    if (remaining > 0) {
+      if (st.prevRemaining <= 0 || remaining > st.peak) {
+        st.peak = Math.max(remaining, expectedTotal, 0.2);
+        st.soonPlayed = false;
+      } else if (st.prevTime != null) {
+        const expectedRemain = Math.max(0, st.prevRemaining - Math.max(0, time - st.prevTime));
+        const drop = expectedRemain - remaining;
+        if (drop >= 0.25) spawnCutFeedback(btn, st, drop);
+      }
+      if (st.flashTimer != null) {
+        clearCdTimer(st, 'flashTimer');
+        btn.classList?.toggle?.('is-cd-ready-flash', false);
+      }
+      const isSoon = remaining <= 0.5 && st.peak >= 1.5;
+      if (isSoon) {
+        btn.dataset.cdSoon = '1';
+        if (!st.soonPlayed) {
+          st.soonPlayed = true;
+          onTone?.('cdCharge');
+        }
+      } else {
+        delete btn.dataset.cdSoon;
+      }
+      const remainRatio = clamp01(remaining / Math.max(st.peak, 0.2));
+      const progress = clamp01(1 - remainRatio);
+      const cssSig = `cooling|${remainRatio.toFixed(4)}|0|${isSoon ? 1 : 0}`;
+      if (st.lastCssSig !== cssSig) {
+        st.lastCssSig = cssSig;
+        btn.dataset.cdState = 'cooling';
+        btn.dataset.manaLow = '0';
+        setCssVar(btn, '--cd-remain', remainRatio.toFixed(4));
+        setCssVar(btn, '--cd-progress', progress.toFixed(4));
+      }
+    } else {
+      if (st.prevRemaining > 0) {
+        clearCdTimer(st, 'flashTimer');
+        btn.classList?.toggle?.('is-cd-ready-flash', false);
+        void btn.offsetWidth;
+        btn.classList?.toggle?.('is-cd-ready-flash', true);
+        st.flashTimer = setTimeout(() => {
+          st.flashTimer = null;
+          btn.classList?.toggle?.('is-cd-ready-flash', false);
+        }, CD_FLASH_MS);
+        st.flashTimer?.unref?.();
+      }
+      st.peak = 0;
+      st.soonPlayed = false;
+      delete btn.dataset.cdSoon;
+      const manaFlag = manaLow ? '1' : '0';
+      const cssSig = `ready|0|${manaFlag}|0`;
+      if (st.lastCssSig !== cssSig) {
+        st.lastCssSig = cssSig;
+        btn.dataset.cdState = 'ready';
+        btn.dataset.manaLow = manaFlag;
+        setCssVar(btn, '--cd-remain', '0');
+        setCssVar(btn, '--cd-progress', '1');
+      }
+    }
+    st.prevRemaining = remaining;
+    st.prevTime = time;
+  };
+  function triggerManaDeny(slot) {
+    const btn = get(`${slot}Skill`);
+    if (!btn) return;
+    let st = slotCdStates.get(btn);
+    if (!st) {
+      st = { prevRemaining: 0, prevTime: null, peak: 0, soonPlayed: false, flashTimer: null, cutTimer: null, popTimer: null, denyTimer: null, cutPopEl: null, lastCssSig: '' };
+      slotCdStates.set(btn, st);
+    }
+    clearCdTimer(st, 'denyTimer');
+    btn.classList?.toggle?.('is-mana-deny', false);
+    void btn.offsetWidth;
+    btn.classList?.toggle?.('is-mana-deny', true);
+    st.denyTimer = setTimeout(() => {
+      st.denyTimer = null;
+      btn.classList?.toggle?.('is-mana-deny', false);
+    }, MANA_DENY_MS);
+    st.denyTimer?.unref?.();
+  }
 
   /** 原按钮保留焦点、手势及选择器；旧 HUD 写入的整行文案用作无障碍名称。 */
   function retainSlotDisplay(btn) {
@@ -405,6 +575,12 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
       const isLocked = unlocked ? !unlocked.includes(slot) : Boolean(btn.disabled && !snapshot.world?.tacticalPaused && !skill);
       const slotState = isLocked ? 'locked' : skill ? 'equipped' : 'empty';
       const remaining = skill ? Math.max(0, (cooldowns[slot] || 0) - time) : 0;
+      const zoneCd = snapshot.world?.zone?.cooldownScale;
+      const altarScale = (snapshot.combat?.player?.altarBoon?.until ?? 0) > time ? 0.75 : 1;
+      const cdScale = (snapshot.profile?.bonuses?.cooldownScale || 1) * (Number.isFinite(zoneCd) ? zoneCd : 1) * altarScale;
+      const expectedTotal = skill?.cooldown > 0 ? skill.cooldown * cdScale : 0;
+      const mana = snapshot.world?.mana ?? snapshot.combat?.player?.mana;
+      const manaLow = Boolean(skill && Number.isFinite(mana) && Number.isFinite(skill.manaCost) && mana < skill.manaCost);
       const cdText = remaining > 0 ? remaining.toFixed(1) + 's' : '';
       const lockLabel = slot === 'q' ? 'T1解锁' : slot === 'e' ? '未解锁' : '扩展';
       const lockTitle = slot === 'q' ? 'T1 解锁' : slot === 'e' ? '进入第二试炼层地下唤醒风之共鸣后解锁' : '整备扩展';
@@ -416,12 +592,14 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
           else view.cooldown.textContent = cdText;
           view.cooldown.hidden = !cdText;
         }
+        updateCdVisual(btn, { slotState, remaining, expectedTotal, manaLow, time });
         continue;
       }
       view.signature = baseSig;
       view.cooldown = view.cooldownText = null;
       btn.dataset.slotState = slotState;
       btn.dataset.element = skill?.element ?? '';
+      clearCdVisual(btn);
 
       if (slotState === 'equipped') {
         const topRow = make('span', '', 'v4-slot-top');
@@ -447,6 +625,7 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
         btn.title = `${slot.toUpperCase()} 槽尚未装配魔法（按 R 打开工坊装配）`;
       }
       view.title = btn.title;
+      updateCdVisual(btn, { slotState, remaining, expectedTotal, manaLow, time });
     }
   }
 
@@ -476,8 +655,83 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
     }));
   }
 
+  let rasterPrewarmed = false, rasterPrewarmHost = null, rasterPrewarmRaf = null;
+  function cleanupRasterPrewarm() {
+    if (rasterPrewarmRaf != null) {
+      globalThis.cancelAnimationFrame?.(rasterPrewarmRaf);
+      rasterPrewarmRaf = null;
+    }
+    rasterPrewarmHost?.remove?.();
+    rasterPrewarmHost = null;
+  }
+  /** 首次进图时以极低不透明度预光栅化冷却槽、闪光、徽标与减益样式，避免首放技能触发 Skia GPU 管线同步编译冻结。 */
+  function prewarmHudRaster() {
+    if (rasterPrewarmed || !worldHud || typeof globalThis.requestAnimationFrame !== 'function') return;
+    rasterPrewarmed = true;
+    const host = make('div', '', 'v4-raster-prewarm');
+    host.setAttribute?.('aria-hidden', 'true');
+    if (host.style) {
+      host.style.position = 'fixed';
+      host.style.left = '0';
+      host.style.bottom = '0';
+      host.style.width = '360px';
+      host.style.height = '64px';
+      host.style.overflow = 'hidden';
+      host.style.opacity = '0.002';
+      host.style.pointerEvents = 'none';
+      host.style.zIndex = '-1';
+    }
+    const row = make('div', '', 'v4-combat-action-row');
+    const bar = make('div', '', 'magic-bar');
+    const coolBtn = make('button', '', '', '');
+    coolBtn.type = 'button';
+    coolBtn.dataset.cdState = 'cooling';
+    coolBtn.dataset.cdSoon = '1';
+    coolBtn.dataset.element = 'fire';
+    setCssVar(coolBtn, '--cd-progress', '0.5');
+    const coolTop = make('span', '', 'v4-slot-top');
+    coolTop.append(make('kbd', '', 'v4-slot-key', 'Q'), make('span', '', 'v4-slot-cd', '1.0s'));
+    coolBtn.append(coolTop, make('span', '', 'v4-slot-name', '预热'));
+    const readyBtn = make('button', '', 'is-cd-ready-flash', '');
+    readyBtn.type = 'button';
+    readyBtn.dataset.cdState = 'ready';
+    readyBtn.dataset.element = 'ice';
+    const cutBtn = make('button', '', 'is-cd-cut-flash', '');
+    cutBtn.type = 'button';
+    cutBtn.dataset.cdState = 'cooling';
+    cutBtn.dataset.element = 'lightning';
+    cutBtn.append(make('span', '', 'v4-cd-cut-pop', '-1.0s'));
+    const denyBtn = make('button', '', 'is-mana-deny', '');
+    denyBtn.type = 'button';
+    denyBtn.dataset.cdState = 'ready';
+    denyBtn.dataset.manaLow = '1';
+    bar.append(coolBtn, readyBtn, cutBtn, denyBtn);
+    row.append(bar);
+    const sRow = make('div', '', 'v4-combat-status-row');
+    const focusBadge = make('span', '', 'combat-badge focus is-ready', '把控 •••');
+    const debuffBadge = make('span', '', 'v4-debuff-badge', '蚀');
+    debuffBadge.dataset.element = 'shadow';
+    sRow.append(focusBadge, debuffBadge);
+    host.append(sRow, row);
+    worldHud.append(host);
+    rasterPrewarmHost = host;
+    let left = 3;
+    const step = () => {
+      rasterPrewarmRaf = null;
+      if (!rasterPrewarmHost) return;
+      if (--left > 0) rasterPrewarmRaf = globalThis.requestAnimationFrame(step);
+      else cleanupRasterPrewarm();
+    };
+    rasterPrewarmRaf = globalThis.requestAnimationFrame(step);
+  }
+
   /** 同步暂停反馈、研究与圣物提示归属，以及战斗坞内容和高度。 */
   function sync(snapshot = {}) {
+    const touch = doc.documentElement?.dataset?.touchMode === '1';
+    if (quickWorkshopBtn) quickWorkshopBtn.textContent = touch ? '工坊' : 'R 工坊';
+    if (quickHelpBtn) quickHelpBtn.textContent = touch ? '说明' : 'H 键位';
+    if (quickCampBtn) quickCampBtn.textContent = touch ? '返营' : 'M 返营';
+    if (minimalBtn) minimalBtn.textContent = minimal ? (touch ? '面板' : 'Tab 面板') : (touch ? '极简' : 'Tab 极简');
     const wasInWorld = inWorld;
     inWorld = snapshot.location === 'world';
     if (!inWorld) dockMeasured = false;
@@ -503,7 +757,10 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
       const hasRelic = Boolean(relicHint && !relicHint.hidden && relicHint.textContent);
       statusRow.hidden = !hasStatus && !hasDebuffs && !hasRelic;
     }
-    if (inWorld) syncSlots(snapshot);
+    if (inWorld) {
+      syncSlots(snapshot);
+      prewarmHudRaster();
+    }
     const statusHidden = statusRow ? statusRow.hidden : null;
     const needSyncCheck = !dockObserver
       ? (!dockMeasured || inWorld !== wasInWorld || prevStatusHidden !== statusHidden || prevDebuffSig !== debuffSignature)
@@ -515,7 +772,8 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
   function toggleMinimal(next) {
     minimal = typeof next === 'boolean' ? next : !minimal;
     applyMinimalState(true);
-    showEvent?.(minimal ? '已开启极简战斗视野（按 Tab 恢复面板）' : '已恢复完整战术面板');
+    const touch = doc.documentElement?.dataset?.touchMode === '1';
+    showEvent?.(minimal ? (touch ? '已开启极简战斗视野（点击「面板」恢复）' : '已开启极简战斗视野（按 Tab 恢复面板）') : '已恢复完整战术面板');
     return minimal;
   }
 
@@ -531,15 +789,19 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
   return {
     sync,
     syncSlots,
+    triggerManaDeny,
     toggleMinimal,
     handleKeyDown,
     get isMinimal() { return minimal; },
     dispose() {
       inWorld = false;
+      cleanupRasterPrewarm();
       dockObserver?.disconnect();
       clearDockHeight();
       for (const view of slotLabels.values()) view.restore();
       slotLabels.clear();
+      for (const btn of slotCdStates.keys()) clearCdVisual(btn);
+      slotCdStates.clear();
       body?.classList?.toggle?.('is-tactical-paused', false);
       worldHud?.classList?.toggle?.('is-tactical-paused', false);
       body?.classList?.toggle?.('v4-minimal-hud', false);

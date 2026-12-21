@@ -11,6 +11,7 @@ const tones = {
   confirm: [523, .12, .08], stele: [660, .27, .12], boon: [587, .23, .22],
   enchant: [440, .18, .16], tab: [392, .085, .05], overcharge: [784, .11, .18],
   dash: [320, .09, .35],
+  cdCharge: [740, .075, .28], cdCut: [880, .065, .22], manaDeny: [175, .11, -.22],
 };
 
 function readSetting(key) {

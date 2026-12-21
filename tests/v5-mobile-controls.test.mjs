@@ -172,9 +172,14 @@ test('wheel taps, directed overcharge, cancel rectangle and lost capture produce
   get('mobileSkillCancelZone').rect={left:300,right:372,top:10,bottom:82};
   down();advance(549);wheel.emit('pointerup');assert.equal(casts[0][1],false);assert.equal(casts[0][2].id,'foe');
   down();advance(550);assert.ok(button.classList.contains('is-overcharged-ready'));
-  wheel.emit('pointermove',{clientX:136});assert.equal(get('mobileAimVector').hidden,false);
+  const vector=get('mobileAimVector');
+  wheel.emit('pointermove',{clientX:136});assert.equal(vector.hidden,false);
+  assert.equal(vector.classList.contains('is-cancelling'),false);
   wheel.emit('pointerup',{clientX:136}); assert.deepEqual(casts[1],['q',true,{x:17.5,y:20,z:2,surfaceId:'deck',worldSpace:true}]);
-  down();wheel.emit('pointerup',{clientX:340,clientY:48});wheel.emit('lostpointercapture');
+  down();wheel.emit('pointermove',{clientX:340,clientY:48});assert.equal(vector.classList.contains('is-cancelling'),true);
+  wheel.emit('pointermove',{clientX:136});assert.equal(vector.classList.contains('is-cancelling'),false);
+  wheel.emit('pointerup',{clientX:340,clientY:48});wheel.emit('lostpointercapture');
+  assert.equal(vector.hidden,true);assert.equal(vector.classList.contains('is-cancelling'),false);
   down();wheel.emit('pointercancel');wheel.emit('pointerup');
   assert.equal(casts.length,2);assert.equal(calls.filter(([name])=>name==='cancel-charge').length,4);
   assert.equal(wheel.emit('contextmenu').defaultPrevented,true);

@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { setImmediate as settle } from 'node:timers/promises';
 import { Element } from './helpers/dom-element.mjs';
-import { buildToyBundle, buildToyProbe, listZipEntries, verifyToyBundle } from '../scripts/build-toy.mjs';
-import { isStaticToyMode, normalizeToySafeArea, createToyCloudSync, mountToyBridge } from '../public/toy-bridge.mjs';
+import { buildToyBundle, buildToyProbe, createZipBuffer, listZipEntries, verifyToyBundle } from '../scripts/build-toy.mjs';
+import { isStaticToyMode, normalizeToySafeArea, createToyCloudSync, checkToyInputSafety, mountToyBridge } from '../public/toy-bridge.mjs';
 import { createConnection, post } from '../public/connection.mjs';
 import { createWorkshopUI, getByokHeaders } from '../public/workshop-ui.mjs';
 
@@ -35,8 +35,11 @@ test('安全区避让、容器连续变化、全屏与卸载', async () => {
   assert.equal(mountToyBridge({ win: {}, doc: {} }).active, false);
   assert.equal(isStaticToyMode({ __ASHWOOD_TOY_MODE__: true }, {}), true);
   assert.deepEqual(normalizeToySafeArea({ safeArea: { top: 11.4, right: 3 }, immersive: true }),
-    { top: 11.4, right: 3, bottom: 0, left: 0, hudTop: 56, immersive: true, orientation: 'auto' });
-  assert.equal(normalizeToySafeArea().hudTop, 52);
+    { top: 11.4, right: 3, bottom: 0, left: 0, hudTop: 48, immersive: true, orientation: 'auto' });
+  assert.equal(normalizeToySafeArea({ immersive: true, safeArea: { top: 0 } }).hudTop, 48);
+  assert.equal(normalizeToySafeArea({ immersive: true, safeArea: { top: 52 } }).hudTop, 60);
+  assert.equal(normalizeToySafeArea({ safeArea: { top: 0 } }).hudTop, 16);
+  assert.equal(normalizeToySafeArea({ safeArea: { top: 11.4 } }).hudTop, 24);
   const { win, doc, root } = toyPage(), timers = new Map(), calls = [], feedback = [];
   let nextId = 0, resized = 0, cached = 0, changed, unsubscribed = 0;
   win.setTimeout = (fn, delay) => { timers.set(++nextId, { fn, delay }); return nextId; };
@@ -58,7 +61,7 @@ test('安全区避让、容器连续变化、全屏与卸载', async () => {
   win.dispatchEvent(new Event('orientationchange'));
   assert.equal(resized, before + 2);
   assert.deepEqual(style, { width: '', height: '' });
-  assert.equal(root.style['--toy-hud-top'], '57px');
+  assert.equal(root.style['--toy-hud-top'], '48px');
   assert.equal(root.dataset.toyOrientation, 'landscape');
   assert.equal(root.dataset.toyImmersive, '1');
   assert.deepEqual([...timers.values()].map(x => x.delay), [16, 120, 350, 700]);
@@ -88,37 +91,112 @@ test('安全区避让、容器连续变化、全屏与卸载', async () => {
   assert.equal(doc.getElementById('toyFullscreenBtn'), null);
 });
 
-test('两种云存档签名、有效恢复、节流、内容去重和频控退避', async () => {
-  for (const positional of [false, true]) {
-    let time = 0, writes = 0, error, value, imported;
+test('全屏按钮和容器状态接口遵循 isSupport，兼容未提供 isSupport 的容器', async () => {
+  for (const supported of [false, true, undefined]) {
+    const { doc, win, root } = toyPage(), calls = [], checked = [];
+    new Element('nav', new Element('header', root, '', 'command'));
+    new Element('div', root, 'v4QuickBar');
+    Object.assign(win, { setTimeout, clearTimeout, toy: {
+      onContainerChange() { calls.push('onContainerChange'); },
+      getContainerState() { calls.push('getContainerState'); },
+      setContainerMode() { calls.push('setContainerMode'); },
+    } });
+    if (supported !== undefined) win.toy.isSupport = name => { checked.push(name); return supported; };
+    const bridge = mountToyBridge({ win, doc });
+    try {
+      await settle();
+      assert.equal(Boolean(doc.getElementById('toyFullscreenBtn')), supported !== false);
+      assert.equal(Boolean(doc.getElementById('toyQuickFullscreenBtn')), supported !== false);
+      assert.deepEqual(checked.sort(), supported === undefined ? [] : ['getContainerState', 'onContainerChange', 'setContainerMode']);
+      assert.deepEqual(calls, supported === false ? [] : ['onContainerChange', 'getContainerState']);
+    } finally { bridge.dispose(); }
+  }
+});
+
+test('云存档按 Toy SDK 分片协议恢复和写入，支持旧单键兼容、节流、去重与频控退避', async () => {
+  const metaKey = 'ashwood_save_v1_meta';
+  const legacyKey = 'ashwood_save_v1';
+  for (const wrapped of [false, true]) {
+    const reads = [], writes = [];
+    const store = new Map();
+    let time = 0, failure, readCode, imported;
     const bundle = { schemaVersion: 1, meta: { memoryStoreSnapshot: { version: 1 } } };
-    function set(key, data) { assert.equal(key, 'ashwood_save_v1'); writes++; if (error) throw error; value = data; }
-    const toy = positional ? { setCloudStorage: set, getCloudStorage(key) { assert.equal(key, 'ashwood_save_v1'); return value; } }
-      : { setCloudStorage({ key, value }) { set(key, value); }, getCloudStorage({ key }) { assert.equal(key, 'ashwood_save_v1'); return { data: { value } }; } };
+    const toy = {
+      async getCloudStorage(keys) {
+        reads.push(keys);
+        const items = Object.fromEntries(keys.map(k => [k, store.get(k)]));
+        return wrapped ? { code: readCode, data: items } : { ...items, code: readCode };
+      },
+      async setCloudStorage(items) {
+        writes.push(items);
+        if (failure instanceof Error) throw failure;
+        if (failure) return failure;
+        for (const [k, v] of Object.entries(items)) {
+          assert.ok(Buffer.byteLength(String(v), 'utf8') <= 1024, `单 key ${k} 不得超 1024B`);
+          store.set(k, v);
+        }
+      },
+    };
     const sync = createToyCloudSync({ toy, getBackup: () => ({ ...bundle, exportedAt: time }),
       importBackup: data => { imported = data; }, now: () => time });
     assert.deepEqual(await sync.tryRestore(), { restored: false });
-    assert.equal((await sync.requestSave()).saved, true);
-    assert.equal((await sync.tryRestore()).restored, true);
-    assert.equal(imported.meta.memoryStoreSnapshot.version, 1);
+    const saving = sync.requestSave('manual');
+    assert.deepEqual(await sync.requestSave(), { skipped: 'throttled' });
+    const savedRes = await saving;
+    assert.equal(savedRes.saved, true);
+    assert.equal(savedRes.reason, 'manual');
+    assert.ok(store.has(metaKey));
+    assert.ok(store.has('ashwood_save_v1_c0'));
+    readCode = 307044;
+    assert.deepEqual(await sync.tryRestore(), { restored: false });
+    assert.equal(imported, undefined);
+    readCode = '0';
+    const restoredRes = await sync.tryRestore();
+    assert.equal(restoredRes.restored, true);
+    assert.equal(restoredRes.sharded, true);
+    assert.deepEqual(imported, { ...bundle, exportedAt: 0 });
+    assert.deepEqual(reads[0], [metaKey, legacyKey]);
     time = 29999;
     assert.deepEqual(await sync.requestSave(), { skipped: 'throttled' });
     time++;
     assert.deepEqual(await sync.requestSave(), { skipped: 'unchanged' });
-    assert.equal(writes, 1);
+    assert.equal(writes.length, 1);
     bundle.meta.memoryStoreSnapshot.version++;
     for (const backoffMs of [60000, 120000, 240000, 300000, 300000]) {
-      error = writes % 2 ? { code: 307044 } : Error('307044');
+      failure = writes.length % 2 ? { code: '307044' } : Error('307044');
       assert.deepEqual(await sync.requestSave(), { saved: false, backoffMs });
       time += backoffMs - 1;
       assert.equal((await sync.requestSave()).skipped, 'throttled');
       time++;
     }
-    error = null;
+    assert.equal(writes.length, 6);
+    failure = null;
     assert.equal((await sync.requestSave()).saved, true);
-    value = '{';
+    time += 30000;
+    bundle.meta.memoryStoreSnapshot.version++;
+    failure = { code: 307044 };
+    assert.deepEqual(await sync.requestSave(), { saved: false, backoffMs: 60000 });
+    store.set('ashwood_save_v1_c0', '{');
     assert.equal((await sync.tryRestore()).restored, false);
   }
+});
+
+test('玩家输入内容安全检测遵循 toy.checkInputSafety 协议', async () => {
+  const calls = [];
+  const passToy = {
+    isSupport: async name => name === 'checkInputSafety',
+    checkInputSafety: async payload => { calls.push(payload); return { passed: true, status: 'passed' }; },
+  };
+  assert.equal((await checkToyInputSafety('灰林新世界', { scene: 'world_create', toy: passToy, toyMode: true })).safe, true);
+  assert.deepEqual(calls, [{ text: '灰林新世界', scene: 'world_create' }]);
+  assert.equal((await checkToyInputSafety('   ', { toy: passToy, toyMode: true })).skipped, true);
+  const blockToy = { checkInputSafety: async () => ({ passed: false, status: 'rejected' }) };
+  await assert.rejects(() => checkToyInputSafety('敏感测试词', { toy: blockToy, toyMode: true }), /未通过安全检测/);
+  const unavailableToy = { checkInputSafety: async () => ({ passed: false, status: 'unavailable' }) };
+  await assert.rejects(() => checkToyInputSafety('服务异常测试', { toy: unavailableToy, toyMode: true }), /未通过安全检测|暂时无法完成/);
+  const unknownToy = { checkInputSafety: async () => ({ status: 'unavailable' }) };
+  await assert.rejects(() => checkToyInputSafety('未知返回测试', { toy: unknownToy, toyMode: true }), /暂时无法完成/);
+  assert.equal((await checkToyInputSafety('普通本地模式', { toy: null, toyMode: false })).skipped, true);
 });
 
 test('静态连接使用本地命名空间，Worker 重启失败后仍保持零网络请求', async t => {
@@ -154,28 +232,47 @@ test('静态连接使用本地命名空间，Worker 重启失败后仍保持零�
   assert.deepEqual(requests, []);
 });
 
-test('静态工坊仅挂载靶场入口，屏蔽密钥和分享输入', t => {
+test('静态工坊开放靶场与 AW1 分享导入，仍严格屏蔽密钥和 BYOK', t => {
   const { root, doc } = toyPage();
   const original = Object.getOwnPropertyDescriptor(globalThis, 'document');
   Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
   t.after(() => original ? Object.defineProperty(globalThis, 'document', original) : delete globalThis.document);
   const host = new Element('section', root, '', 'research-panel');
   createWorkshopUI().renderSlotBar({});
-  assert.deepEqual(host.querySelectorAll('button').map(node => node.textContent), ['进靶场试手法']);
+  assert.deepEqual(host.querySelectorAll('button').map(node => node.textContent), ['进靶场试手法', '导入法术口令']);
   assert.equal(doc.getElementById('byokPanel'), null);
-  assert.equal(doc.getElementById('shareCodeInput'), null);
+  assert.ok(doc.getElementById('shareCodeInput'));
   assert.deepEqual(getByokHeaders(), {});
 });
 
 test('探针 ZIP 根目录、体积、WASM 运算及门禁拒绝违规资源', async t => {
-  const { outDir, zipPath } = buildToyProbe({ outDir: temp(t) });
+  const dir = temp(t);
+  mkdirSync(dir);
+  const stale = join(dir, 'stale.mjs');
+  writeFileSync(stale, '');
+  const { outDir, zipPath } = buildToyProbe({ outDir: dir });
+  assert.equal(existsSync(stale), false);
   assert.ok(verifyToyBundle(outDir, zipPath, { probe: true }));
   const zip = readFileSync(zipPath);
   assert.ok(zip.length < 15 * 1024);
-  assert.deepEqual(listZipEntries(zip).sort(), ['index.html', 'probe-add.wasm', 'probe-mod.mjs', 'probe-worker.mjs']);
+  assert.deepEqual(listZipEntries(zip).sort(), ['index.html', 'probe-add.wasm', 'probe-mod.js', 'probe-worker.js']);
   const wasm = readFileSync(join(outDir, 'probe-add.wasm'));
   assert.equal(wasm.length, 41);
   assert.equal((await WebAssembly.instantiate(wasm)).instance.exports.add(20, 22), 42);
+  for (const [name, content, error] of [
+    ['bad.mjs', '', /不允许 \.mjs 文件 bad\.mjs/],
+    ['LICENSE', '', /不允许无后缀文件 LICENSE/],
+    ['bad.bin', '', /不支持扩展名 \.bin/],
+    ['bad.js', 'import(`./old.mjs?v=1#module`)', /含本地 \.mjs 模块引用/],
+    ['bad-subpath.js', "import('/foo-bar.js')", /含根绝对静态资源路径/],
+  ]) {
+    writeFileSync(zipPath, createZipBuffer([['index.html', '<html></html>'], [name, content]]));
+    assert.throws(() => verifyToyBundle(outDir, zipPath, { probe: true }), error);
+    const file = join(outDir, name);
+    writeFileSync(file, content);
+    assert.throws(() => verifyToyBundle(outDir, null, { probe: true }), error);
+    rmSync(file);
+  }
   for (const content of ['<iframe>', '"/assets/bad"', 'https://example.com/', 'https://s1.hdslb.com.example.com/']) {
     writeFileSync(join(outDir, 'invalid.html'), content);
     assert.throws(() => verifyToyBundle(outDir, null, { probe: true }));
@@ -188,17 +285,28 @@ test('正式包通过预检，所有模型及模拟资源可从纯静态子路�
   assert.ok(statSync(zipPath).size <= 50 * 1024 * 1024);
   const entries = listZipEntries(readFileSync(zipPath));
   assert.ok(entries.includes('index.html'));
+  assert.deepEqual(entries.filter(name => !extname(name) || extname(name).toLowerCase() === '.mjs'), []);
+  assert.ok(entries.includes('vendor/three/LICENSE.txt'));
   assert.ok(statSync(join(outDir, 'index.html')).size <= 1048576);
   const read = file => readFileSync(join(outDir, file), 'utf8');
+  assert.match(read('index.html'), /<script type="module" src="\.\/app\.js">/);
+  assert.match(read('local-sim-transport.js'), /workerUrl = '\.\/local-sim-worker\.js'/);
+  assert.match(read('local-sim-worker.js'), /import\('\.\/sim\/src\/world\.js'\)/);
+  assert.match(read('quickjs-browser-loader.js'), /import\(`\$\{resolvedBase\}\/core\/index\.js`\)/);
   const manifest = JSON.parse(read('assets/models/manifest.json'));
   const models = Object.values(manifest.slots).map(slot => slot.url).filter(Boolean);
   assert.equal(models.length, 94);
   assert.ok(models.every(url => url.startsWith('./assets/models/') && existsSync(join(outDir, url))));
-  for (const name of entries.filter(name => name.startsWith('sim/vendor/quickjs/') && name.endsWith('.mjs'))) {
+  for (const name of entries.filter(name => name.startsWith('sim/vendor/quickjs/') && name.endsWith('.js'))) {
     assert.doesNotMatch(read(name), /['"]@jitl\//);
   }
-  assert.match(read('shared/generator.mjs'), /from '\.\.\/monster-catalog\.mjs'/);
-  const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript',
+  assert.match(read('shared/generator.js'), /from '\.\.\/monster-catalog\.js'/);
+  const workshopJs = read('workshop-ui.js');
+  for (const spec of ["'./toy-spell-forge.js'", "'./plaza-prefs.js'", "'./spell-codex-card.js'"]) {
+    assert.ok(workshopJs.includes(spec), `workshop-ui.js 缺少相对导入 ${spec}`);
+  }
+  assert.doesNotMatch(workshopJs, /['"]\/(?:toy-spell-forge|plaza-prefs|spell-codex-card)\.js['"]/);
+  const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.txt': 'text/plain',
     '.json': 'application/json', '.wasm': 'application/wasm', '.glb': 'model/gltf-binary', '.ttf': 'font/ttf' };
   const prefix = '/toy-subpath/', available = new Set(entries);
   const server = createServer((req, res) => {
@@ -209,9 +317,11 @@ test('正式包通过预检，所有模型及模拟资源可从纯静态子路�
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}${prefix}`;
-  for (const file of ['index.html', 'assets/outpost-theme.css', 'assets/fonts/Saira.ttf', 'mobile.css', 'app.mjs',
-    'toy-bridge.mjs', 'vendor/three/three.module.js', 'local-sim-worker.mjs', 'sim/src/world.mjs', 'shared/generator.mjs',
-    'sim/public/monster-catalog.mjs', 'sim/fixtures/trial-manuals.json', 'sim/vendor/quickjs/core/index.mjs',
+  for (const file of ['index.html', 'assets/outpost-theme.css', 'assets/fonts/Saira.ttf', 'mobile.css', 'app.js',
+    'toy-bridge.js', 'toy-spell-forge.js', 'plaza-prefs.js', 'spell-codex-card.js',
+    'vendor/three/three.module.js', 'vendor/three/LICENSE.txt', 'local-sim-worker.js', 'sim/src/world.js', 'shared/generator.js',
+    'scene.js', 'layer-scene.js', 'woodland-understory.js', 'sim/public/monster-catalog.js',
+    'sim/fixtures/trial-manuals.json', 'sim/vendor/quickjs/core/index.js',
     'sim/vendor/quickjs/release-sync/emscripten-module.wasm', 'assets/models/manifest.json', models[0]]) {
     const response = await fetch(new URL(file, base));
     assert.equal(response.status, 200, file);

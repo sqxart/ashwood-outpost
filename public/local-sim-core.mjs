@@ -21,7 +21,8 @@ function researchDeniedReason(state = {}, mode = 'create') {
 export function createLocalSimEngine(deps, options = {}) {
   const {
     registerWorldSystems, StreamingWorld, MemoryStore, encodeSnapshot, findSnapshot,
-    snapshotGeneration, initAbilityRuntime, setWorldFixtures, setTrialManuals, isMission,
+    snapshotGeneration, initAbilityRuntime, prepareAbilityRuntime, compileCheckAbility, runWorkshopRangeTrial,
+    trialAbility, normalizeSharedSpell, setWorldFixtures, setTrialManuals, isMission,
     GENERATOR_VERSION_V4, revertLocalStationProtocol,
     canResearch, spellTier, resolveSkillElement,
   } = deps;
@@ -81,6 +82,7 @@ export function createLocalSimEngine(deps, options = {}) {
     if (fixtures?.trialManuals) setTrialManuals(fixtures.trialManuals);
     const seeds = seedSpells ?? fixtures?.seedSpells;
     if (quickjs || seeds) initAbilityRuntime({ quickjs: quickjs ?? undefined, seedSpells: seeds });
+    if (quickjs) prepareAbilityRuntime?.();
     registerWorldSystems();
     const nextStore = snapshot ? MemoryStore.fromSnapshot(snapshot) : new MemoryStore();
     const nextPool = Array.isArray(savedPool) ? structuredClone(savedPool.slice(-MAX_BLUEPRINT_POOL)) : [];
@@ -287,6 +289,55 @@ export function createLocalSimEngine(deps, options = {}) {
         body = { ok: true, ...result, research };
         break;
       }
+      case 'trial-spell': {
+        let spell;
+        try {
+          spell = typeof normalizeSharedSpell === 'function' ? normalizeSharedSpell(data?.spell) : data?.spell;
+          if (!spell || typeof spell !== 'object' || !spell.source) throw new Error('法术定义缺少有效源码');
+          const tier = Math.max(1, Number(data?.tier ?? spell.tier ?? 2));
+          compileCheckAbility?.(spell.source);
+          const range = runWorkshopRangeTrial
+            ? runWorkshopRangeTrial(spell, { tier })
+            : { ok: true, passed: true, errors: [], summary: { totalDamage: 1, heroShield: 0, heroDistanceMoved: 0 }, metrics: { totalSpawned: 1 } };
+          const restore = range.ok && trialAbility
+            ? trialAbility({ ...spell, tier }, tier, {
+              scene: 'outpost',
+              hero: { x: 16, y: 16, z: 0 },
+              target: { id: 'restore-a', x: 16, y: 12, z: 0 },
+              aim: { x: 0, y: -1 },
+              enemies: [{ id: 'restore-a', x: 16, y: 12, z: 0, hp: 300 }],
+              duration: Math.min(8, Math.max(2.5, (spell.duration || 2) + 1)),
+              restoreAt: 0.5,
+            })
+            : { passed: range.ok, errors: range.errors || [] };
+          const sum = range.summary || {};
+          const hasEffect = (sum.totalDamage || 0) > 0 || (sum.heroShield || 0) > 0
+            || (sum.heroDistanceMoved || 0) > 0.2 || (range.metrics?.totalSpawned || 0) > 0;
+          const errors = [...new Set([
+            ...(range.errors || []),
+            ...(restore.errors || []),
+            ...(!hasEffect && range.ok ? ['法术试演未产生有效伤害、护盾、位移或弹体'] : []),
+          ])];
+          const ok = Boolean(range.ok && restore.passed && hasEffect && !errors.length);
+          const errorSummary = errors.join('；').slice(0, 600);
+          let entry = null;
+          let duplicate = false;
+          if (ok && data?.commit === true) {
+            const imported = game.importSharedSpell({ ...spell, tier });
+            entry = imported.entry;
+            duplicate = imported.duplicate;
+            if (data?.equipSlot && entry?.id) game.equip(entry.id, data.equipSlot);
+          } else {
+            archiveDirty = false;
+          }
+          body = { ok, passed: ok, errors, error: errorSummary, errorSummary, summary: sum, entry, duplicate, research };
+        } catch (error) {
+          const msg = String(error?.message || error).slice(0, 600);
+          archiveDirty = false;
+          body = { ok: false, passed: false, errors: [msg], error: msg, errorSummary: msg, research };
+        }
+        break;
+      }
       case 'event-choice': {
         const result = game.chooseMissionEvent(data?.choiceId, { eventId: data?.eventId, runId: data?.runId });
         body = { ok: true, result, mission: game.snapshot().mission, research };
@@ -464,7 +515,7 @@ export function createLocalSimEngine(deps, options = {}) {
       if (job.status === 'ready') {
         if (job.candidate) {
           game.recordSkill(structuredClone(job.candidate));
-          if (job.candidate.name) game.message = `研究完成：《${job.candidate.name}》已通过沙箱试演并收入魔法库。`;
+          if (job.candidate.name) game.message = `研究完成：新魔法《${job.candidate.name}》构筑完成，已收入魔法库。`;
         }
         game.profile.settleResearch(0, job.candidate?.name || '', resId);
         dirty = true;

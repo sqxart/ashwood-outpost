@@ -58,9 +58,34 @@ const steleHint = '石碑已亮起。靠近按 F 借用制式秘典，离场后�
 const svgNs = 'http://www.w3.org/2000/svg';
 const ALL_SLOTS = ['q', 'e', '1', '2', '3', '4'];
 
+/** 触屏模式下将试炼指引与石碑文案中的 PC 键位替换为触屏动词，PC 桌面态保持原样。 */
+function formatGuideText(text, touch) {
+  if (!touch || !text) return text;
+  return String(text)
+    .replace(/（按 V 施放）/g, '（点击右侧「秘典」施放）')
+    .replace(/按 F 借用或切换/g, '点击「交互」借用或切换')
+    .replace(/靠近按 F /g, '靠近点击「交互」')
+    .replace(/靠近终端按 F /g, '靠近终端点击「交互」')
+    .replace(/靠近大厅终端按 F /g, '靠近大厅终端点击「交互」')
+    .replace(/入口石碑按 F /g, '入口石碑点击「交互」')
+    .replace(/石碑处按 F /g, '石碑处点击「交互」')
+    .replace(/过桥按 F /g, '过桥点击「交互」')
+    .replace(/按 F /g, '点击「交互」')
+    .replace(/贴栅按 V /g, '贴栅点击「秘典」')
+    .replace(/按 V（/g, '点击「秘典」（')
+    .replace(/按 V /g, '点击「秘典」')
+    .replace(/按 M 键/g, '点击「返营」')
+    .replace(/ \[F\] \/ \[V\]/g, '')
+    .replace(/ \[F\]/g, '')
+    .replace(/ \[V\]/g, '')
+    .replace(/ \[M\]/g, '')
+    .replace(/鼠标/g, '触控');
+}
+
 /** 多本秘典可借时，显示当前位序和切换键。 */
-function borrowedRotationSuffix(borrowed) {
-  return (borrowed?.total ?? 1) > 1 && borrowed?.position ? `（${borrowed.position}/${borrowed.total} · 石碑处按 F 切换）` : '';
+function borrowedRotationSuffix(borrowed, touch = false) {
+  const raw = (borrowed?.total ?? 1) > 1 && borrowed?.position ? `（${borrowed.position}/${borrowed.total} · 石碑处按 F 切换）` : '';
+  return formatGuideText(raw, touch);
 }
 
 function createDiagram(doc, { labels, paths }) {
@@ -135,17 +160,20 @@ export function createTrialGuide({ doc = globalThis.document, onAdoptManual, onT
   const hud = doc?.getElementById('worldHud');
   const column = doc?.querySelector('#hubWorkshop .workshop-col-left');
   let bar, head, title, toggle, description, clearBanner, clearText, clearReturnBtn, banner, borrowedButton, manuals, manualDetails, manualMeta, manualList;
-  let currentId, borrowedId, clearedSignature = null, manualSignature, chargeTimer, readyTimer, chargeStart = null;
+  let currentId, lastTouchMode = null, borrowedId, clearedSignature = null, manualSignature, chargeTimer, readyTimer, chargeStart = null;
   const win = doc?.defaultView ?? globalThis.window;
+  const isTouch = () => doc?.documentElement?.dataset?.touchMode === '1';
   let activePointer;
   let applyingManualOpen = false;
-  let collapsed = (() => {
+  let storedCollapsePref = (() => {
     try {
-      return globalThis.localStorage?.getItem('ashwood.trialGuideCollapsed') === '1';
+      const value = globalThis.localStorage?.getItem('ashwood.trialGuideCollapsed');
+      return value === '1' ? true : value === '0' ? false : null;
     } catch {
-      return false;
+      return null;
     }
   })();
+  let collapsed = storedCollapsePref ?? isTouch();
   let manualsCollapsedPref = (() => {
     try {
       const value = globalThis.localStorage?.getItem('ashwood.trialManualsCollapsed');
@@ -193,6 +221,7 @@ export function createTrialGuide({ doc = globalThis.document, onAdoptManual, onT
     toggle.title = '折叠或展开顶部任务引导与提示面板';
     toggle.onclick = () => {
       collapsed = !collapsed;
+      storedCollapsePref = collapsed;
       applyCollapsed(true);
     };
     head.append(title, toggle);
@@ -317,14 +346,24 @@ export function createTrialGuide({ doc = globalThis.document, onAdoptManual, onT
   function sync(snapshot = {}) {
     renderManuals(snapshot);
     if (!bar) return;
+    const touch = isTouch();
+    const touchChanged = lastTouchMode !== touch;
+    if (touchChanged && storedCollapsePref === null) collapsed = touch;
+    lastTouchMode = touch;
     const inWorld = snapshot.location === 'world';
     const id = inWorld ? snapshot.mission?.id : null;
     const guide = Object.hasOwn(guides, id) ? guides[id] : null;
     bar.hidden = !guide;
-    if (guide && currentId !== id) {
-      title.textContent = guide.title;
-      description.textContent = guide.text;
-      bar.replaceChildren(head, description, createGuideCard(doc, guide));
+    if (guide && (currentId !== id || touchChanged)) {
+      const localized = touch ? {
+        ...guide,
+        text: formatGuideText(guide.text, true),
+        labels: guide.labels.map(item => formatGuideText(item, true)),
+        cards: guide.cards.map(card => ({ ...card, title: formatGuideText(card.title, true), hint: formatGuideText(card.hint, true) })),
+      } : guide;
+      title.textContent = localized.title;
+      description.textContent = localized.text;
+      bar.replaceChildren(head, description, createGuideCard(doc, localized));
     }
     applyCollapsed(false);
     currentId = id;
@@ -332,8 +371,12 @@ export function createTrialGuide({ doc = globalThis.document, onAdoptManual, onT
       const m = snapshot.mission;
       const cleared = Boolean(inWorld && guide && (m?.completed || ((m?.need ?? 0) > 0 && (m?.restored?.length ?? 0) >= m.need)));
       clearBanner.hidden = !cleared;
+      if (clearReturnBtn) {
+        const retText = touch ? '返回营地' : '返回营地 [M]';
+        if (clearReturnBtn.textContent !== retText) clearReturnBtn.textContent = retText;
+      }
       if (cleared) {
-        const clearMsg = `✓ ${guide.title} 已通关！全部信标已点亮，可按 M 键返回营地。`;
+        const clearMsg = formatGuideText(`✓ ${guide.title} 已通关！全部信标已点亮，可按 M 键返回营地。`, touch);
         if (clearText.textContent !== clearMsg) clearText.textContent = clearMsg;
         const nextClearKey = `${id}:${m?.runId ?? ''}`;
         if (clearedSignature !== nextClearKey) {
@@ -353,8 +396,8 @@ export function createTrialGuide({ doc = globalThis.document, onAdoptManual, onT
     banner.hidden = !active && !highlighted;
     banner.classList?.toggle?.('is-pulsing', highlighted && !active);
     const message = active
-      ? `临时秘典：按 V 施放「${borrowed.skill?.name || '制式秘典'}」· 剩余 ${remaining} 秒${borrowedRotationSuffix(borrowed)}`
-      : highlighted ? steleHint : '';
+      ? formatGuideText(`临时秘典：按 V 施放「${borrowed.skill?.name || '制式秘典'}」· 剩余 ${remaining} 秒`, touch) + borrowedRotationSuffix(borrowed, touch)
+      : highlighted ? formatGuideText(steleHint, touch) : '';
     if (banner.textContent !== message) banner.textContent = message;
     const nextBorrowed = active ? `${borrowed.steleId}|${borrowed.slotHint ?? borrowed.slot}|${borrowed.skillId}|${borrowed.until}` : null;
     if (nextBorrowed && borrowedId !== nextBorrowed) onTone?.('stele');
@@ -362,27 +405,156 @@ export function createTrialGuide({ doc = globalThis.document, onAdoptManual, onT
     syncBorrowedControl(snapshot);
   }
 
-  /** 刷新独立借用秘典触发按钮（[V] 键）文本与冷却，不触碰原有六槽。 */
+  /** 刷新独立借用秘典触发按钮（[V] 键）文本、水平充能进度、减CD飘字与完成闪光，不触碰原有六槽。 */
+  let borrowedCdPrev = 0, borrowedCdPrevTime = null, borrowedCdPeak = 0, borrowedSoonPlayed = false;
+  let borrowedFlashTimer = null, borrowedCutTimer = null, borrowedPopTimer = null, borrowedDenyTimer = null;
+  let borrowedCutPopEl = null, borrowedSkillKey = '', borrowedCssSig = '';
+  const clearBorrowedCutPop = () => {
+    if (borrowedPopTimer != null) { clearTimeout(borrowedPopTimer); borrowedPopTimer = null; }
+    borrowedCutPopEl?.remove?.();
+    borrowedCutPopEl = null;
+  };
+  const clearBorrowedCdVisual = () => {
+    if (borrowedFlashTimer != null) { clearTimeout(borrowedFlashTimer); borrowedFlashTimer = null; }
+    if (borrowedCutTimer != null) { clearTimeout(borrowedCutTimer); borrowedCutTimer = null; }
+    if (borrowedDenyTimer != null) { clearTimeout(borrowedDenyTimer); borrowedDenyTimer = null; }
+    clearBorrowedCutPop();
+    borrowedCdPrev = 0; borrowedCdPrevTime = null; borrowedCdPeak = 0; borrowedSoonPlayed = false;
+    borrowedSkillKey = ''; borrowedCssSig = '';
+    if (!borrowedButton) return;
+    delete borrowedButton.dataset.cdState;
+    delete borrowedButton.dataset.cdSoon;
+    delete borrowedButton.dataset.manaLow;
+    delete borrowedButton.dataset.element;
+    borrowedButton.classList?.toggle?.('is-cd-ready-flash', false);
+    borrowedButton.classList?.toggle?.('is-cd-cut-flash', false);
+    borrowedButton.classList?.toggle?.('is-mana-deny', false);
+    if (borrowedButton.style?.removeProperty) {
+      borrowedButton.style.removeProperty('--cd-remain');
+      borrowedButton.style.removeProperty('--cd-progress');
+    } else if (borrowedButton.style) {
+      delete borrowedButton.style['--cd-remain'];
+      delete borrowedButton.style['--cd-progress'];
+    }
+  };
+  const triggerManaDeny = () => {
+    if (!borrowedButton) return;
+    if (borrowedDenyTimer != null) { clearTimeout(borrowedDenyTimer); borrowedDenyTimer = null; }
+    borrowedButton.classList?.toggle?.('is-mana-deny', false);
+    void borrowedButton.offsetWidth;
+    borrowedButton.classList?.toggle?.('is-mana-deny', true);
+    borrowedDenyTimer = setTimeout(() => { borrowedDenyTimer = null; borrowedButton.classList?.toggle?.('is-mana-deny', false); }, 180);
+    borrowedDenyTimer?.unref?.();
+  };
   function syncBorrowedControl(snapshot = {}) {
     if (!borrowedButton) return;
+    const touch = isTouch();
     const inWorld = snapshot.location === 'world';
     const borrowed = inWorld ? snapshot.combat?.player?.borrowed : null;
     const active = Boolean(inWorld && borrowed?.skill && (borrowed.until == null || borrowed.until > (snapshot.time ?? 0)));
     borrowedButton.hidden = !active;
     if (!active) {
+      clearBorrowedCdVisual();
       if (chargeStart != null) cancelHold();
       return;
     }
-    const cd = Math.max(0, (snapshot.world?.cooldowns?.['borrowed:' + (borrowed.skillId || borrowed.skill?.id)] || 0) - (snapshot.time ?? 0));
+    const time = snapshot.time ?? 0;
+    const keyId = borrowed.skillId || borrowed.skill?.id || '';
+    if (keyId !== borrowedSkillKey) { clearBorrowedCdVisual(); borrowedSkillKey = keyId; }
+    borrowedButton.dataset.element = borrowed.skill?.element ?? '';
+    const cd = Math.max(0, (snapshot.world?.cooldowns?.['borrowed:' + keyId] || 0) - time);
+    const zoneCd = snapshot.world?.zone?.cooldownScale;
+    const altarScale = (snapshot.combat?.player?.altarBoon?.until ?? 0) > time ? 0.75 : 1;
+    const cdScale = (snapshot.profile?.bonuses?.cooldownScale || 1) * (Number.isFinite(zoneCd) ? zoneCd : 1) * altarScale;
+    const expectedTotal = borrowed.skill?.cooldown > 0 ? borrowed.skill.cooldown * cdScale : 0;
+    const mana = snapshot.world?.mana ?? snapshot.combat?.player?.mana;
+    const manaLow = Boolean(Number.isFinite(mana) && Number.isFinite(borrowed.skill?.manaCost) && mana < borrowed.skill.manaCost);
+    const setVar = (k, v) => {
+      if (borrowedButton.style?.setProperty) borrowedButton.style.setProperty(k, v);
+      else if (borrowedButton.style) borrowedButton.style[k] = v;
+    };
+    const prefix = touch ? '[秘典] ' : 'V · [秘典] ';
+    const label = `${prefix}${borrowed.skill.name}${cd > 0 ? ' ' + cd.toFixed(1) + 's' : ''}${borrowedRotationSuffix(borrowed, touch)}`;
+    const firstNode = borrowedButton.firstChild;
+    const curLabel = firstNode?.nodeType === 3 ? firstNode.data : borrowedButton.textContent;
+    if (curLabel !== label && !borrowedCutPopEl) borrowedButton.textContent = label;
+    if (cd > 0) {
+      if (borrowedCdPrev <= 0 || cd > borrowedCdPeak) {
+        borrowedCdPeak = Math.max(cd, expectedTotal, 0.2);
+        borrowedSoonPlayed = false;
+      } else if (borrowedCdPrevTime != null) {
+        const expectedRemain = Math.max(0, borrowedCdPrev - Math.max(0, time - borrowedCdPrevTime));
+        const drop = expectedRemain - cd;
+        if (drop >= 0.25) {
+          if (borrowedCutTimer != null) clearTimeout(borrowedCutTimer);
+          clearBorrowedCutPop();
+          borrowedButton.classList?.toggle?.('is-cd-cut-flash', false);
+          void borrowedButton.offsetWidth;
+          borrowedButton.classList?.toggle?.('is-cd-cut-flash', true);
+          borrowedCutTimer = setTimeout(() => { borrowedCutTimer = null; borrowedButton.classList?.toggle?.('is-cd-cut-flash', false); }, 260);
+          borrowedCutTimer?.unref?.();
+          const pop = doc.createElement?.('span');
+          if (pop) {
+            pop.className = 'v4-cd-cut-pop';
+            pop.textContent = `-${drop.toFixed(1)}s`;
+            pop.setAttribute?.('aria-hidden', 'true');
+            borrowedButton.append?.(pop);
+            borrowedCutPopEl = pop;
+            borrowedPopTimer = setTimeout(() => { borrowedPopTimer = null; pop.remove?.(); if (borrowedCutPopEl === pop) borrowedCutPopEl = null; }, 560);
+            borrowedPopTimer?.unref?.();
+          }
+          onTone?.('cdCut');
+        }
+      }
+      if (borrowedFlashTimer != null) { clearTimeout(borrowedFlashTimer); borrowedFlashTimer = null; borrowedButton.classList?.toggle?.('is-cd-ready-flash', false); }
+      const isSoon = cd <= 0.5 && borrowedCdPeak >= 1.5;
+      if (isSoon) {
+        borrowedButton.dataset.cdSoon = '1';
+        if (!borrowedSoonPlayed) { borrowedSoonPlayed = true; onTone?.('cdCharge'); }
+      } else {
+        delete borrowedButton.dataset.cdSoon;
+      }
+      const remainRatio = Math.min(1, Math.max(0, cd / Math.max(borrowedCdPeak, 0.2)));
+      const sig = `cooling|${remainRatio.toFixed(4)}|0|${isSoon ? 1 : 0}`;
+      if (borrowedCssSig !== sig) {
+        borrowedCssSig = sig;
+        borrowedButton.dataset.cdState = 'cooling';
+        borrowedButton.dataset.manaLow = '0';
+        setVar('--cd-remain', remainRatio.toFixed(4));
+        setVar('--cd-progress', (1 - remainRatio).toFixed(4));
+      }
+    } else {
+      if (borrowedCdPrev > 0) {
+        if (borrowedFlashTimer != null) clearTimeout(borrowedFlashTimer);
+        borrowedButton.classList?.toggle?.('is-cd-ready-flash', false);
+        void borrowedButton.offsetWidth;
+        borrowedButton.classList?.toggle?.('is-cd-ready-flash', true);
+        borrowedFlashTimer = setTimeout(() => { borrowedFlashTimer = null; borrowedButton.classList?.toggle?.('is-cd-ready-flash', false); }, 520);
+        borrowedFlashTimer?.unref?.();
+      }
+      borrowedCdPeak = 0;
+      borrowedSoonPlayed = false;
+      delete borrowedButton.dataset.cdSoon;
+      const manaFlag = manaLow ? '1' : '0';
+      const sig = `ready|0|${manaFlag}|0`;
+      if (borrowedCssSig !== sig) {
+        borrowedCssSig = sig;
+        borrowedButton.dataset.cdState = 'ready';
+        borrowedButton.dataset.manaLow = manaFlag;
+        setVar('--cd-remain', '0');
+        setVar('--cd-progress', '1');
+      }
+    }
+    borrowedCdPrev = cd;
+    borrowedCdPrevTime = time;
     borrowedButton.disabled = Boolean(snapshot.world?.tacticalPaused);
-    const label = `V · [秘典] ${borrowed.skill.name}${cd > 0 ? ' ' + cd.toFixed(1) + 's' : ''}${borrowedRotationSuffix(borrowed)}`;
-    if (borrowedButton.textContent !== label) borrowedButton.textContent = label;
   }
 
   return {
     sync,
     syncSlots: syncBorrowedControl,
+    triggerManaDeny,
     cancelHold,
-    dispose() { win?.removeEventListener?.('blur', cancelHold); cancelHold(); bar?.remove(); clearBanner?.remove(); banner?.remove(); borrowedButton?.remove(); manuals?.remove(); },
+    dispose() { win?.removeEventListener?.('blur', cancelHold); cancelHold(); clearBorrowedCdVisual(); bar?.remove(); clearBanner?.remove(); banner?.remove(); borrowedButton?.remove(); manuals?.remove(); },
   };
 }

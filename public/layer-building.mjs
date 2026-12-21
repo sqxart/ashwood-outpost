@@ -291,7 +291,7 @@ return {
     if(!basements.length)return;
     const floors=surfaces.filter(s=>Math.abs(s.z)<.1&&s.zEnd===undefined&&s.walkable);
     const stairs=surfaces.filter(s=>s.zEnd!==undefined&&Math.min(s.z,s.zEnd)<-.5);
-    const deepWalls=(structure.walls||[]).filter(w=>w.z1<=-1&&w.z2>=-.2);
+    const deepWalls=(structure.walls||[]).filter(w=>w.z1<=-1&&w.z2>.5);
     const overlap=(a,b)=>a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
     const intersection=(a,b)=>[Math.max(a[0],b[0]),Math.max(a[1],b[1]),Math.min(a[2],b[2]),Math.min(a[3],b[3])];
     const hasArea=r=>r[2]>r[0]&&r[3]>r[1];
@@ -308,12 +308,19 @@ return {
       return parts;
     }
 
-    const wells=[],claimed=[];
+    const wells=[],claimed=[],baseRects=[];
     const collect=(rect,owner)=>{
+      const rootBelow=basements.filter(b=>overlap(b.rect,rect));
+      const rootStairs=stairs.filter(st=>overlap(st.rect,rect));
+      if(!rootBelow.length&&!rootStairs.length)return;
+      const fallbackZ=Math.min(
+        ...rootBelow.map(b=>b.z),
+        ...rootStairs.map(st=>Math.min(st.z,st.zEnd)),
+      );
+      if(!owner)baseRects.push({rect,fallbackZ});
       for(const h of subtractRects(rect,claimed)){
         const below=basements.filter(b=>overlap(b.rect,h));
-        if(!below.length)continue;
-        wells.push({h,owner,below});
+        wells.push({h,owner,below,fallbackZ});
         claimed.push(h);
       }
     };
@@ -321,7 +328,7 @@ return {
     // 楼板洞口已经单独处理，地形井只占楼板足迹之外的剩余区域。
     claimed.push(...floors.map(s=>s.rect));
     for(const h of structure.terrainHoles||[])collect(h,null);
-    if(!wells.length)return;
+    if(!wells.length&&!baseRects.length)return;
 
     const openings=[...floors.flatMap(s=>s.holes||[]),...wells.map(w=>w.h)];
     const wallMat=this.outpostSurface('wall'),floorMat=this.outpostSurface('pitFloor');
@@ -330,18 +337,24 @@ return {
     if(!this.structureMaterials.has(frameKey)){
       this.structureMaterials.set(frameKey,new THREE.LineBasicMaterial({color:0xb7d1cb,transparent:true,opacity:.45,depthWrite:false}));
     }
-    const addFloor=(rect,y,material)=>{
+    const addFloor=(rect,y,material,targetList=this.pitFloorMeshes,name='pitWellFloor')=>{
       const width=rect[2]-rect[0],depth=rect[3]-rect[1];
       if(width<=.05||depth<=.05)return;
       const mesh=new THREE.Mesh(this.geo.cube,material);
-      mesh.name='pitWellFloor';mesh.position.set((rect[0]+rect[2])/2,y,(rect[1]+rect[3])/2);
-      mesh.scale.set(width,.04,depth);this.structureGroup.add(mesh);this.pitFloorMeshes.push(mesh);
+      mesh.name=name;mesh.position.set((rect[0]+rect[2])/2,y,(rect[1]+rect[3])/2);
+      mesh.scale.set(width,.04,depth);this.structureGroup.add(mesh);targetList.push(mesh);
     };
+    const basementRects=basements.map(b=>b.rect);
+    for(const {rect,fallbackZ} of baseRects){
+      for(const part of subtractRects(rect,basementRects)){
+        addFloor(part,fallbackZ-.14,floorMat,this.pitBaseMeshes,'pitWellBase');
+      }
+    }
 
-    for(const {h,owner,below} of wells){
-      const baseZ=Math.min(...below.map(b=>b.z)),wallH=Math.max(.5,-baseZ-.02);
+    for(const {h,owner,below,fallbackZ} of wells){
+      const baseZ=below.length?Math.min(...below.map(b=>b.z)):fallbackZ,wallH=Math.max(.5,-baseZ-.02);
       const flights=stairs.filter(st=>overlap(st.rect,h)),projections=flights.map(st=>intersection(st.rect,h));
-      const mainY=below.some(isOpenBasinSurface)?baseZ-.14:baseZ+.02;
+      const mainY=below.length&&!below.some(isOpenBasinSurface)?baseZ+.02:baseZ-.14;
       for(const rect of subtractRects(h,projections))addFloor(rect,mainY,floorMat);
       for(let i=0;i<projections.length;i++){
         for(const rect of subtractRects(projections[i],projections.slice(0,i)))addFloor(rect,baseZ-.14,backMat);
@@ -448,7 +461,7 @@ return {
     for(const mist of this.mistMeshes??[])mist.traverse(node=>{if(node.isMesh)node.material.dispose();});
     for(const frame of this.pitShaftFrames||[])frame.geometry.dispose();
     this.structureGroup.clear();
-    this.surfaceMeshes=[];this.wallMeshes=[];this.pitWallMeshes=[];this.pitFloorMeshes=[];this.pitShaftFrames=[];this.openBasinObjects=new WeakSet();this.chasmMeshes=[];this.decorGroups=[];this.mistMeshes=[];this.labels=[];
+    this.surfaceMeshes=[];this.wallMeshes=[];this.pitWallMeshes=[];this.pitFloorMeshes=[];this.pitBaseMeshes=[];this.pitShaftFrames=[];this.openBasinObjects=new WeakSet();this.chasmMeshes=[];this.decorGroups=[];this.mistMeshes=[];this.labels=[];
   },
   buildStructure(space){
     this.initLayerResources();

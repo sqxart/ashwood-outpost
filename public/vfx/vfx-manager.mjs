@@ -18,7 +18,8 @@ import {
   ShieldShardPool,
   StylizedParticlePool,
 } from './vfx-particles.mjs';
-import { EntityVfxController } from './vfx-hit-react.mjs';
+import { EntityVfxController, ensureHitFresnelMaterial } from './vfx-hit-react.mjs';
+import { useWorldMap } from '../woodland-ground.mjs';
 import { EnemyOcclusionGhostPool } from './vfx-occlusion-ghost.mjs';
 import { FloatingNumberPool } from './vfx-floating-text.mjs';
 
@@ -91,6 +92,7 @@ export function createVfxEngine({
     if (!warmupBatches.delete(resources)) return;
     for (const geo of resources.geometries) geo.dispose();
     for (const mat of resources.materials) mat.dispose();
+    for (const tex of resources.textures ?? []) tex.dispose();
   }
   function disposeWarmupResources() {
     warming.clear();
@@ -1308,7 +1310,7 @@ export function createVfxEngine({
     },
 
     /** 异步预热战斗阶段首次出现的自定义着色器，避免首刀/首发魔法同步编连阻塞主线程。 */
-    async warmupShaders(renderer, camera, targetScene = scene, { mode = 'direct', heroScene = null } = {}) {
+    async warmupShaders(renderer, camera, targetScene = scene, { mode = 'direct', heroScene = null, clipPlane = null } = {}) {
       const warmMode = mode === 'hdr' ? 'hdr' : 'direct';
       if (engineDisposed || !renderer || !camera || !targetScene) return false;
       if (warmedShaderModes.has(warmMode)) return true;
@@ -1319,7 +1321,7 @@ export function createVfxEngine({
           ? (obj, cam, sc) => Promise.resolve(renderer.compile(obj, cam, sc))
           : null;
       if (!compile) return false;
-      const warmupResources = { geometries: [], materials: [] };
+      const warmupResources = { geometries: [], materials: [], textures: [] };
       warmupBatches.add(warmupResources);
       const group = new THREE.Group();
       let trailGroup = null;
@@ -1327,6 +1329,18 @@ export function createVfxEngine({
         if (ownGeo) warmupResources.geometries.push(geo);
         if (ownMat) warmupResources.materials.push(mat);
         group.add(new THREE.Mesh(geo, mat));
+      };
+      const makeUnitTex = () => {
+        const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+        tex.needsUpdate = true;
+        warmupResources.textures.push(tex);
+        return tex;
+      };
+      const makeFresnelMat = (opts) => {
+        const mat = new THREE.MeshStandardMaterial({ roughness: 0.78, metalness: 0.1, ...opts });
+        mat.userData.instanceOwned = true;
+        ensureHitFresnelMaterial(mat, THREE);
+        return mat;
       };
       try {
         const planeGeo = new THREE.PlaneGeometry(1, 1);
@@ -1394,6 +1408,30 @@ export function createVfxEngine({
             const mat = source.clone();
             warmupResources.materials.push(mat);
             trailGroup.add(new THREE.Mesh(geo, mat));
+          }
+        }
+
+        // 预热与保活运行期易触发 cache-miss 或 releaseProgram 删后重编的基础/PBR/剖切着色器变体。
+        const unitTex = makeUnitTex();
+        addWarmupMat(boxGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+        addWarmupMat(boxGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, side: THREE.BackSide, depthWrite: false }));
+        addWarmupMat(boxGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, side: THREE.FrontSide, depthWrite: false }));
+        addWarmupMat(boxGeo, new THREE.MeshStandardMaterial({ map: unitTex, roughnessMap: unitTex }));
+        addWarmupMat(boxGeo, makeFresnelMat({ map: unitTex, emissiveMap: unitTex }));
+        addWarmupMat(boxGeo, makeFresnelMat({ map: unitTex, emissiveMap: unitTex, vertexColors: true, side: THREE.DoubleSide }));
+        addWarmupMat(boxGeo, makeFresnelMat({ vertexColors: true, side: THREE.DoubleSide }));
+        addWarmupMat(boxGeo, makeFresnelMat({ map: unitTex, roughnessMap: unitTex, emissiveMap: unitTex }));
+        if (clipPlane) {
+          addWarmupMat(boxGeo, new THREE.MeshStandardMaterial({ color: 0x8a7d65, clippingPlanes: [clipPlane] }));
+          for (const vertexColors of [true, false]) {
+            const stairMat = useWorldMap(new THREE.MeshStandardMaterial({
+              color: 0xffffff, map: unitTex, vertexColors, roughness: 0.93, clippingPlanes: [clipPlane],
+            }));
+            const stairInst = new THREE.InstancedMesh(boxGeo, stairMat, 1);
+            if (vertexColors) stairInst.setColorAt(0, new THREE.Color(0xffffff));
+            warmupResources.geometries.push(stairInst);
+            warmupResources.materials.push(stairMat);
+            group.add(stairInst);
           }
         }
 

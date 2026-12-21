@@ -1,17 +1,28 @@
-import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, posix, resolve } from 'node:path';
+import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, extname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { crc32, deflateRawSync } from 'node:zlib';
+import { crc32, deflateRawSync, inflateRawSync } from 'node:zlib';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const sdk = 'https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js';
-const rootResource = /(['"`(\s=])\/(?=assets|shared|sim|vendor|public|style\.css|mobile\.css|favicon\.svg|app\.mjs|local-sim-worker\.mjs|review)/g;
+const rootResource = /(['"`(\s=])\/(?=assets|shared|sim|vendor|public|style\.css|mobile\.css|favicon\.svg|app\.m?js|local-sim-worker\.m?js|review)/g;
+const rootStaticAsset = /(['"`])\/(?!\/)([a-zA-Z0-9_./-]+\.(?:m?js|css|json|wasm|glb|png|jpe?g|svg|webp|ico|ttf|woff2?|ogg|m4a|mp3|wav|html?))\1/g;
 const externalUrl = /https?:\/\/[^'"`\s<>)]+/gi;
-const textFile = /\.(?:html|css|m?js|json)$/i;
-const forbiddenFile = /\.(?:ps1|cmd|sh|db|sqlite|env|map)$/i;
+const textFile = /\.(?:html?|css|m?js|json)$/i;
+const moduleReference = /(['"`])((?![a-z][a-z\d+.-]*:|\/\/)[^'"`\s<>?#]+)\.mjs([?#][^'"`\s<>]*)?\1/gi;
+const TOY_ALLOWED_EXTENSIONS = new Set([
+  '.html', '.htm', '.css', '.js', '.json', '.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.ico',
+  '.woff2', '.woff', '.ttf', '.eot', '.mp3', '.wav', '.ogg', '.m4a', '.mp4', '.webm', '.wasm', '.glb', '.txt',
+]);
+const requiredGameFiles = [
+  'app.js', 'toy-bridge.js', 'toy-spell-forge.js', 'local-sim-worker.js',
+  'sim/trial.js', 'shared/toy-spell-prompt.js', 'shared/offline-spell-compiler.js',
+  'assets/codex/spells-v1.json', 'sim/vendor/quickjs/release-sync/emscripten-module.wasm',
+];
 const sharedFiles = ['generator', 'space', 'structures', 'economy', 'movement', 'entity-kinds', 'pieces',
-  'ruin-dag', 'field-sites', 'spell-share', 'content-guard'];
+  'ruin-dag', 'field-sites', 'spell-share', 'content-guard', 'toy-spell-prompt', 'offline-spell-compiler'];
+const TOY_EXCLUDED_PUBLIC = new Set(['review.html', 'review.mjs', 'local-ollama-bridge.mjs']);
 
 function walk(dir, prefix = '') {
   return readdirSync(join(dir, prefix), { withFileTypes: true }).flatMap(entry => {
@@ -62,25 +73,52 @@ export function createZipBuffer(entries) {
   return Buffer.concat([...files, central, end]);
 }
 
-export function listZipEntries(buffer) {
+function* readZipDirectory(buffer) {
   const end = buffer.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
   if (end < 0 || end + 22 > buffer.length) throw new Error('ZIP 缺少中央目录结束记录');
-  const count = buffer.readUInt16LE(end + 10), names = [];
+  const count = buffer.readUInt16LE(end + 10);
   let offset = buffer.readUInt32LE(end + 16);
   for (let i = 0; i < count; i++) {
     if (buffer.readUInt32LE(offset) !== 0x02014b50) throw new Error('ZIP 中央目录签名无效');
     const length = buffer.readUInt16LE(offset + 28);
-    names.push(buffer.toString('utf8', offset + 46, offset + 46 + length));
+    yield { name: buffer.toString('utf8', offset + 46, offset + 46 + length), method: buffer.readUInt16LE(offset + 10),
+      size: buffer.readUInt32LE(offset + 20), localOffset: buffer.readUInt32LE(offset + 42) };
     offset += 46 + length + buffer.readUInt16LE(offset + 30) + buffer.readUInt16LE(offset + 32);
   }
   if (offset !== end) throw new Error('ZIP 中央目录长度无效');
-  return names;
+}
+
+export function listZipEntries(buffer) {
+  return Array.from(readZipDirectory(buffer), entry => entry.name);
+}
+
+function readZipText(buffer, { name, method, size, localOffset }) {
+  if (buffer.readUInt32LE(localOffset) !== 0x04034b50) throw new Error(`ZIP 文件头无效 ${name}`);
+  const start = localOffset + 30 + buffer.readUInt16LE(localOffset + 26) + buffer.readUInt16LE(localOffset + 28);
+  const bytes = buffer.subarray(start, start + size);
+  if (method === 0) return bytes.toString('utf8');
+  if (method === 8) return inflateRawSync(bytes).toString('utf8');
+  throw new Error(`ZIP 不支持的压缩方式 ${name}`);
+}
+
+function isVendorPath(filename) {
+  const normalized = filename.replaceAll('\\', '/');
+  return normalized.startsWith('vendor/') || normalized.startsWith('sim/vendor/');
 }
 
 export function rewriteRootPaths(text, filename) {
   const depth = filename.replaceAll('\\', '/').split('/').length - 1;
   const prefix = depth ? '../'.repeat(depth) : './';
-  return text.replace(rootResource, (_, delimiter) => delimiter + prefix);
+  let result = text.replace(rootResource, (_, delimiter) => delimiter + prefix);
+  if (!isVendorPath(filename)) {
+    result = result.replace(rootStaticAsset, (_, quote, relPath) => `${quote}${prefix}${relPath}${quote}`);
+  }
+  return result;
+}
+
+function toToyAssetPath(name) {
+  if (name === 'vendor/three/LICENSE') return `${name}.txt`;
+  return name.replace(/\.mjs$/i, '.js');
 }
 
 function transform(name, text) {
@@ -88,7 +126,11 @@ function transform(name, text) {
     text = text.replace('<html ', '<html data-toy-mode="1" ')
       .replace('</head>', `<script>window.__ASHWOOD_TOY_MODE__=true;</script><script src="${sdk}" defer></script></head>`)
       .replace(/<a id="reviewLink"[^>]*>[\s\S]*?<\/a>/, '')
+      .replace(/<input id="raidBlueprintPrompt"[^>]*>/, '')
       .replace(/<label>[^<]*<input id="worldBlueprintPrompt"[^>]*><\/label>/, '');
+  }
+  if (name === 'workshop-ui.mjs') {
+    text = text.replace(/\/\* TOY_STRIP_START \*\/[\s\S]*?\/\* TOY_STRIP_END \*\//g, '');
   }
   if (name === 'shared/generator.mjs') text = text.replace('../public/monster-catalog.mjs', '../monster-catalog.mjs');
   if (name.startsWith('vendor/three/')) {
@@ -99,7 +141,8 @@ function transform(name, text) {
   }
   if (name.startsWith('sim/vendor/quickjs/core/')) text = text.replace(/(["'])@jitl\/quickjs-ffi-types\1/g, '"../ffi-types/index.mjs"');
   if (name === 'sim/vendor/quickjs/release-sync/index.mjs') text = text.replace(/(["'])@jitl\/quickjs-wasmfile-release-sync\/emscripten-module\1/g, '"./emscripten-module.browser.mjs"');
-  return rewriteRootPaths(text, name === 'assets/models/manifest.json' ? 'manifest.json' : name);
+  return rewriteRootPaths(text, name === 'assets/models/manifest.json' ? 'manifest.json' : name)
+    .replace(moduleReference, (_, quote, path, suffix = '') => `${quote}${path}.js${suffix}${quote}`);
 }
 
 function allowedUrl(value) {
@@ -109,24 +152,53 @@ function allowedUrl(value) {
     (url.hostname === 's1.hdslb.com' || url.hostname === 'bilibili.com' || url.hostname.endsWith('.bilibili.com') || url.hostname === 'b23.tv');
 }
 
+function checkToyExtension(name) {
+  const ext = extname(name).toLowerCase();
+  if (ext === '.mjs') throw new Error(`B 站 Toy 不允许 .mjs 文件 ${name}`);
+  if (!ext) throw new Error(`B 站 Toy 不允许无后缀文件 ${name}`);
+  if (!TOY_ALLOWED_EXTENSIONS.has(ext)) throw new Error(`B 站 Toy 不支持扩展名 ${ext} (${name})`);
+}
+
+function checkModuleReferences(name, text) {
+  const reference = text.match(moduleReference)?.[0];
+  if (reference) throw new Error(`${name} 含本地 .mjs 模块引用 ${reference}`);
+}
+
+function checkRootStaticAsset(name, text) {
+  if (isVendorPath(name)) return;
+  const absoluteStatic = text.match(rootStaticAsset);
+  if (absoluteStatic) throw new Error(`${name} 含根绝对静态资源路径 ${absoluteStatic[0]}`);
+}
+
 export function verifyToyBundle(dir, zipPath, { probe = false } = {}) {
   const index = readFileSync(join(dir, 'index.html'));
   if (index.length > 1048576) throw new Error('入口页面超过 1 MB');
   if (zipPath) {
-    if (statSync(zipPath).size > (probe ? 50 * 1024 : 50 * 1024 * 1024)) throw new Error('ZIP 超出体积上限');
-    const entries = listZipEntries(readFileSync(zipPath));
-    if (!entries.includes('index.html')) throw new Error('ZIP 根目录缺少入口页面');
-    for (const name of entries) {
+    const size = statSync(zipPath).size;
+    if (probe ? size >= 15 * 1024 : size > 50 * 1024 * 1024) throw new Error('ZIP 超出体积上限');
+    const buffer = readFileSync(zipPath), names = new Set();
+    for (const entry of readZipDirectory(buffer)) {
+      const { name } = entry;
       checkName(name);
-      if (forbiddenFile.test(name)) throw new Error(`ZIP 含禁用文件 ${name}`);
+      checkToyExtension(name);
+      if (textFile.test(name)) {
+        const entryText = readZipText(buffer, entry);
+        checkModuleReferences(name, entryText);
+        checkRootStaticAsset(name, entryText);
+      }
+      names.add(name);
     }
+    if (!names.has('index.html')) throw new Error('ZIP 根目录缺少入口页面');
+    if (!probe) for (const name of requiredGameFiles) if (!names.has(name)) throw new Error(`ZIP 缺少 ${name}`);
   }
   for (const name of walk(dir)) {
-    if (forbiddenFile.test(name)) throw new Error(`禁用文件 ${name}`);
+    checkToyExtension(name);
     if (!textFile.test(name)) continue;
     const text = readFileSync(join(dir, name), 'utf8');
+    checkModuleReferences(name, text);
     const absolute = text.match(rootResource);
     if (absolute) throw new Error(`${name} 含根绝对资源路径 ${absolute[0]}`);
+    checkRootStaticAsset(name, text);
     if (/<iframe/i.test(text)) throw new Error(`${name} 含内嵌页面`);
     for (const [value] of text.matchAll(externalUrl)) if (!allowedUrl(value)) throw new Error(`${name} 含站外地址 ${value}`);
   }
@@ -135,7 +207,24 @@ export function verifyToyBundle(dir, zipPath, { probe = false } = {}) {
     if (!html.includes('data-toy-mode="1"') || !html.includes('toy-sdk.js') || html.includes('reviewLink')) throw new Error('正式包入口未正确适配');
     const manifest = readFileSync(join(dir, 'assets/models/manifest.json'), 'utf8');
     if (manifest.includes('"/assets/')) throw new Error('模型清单含绝对路径');
-    if (!statSync(join(dir, 'sim/vendor/quickjs/release-sync/emscripten-module.wasm')).isFile()) throw new Error('缺少 QuickJS WASM');
+    for (const name of requiredGameFiles) {
+      if (!statSync(join(dir, name), { throwIfNoEntry: false })?.isFile()) throw new Error(`正式包缺少 ${name}`);
+    }
+    if (!readFileSync(join(dir, 'toy-bridge.js'), 'utf8').includes('checkInputSafety')) throw new Error('正式包缺少输入安全检测接入');
+    if (walk(dir).some(name => /local-ollama-bridge/i.test(name))) throw new Error('正式包禁止包含 local-ollama-bridge');
+    for (const name of walk(dir)) {
+      if (!/\.(?:html?|css|js|json)$/i.test(name) || name.startsWith('vendor/')) continue;
+      const text = readFileSync(join(dir, name), 'utf8');
+      if (/\b(?:localhost|127\.0\.0\.1|11434|ollama)\b/i.test(text)) throw new Error(`${name} 含本地回环地址或本机模型字面量`);
+    }
+    const codexPath = join(dir, 'assets/codex/spells-v1.json');
+    const codexSize = statSync(codexPath).size;
+    if (codexSize > 300 * 1024) throw new Error(`法术秘典超出 300 KB 上限 (${codexSize} B)`);
+    const codexData = JSON.parse(readFileSync(codexPath, 'utf8'));
+    const codexList = Array.isArray(codexData) ? codexData : codexData?.spells;
+    if (!Array.isArray(codexList) || codexList.length < 80) {
+      throw new Error(`法术秘典数量不足 80 (${Array.isArray(codexList) ? codexList.length : 0})`);
+    }
   }
   return true;
 }
@@ -143,6 +232,7 @@ export function verifyToyBundle(dir, zipPath, { probe = false } = {}) {
 function writeBundle(entries, options, probe) {
   const outDir = resolve(options.outDir ?? (probe ? 'dist-toy-probe' : 'dist-toy'));
   const zipPath = options.skipZip ? null : resolve(options.zipPath ?? `${outDir}.zip`);
+  rmSync(outDir, { recursive: true, force: true });
   for (const [name, bytes] of entries) {
     const target = join(outDir, name);
     mkdirSync(dirname(target), { recursive: true });
@@ -160,10 +250,10 @@ export function buildToyBundle(options = {}) {
   const entries = new Map();
   function copy(name, source) {
     const bytes = readFileSync(join(root, source));
-    entries.set(name, textFile.test(name) ? transform(name, bytes.toString()) : bytes);
+    entries.set(toToyAssetPath(name), textFile.test(name) ? transform(name, bytes.toString()) : bytes);
   }
   for (const name of walk(join(root, 'public'))) {
-    if (!['review.html', 'review.mjs'].includes(name) && !name.endsWith('.map')) copy(name, `public/${name}`);
+    if (!TOY_EXCLUDED_PUBLIC.has(name) && !name.endsWith('.map')) copy(name, `public/${name}`);
   }
   // 直接读取服务端的声明，避免导入 server.mjs 时打开数据库并监听端口。
   const server = readFileSync(join(root, 'server.mjs'), 'utf8');
@@ -186,16 +276,18 @@ export function buildToyProbe(options = {}) {
   entries.set('index.html', `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Toy 容器能力检测</title>
 <style>body{font:16px/1.6 system-ui;background:#edf1f0;color:#182b26;margin:clamp(16px,5vw,60px)}main{max-width:36rem;background:white;padding:1.5rem;border-radius:12px}dt{font-weight:bold}dd{margin:0 0 1em}button{font:inherit;padding:.5em 1em}</style>
-<script type="importmap">{"imports":{"probe-mod":"./probe-mod.mjs"}}</script><script src="${sdk}" defer></script></head>
+<script type="importmap">{"imports":{"probe-mod":"./probe-mod.js"}}</script><script src="${sdk}" defer></script></head>
 <body><main><h1>Toy 容器能力检测</h1><dl><dt>ES 模块与导入映射</dt><dd id="module">等待模块加载</dd>
 <dt>模块 Worker</dt><dd id="worker">等待启动</dd><dt>Worker 内的 WebAssembly</dt><dd id="wasm">等待计算 20 + 22</dd>
 <dt>容器状态与安全区</dt><dd id="container">检测中</dd>
+<dt>Toy 接口支持情况</dt><dd id="support">检测中</dd>
+<dt>云存档读取</dt><dd id="cloud">检测中</dd>
 <dt>容器横屏</dt><dd id="screen">等待操作</dd></dl><button id="fullscreen">测试横屏全屏</button></main>
 <script type="module">import 'probe-mod';</script></body></html>`);
-  entries.set('probe-mod.mjs', `const get = id => document.getElementById(id);
+  entries.set('probe-mod.js', `const get = id => document.getElementById(id);
 get('module').textContent = '通过';
 try {
-  const worker = new Worker('./probe-worker.mjs', { type: 'module' });
+  const worker = new Worker('./probe-worker.js', { type: 'module' });
   worker.onmessage = ({ data }) => {
     get('worker').textContent = '通过';
     get('wasm').textContent = data === 42 ? '通过，计算结果为 42' : '失败：' + data;
@@ -203,18 +295,35 @@ try {
   };
   worker.onerror = event => { get('worker').textContent = '失败：' + event.message; worker.terminate(); };
 } catch (error) { get('worker').textContent = '失败：' + error.message; }
-const renderState = s => { get('container').textContent = s ? JSON.stringify(s) : '无 window.toy（外部浏览器）'; };
-Promise.resolve().then(() => window.toy?.getContainerState?.()).then(renderState).catch(() => renderState(null));
-try { window.toy?.onContainerChange?.(renderState); } catch {}
+const toy = window.toy;
+const supports = name => typeof toy?.[name] === 'function' &&
+  (typeof toy?.isSupport !== 'function' || Boolean(toy.isSupport(name)));
+const names = ['setContainerMode', 'onContainerChange', 'getCloudStorage'];
+get('support').textContent = JSON.stringify(Object.fromEntries(names.map(name => [name, supports(name)])));
+const noToy = '无 window.toy（外部浏览器）';
+const renderState = s => { get('container').textContent = s ? JSON.stringify(s) : toy ? '容器状态不可用' : noToy; };
+Promise.resolve().then(() => supports('getContainerState') ? toy.getContainerState() : undefined)
+  .then(renderState).catch(() => renderState(null));
+try { if (supports('onContainerChange')) toy.onContainerChange(renderState); } catch {}
+async function probeCloud() {
+  if (!toy) { get('cloud').textContent = noToy; return; }
+  if (typeof toy.getCloudStorage !== 'function') { get('cloud').textContent = '容器未提供云存档接口'; return; }
+  try {
+    const result = await window.toy?.getCloudStorage?.(['ashwood_probe_v1']);
+    if (result?.code !== undefined && Number(result.code) !== 0) throw new Error(String(result.code));
+    get('cloud').textContent = '读取通过';
+  } catch (error) { get('cloud').textContent = '读取失败：' + (error?.message ?? error?.code ?? String(error)); }
+}
+void probeCloud();
 get('fullscreen').onclick = async () => {
   try {
-    if (!window.toy?.setContainerMode) throw new Error('容器未提供全屏接口');
-    const result = await window.toy.setContainerMode({ orientation: 'landscape', immersive: true });
+    if (!supports('setContainerMode')) throw new Error('容器未提供全屏接口');
+    const result = await toy.setContainerMode({ orientation: 'landscape', immersive: true });
     if (result?.code) throw new Error(String(result.code));
     get('screen').textContent = '已请求横屏全屏，请确认画面方向';
   } catch (error) { get('screen').textContent = '失败：' + error.message; }
 };`);
-  entries.set('probe-worker.mjs', `try {
+  entries.set('probe-worker.js', `try {
   const response = await fetch('./probe-add.wasm');
   if (!response.ok) throw new Error('WASM 读取失败');
   const { instance } = await WebAssembly.instantiate(await response.arrayBuffer());

@@ -23,6 +23,16 @@ const baseClipOffsets={
 };
 const accent={ashwood:0xa6c4b2,autumn:0xf0b371,mycelia:0x90c2b9,amethyst:0xa89bbc};
 let loaderPromise;
+let gltfDecodeChain = Promise.resolve();
+function enqueueGltfDecode(fn) {
+  if (typeof globalThis.requestAnimationFrame !== 'function') return fn();
+  const next = gltfDecodeChain.then(fn, fn);
+  gltfDecodeChain = next.then(
+    () => new Promise(r => setTimeout(r, 16)),
+    () => new Promise(r => setTimeout(r, 16)),
+  );
+  return next;
+}
 
 function getLoader(){
   return loaderPromise??=Promise.all([
@@ -130,7 +140,7 @@ export function createForestUnderstory(){
         (config.type!=='instanced'&&!(config.type==='prefab'&&(slot==='road-lantern'||slot==='waystone-signpost'))))return null;
       const loader=await getLoader();
       if(disposed)return null;
-      const {scene}=await loader.loadAsync(config.url);
+      const {scene}=await enqueueGltfDecode(()=>loader.loadAsync(config.url));
       const model=scene.getObjectByProperty('isMesh',true);
       if(disposed||!model){disposeOwnedPrototype(scene);return null;}
       scene.updateMatrixWorld(true);
@@ -187,7 +197,7 @@ export function createForestUnderstory(){
 
   return {
     animate(seconds){breeze.value=seconds;},
-    populate(group,chunk,seed,options,structures=[]){
+    populate(group,chunk,seed,options,structures=[],{isMobile=false}={}){
       if(disposed)return;
       removeChunk(group);
       const root=new THREE.Group();root.name='woodland understory';chunks.set(group,root);group.add(root);
@@ -219,7 +229,8 @@ export function createForestUnderstory(){
         const dx=Math.cos(k*18)*1.09,dz=Math.sin(k*18)*.84;
         if(k>.36&&!avoid(e.x+dx,e.y+dz,2))add(k>.85?'flowers':'fern',e.x+dx,e.y+dz,.79+k*.43,.54+k*.37,1-k,biome);
       }
-      if(!cover)for(let n=0;n<18;n++){
+      const extraCount=isMobile?10:18;
+      if(!cover)for(let n=0;n<extraCount;n++){
         const rand=i=>hash(seed,chunk.cx,chunk.cy,621+n*4+i);
         const x=(chunk.cx+rand(0))*CHUNK_SIZE,z=(chunk.cy+rand(1))*CHUNK_SIZE,ground=groundAt(x,z);
         if(ground.path||avoid(x,z,1.5))continue;

@@ -14,6 +14,9 @@ const steps = {
   overcharge: '按住 [Q] 约 0.55 秒再松开，或攒满三层把控后按 [Q] 打出过载。',
 };
 const order = Object.keys(steps);
+const touchSteps = { move: '拖动左下 [摇杆] 走几步。', sprint: '把左下 [摇杆] 推到外圈，连续疾跑一秒。', sword: '点右下 [挥剑] 挥剑三次，按住可连砍，命中回复魔力并积累把控。', dash: '滑动摇杆选方向，点 [闪避] 冲刺。', dashStrike: '点 [闪避] 冲刺，紧接着点 [挥剑] 打出冲刺斩。', borrow: '回到入口试炼石碑旁，亮起后点 [交互] 借用秘典。', borrowedCast: '面向导雷桩，点右侧 [秘典] 按钮施放开门。', beacon: '下到地下层击败守卫，靠近终端点 [交互] 点亮信标。', craft: '点左上 [工坊]，创造新魔法或刻录前哨制式秘典。', equip: '在魔法库里点击任意法术的 [装配] 按钮装进槽位。', cast: '进入任意试炼层或世界，点按或拖动右侧 [法术键] 施法一次。', overcharge: '按住右侧 [法术键] 约 0.55 秒松开，或攒满三层把控后点按打出过载。' };
+const touchReturnHint = '全部信标点亮后点击左上「返营」返回据点。';
+const touchFinishHint = '随时可点「暂停」或「工坊」调整构筑。';
 const workshopSteps = ['craft', 'equip', 'cast'];
 const returnHint = '全部信标点亮后按 M 返回据点。';
 const finishHint = 'H 查看全部操作，T 暂停。';
@@ -160,6 +163,7 @@ function saveRecord(storage, record) {
 
 /** 探索时使用世界顶部布局，在据点和工坊使用独立浮层。 */
 export function mountOnboardingTutorial({ doc, worldTop, storage, showEvent, showWorkshopToast, isBlocked, isWorkshopVisible, readAxes }) {
+  const isTouch = () => doc?.documentElement?.dataset?.touchMode === '1';
   const make = (tag, text = '') => {
     const el = doc.createElement(tag);
     el.textContent = text;
@@ -186,7 +190,7 @@ export function mountOnboardingTutorial({ doc, worldTop, storage, showEvent, sho
   head.append(title, skip);
   card.append(head, instruction);
   const machine = createOnboardingState(loadRecord(storage));
-  let state = machine.result(), snapshot, lastText, lastWorkshop, disposed = false;
+  let state = machine.result(), snapshot, lastText, lastWorkshop, lastTouchMode, disposed = false;
   let spotlighted = new Set();
 
   function setSpotlight(elements) {
@@ -203,6 +207,7 @@ export function mountOnboardingTutorial({ doc, worldTop, storage, showEvent, sho
 
   function guidance(workshop) {
     const inCamp = snapshot?.location === 'camp';
+    if (isTouch()) return [touchSteps[state.step] ?? touchSteps.cast, []];
     const inLibrary = get('hubWorkshop')?.dataset?.workshopView === 'library';
     switch (state.step) {
       case 'craft': {
@@ -295,7 +300,9 @@ export function mountOnboardingTutorial({ doc, worldTop, storage, showEvent, sho
       if (spotlighted.size) setSpotlight([]);
       return;
     }
-    if (force || visibilityChanged || hostChanged || workshopChanged) {
+    const touchChanged = isTouch() !== lastTouchMode;
+    lastTouchMode = isTouch();
+    if (force || visibilityChanged || hostChanged || workshopChanged || touchChanged) {
       const [line, targets] = guidance(workshop);
       const heading = '第 ' + state.number + ' / ' + state.total + ' 步' + (state.step === 'sword' ? ' · ' + state.progress + ' / 3 剑' : '');
       if (title.textContent !== heading) title.textContent = heading;
@@ -319,8 +326,8 @@ export function mountOnboardingTutorial({ doc, worldTop, storage, showEvent, sho
     if (workshop && prior.step !== state.step && ['equip', 'cast'].includes(state.step)) {
       showWorkshopToast?.(steps[state.step].replace(/[\[\]]/gu, ''));
     }
-    if (prior.step !== state.step && state.step === 'return') showEvent?.(returnHint);
-    if (prior.step !== state.step && state.completed) showEvent?.(finishHint);
+    if (prior.step !== state.step && state.step === 'return') showEvent?.(isTouch() ? touchReturnHint : returnHint);
+    if (prior.step !== state.step && state.completed) showEvent?.(isTouch() ? touchFinishHint : finishHint);
     render();
   }
 

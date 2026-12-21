@@ -14,8 +14,8 @@ import { ensurePendingEvent, resolveRogueEventChoice, projectPendingEvent } from
 import { chestReward, chestRewardMessage, siteInteraction, useFieldSite, batheInSpring } from './field-sites.mjs';
 import { keyAt } from './chunk-key.mjs';
 import { visible,isSolidObstacle,supportNear,visionState,isEntityRevealed } from './space.mjs';
-import { makeWorld,stepWorld,entityCastSources,cast,copy,clearAbilityStatuses,combatStatus,resolveSkillElement,triggerDash,damage,swordAttack,note } from '../world.mjs';
-import { compileCheckAbility } from '../ability.mjs';
+import { makeWorld,stepWorld,entityCastSources,equip,cast,copy,clearAbilityStatuses,combatStatus,resolveSkillElement,triggerDash,damage,swordAttack,note,DT } from '../world.mjs';
+import { compileCheckAbility, hasQuickJSInstance } from '../ability.mjs';
 import { decodeSpellShareCode, normalizeSharedSpell } from './spell-share.mjs';
 import { computeRelicSetBonuses } from './relic-sets.mjs';
 import { projectBossSnapshot } from './abyss-boss-phases.mjs';
@@ -829,37 +829,45 @@ export class StreamingWorld {
     const previousUnloads=this.unloadedTotal;
     for(const [key,chunk] of this.chunks)if(!wanted.has(key))emitChunkUnload(this.runtime,key,chunk);
     const anchors = new Map(this.runtime.active.map(a => [a.id, a.target]));
-    if (this.chunks.size) {
-      this.rememberDormantCasts(wanted, anchors);
-      this.save();
-    }
-    this.staticEntities=null;
-    for(const key of this.chunks.keys())if(!wanted.has(key)){this.chunks.delete(key);this.unloadedTotal++;}
-    this.runtime.enemies=this.runtime.enemies.filter(e=>wanted.has(keyAt(e)));this.runtime.props=this.runtime.props.filter(e=>wanted.has(keyAt(e)));
-    for(const a of arrays)this.runtime[a]=this.runtime[a].filter(o=>wanted.has(this.runtimeKey(a,o,anchors)));
     const newlyLoaded=[];
     const resident=new Set([...this.runtime.enemies,...this.runtime.props].map(e=>e.id));
     const worldOptions=chunkOptionsForWorld(this.world);
     const removedSet=this.runtime.removedEntityIds?.length?new Set(this.runtime.removedEntityIds):null;
-    for(const key of wanted)if(!this.chunks.has(key)){
-      const [x,y]=key.split(',').map(Number);
-      const chunk=this.loadGeneratedChunk(key,x,y,worldOptions);
-      const saved=this.store.chunk(this.world.id,key),dt=saved?this.runtime.time-saved.time:0;
-      const savedEntities=this.store.entitiesByIds(this.world.id,chunk.entities.filter(dynamic).map(e=>e.id));
-      const initial=chunk.entities.filter(dynamic).map(e=>savedEntities.get(e.id)||e).filter(e=>keyAt(e)===key),more=this.store.entities(this.world.id,key);
-      const byId=new Map([...initial,...more].map(e=>[e.id,e]));chunk.entities=chunk.entities.filter(e=>!dynamic(e));
-      for(const e of byId.values()){
-        if(resident.has(e.id)||removedSet?.has(e.id))continue;
-        resident.add(e.id);shiftTimes(e,dt);
-        if(e.echoUntil!=null&&e.hp<=0){(this.runtime.removedEntityIds??=[]).push(e.id);continue;}
-        if(e.kind==='crate'&&e.challengeChest&&e.chestState==='claimed')e.chestNotified=true;
-        if(enemy(e)){tuneMonster(this.runtime,e);this.runtime.enemies.push(e);}else this.runtime.props.push(e);
+    const currentKey=chunkKey(cx,cy);
+    let visitedChanged=false;
+    const applyChunkSync=()=>{
+      if(this.chunks.size){
+        this.rememberDormantCasts(wanted, anchors);
+        this.save();
       }
-      if(saved)for(const a of arrays)for(const obj of saved[a]||[]){shiftTimes(obj,dt);this.runtime[a].push(obj);}
-      delete this.runtime.ext?.dormantCastChunks?.[key];
-      this.chunks.set(key,chunk);this.loadedTotal++;
-      newlyLoaded.push([key,chunk,dt]);
-    }
+      this.staticEntities=null;
+      for(const key of this.chunks.keys())if(!wanted.has(key)){this.chunks.delete(key);this.unloadedTotal++;}
+      this.runtime.enemies=this.runtime.enemies.filter(e=>wanted.has(keyAt(e)));this.runtime.props=this.runtime.props.filter(e=>wanted.has(keyAt(e)));
+      for(const a of arrays)this.runtime[a]=this.runtime[a].filter(o=>wanted.has(this.runtimeKey(a,o,anchors)));
+      for(const key of wanted)if(!this.chunks.has(key)){
+        const [x,y]=key.split(',').map(Number);
+        const chunk=this.loadGeneratedChunk(key,x,y,worldOptions);
+        const saved=this.store.chunk(this.world.id,key),dt=saved?this.runtime.time-saved.time:0;
+        const savedEntities=this.store.entitiesByIds(this.world.id,chunk.entities.filter(dynamic).map(e=>e.id));
+        const initial=chunk.entities.filter(dynamic).map(e=>savedEntities.get(e.id)||e).filter(e=>keyAt(e)===key),more=this.store.entities(this.world.id,key);
+        const byId=new Map([...initial,...more].map(e=>[e.id,e]));chunk.entities=chunk.entities.filter(e=>!dynamic(e));
+        for(const e of byId.values()){
+          if(resident.has(e.id)||removedSet?.has(e.id))continue;
+          resident.add(e.id);shiftTimes(e,dt);
+          if(e.echoUntil!=null&&e.hp<=0){(this.runtime.removedEntityIds??=[]).push(e.id);continue;}
+          if(e.kind==='crate'&&e.challengeChest&&e.chestState==='claimed')e.chestNotified=true;
+          if(enemy(e)){tuneMonster(this.runtime,e);this.runtime.enemies.push(e);}else this.runtime.props.push(e);
+        }
+        if(saved)for(const a of arrays)for(const obj of saved[a]||[]){shiftTimes(obj,dt);this.runtime[a].push(obj);}
+        delete this.runtime.ext?.dormantCastChunks?.[key];
+        this.chunks.set(key,chunk);this.loadedTotal++;
+        newlyLoaded.push([key,chunk,dt]);
+      }
+      if(this.store.visit(this.world.id,currentKey))visitedChanged=true;
+    };
+    if(typeof this.store.transaction==='function')this.store.transaction(applyChunkSync);
+    else applyChunkSync();
+    if(visitedChanged)this.cachedWorlds=null;
     const dormant = this.runtime.ext?.dormantCastChunks;
     if (dormant && !Object.keys(dormant).length) delete this.runtime.ext.dormantCastChunks;
     this.center={cx,cy};this.runtime.space.structures=[...new Map([...this.chunks.values()].flatMap(c=>c.structures).map(s=>[s.id,s])).values()];
@@ -869,8 +877,6 @@ export class StreamingWorld {
     restoreEncounterGuards(this.runtime,this.store,this.world.id);
     this.runtime.obstacles=[...this.chunks.values()].flatMap(c=>c.entities).filter(e=>isStaticObstacleKind(e.kind));
     for(const [key,chunk,dt] of newlyLoaded)emitChunkLoad(this.runtime,key,chunk,dt);
-    const currentKey=chunkKey(cx,cy);
-    if(this.store.visit(this.world.id,currentKey))this.cachedWorlds=null;
     this.discoverFieldSites();
     if(this.unloadedTotal!==previousUnloads){
       // 区块钩子也可能改变驻留实体；只保留最终仍在内存中的行。
@@ -1643,13 +1649,34 @@ export class StreamingWorld {
     this.library=library;this.inspectedLibrary=null;this.epoch++;this.message=message;
     this.warmLibrary([entry]);return entry;
   }
-  /** 校验并导入分享法术（按源码与参数去重，含语法校验与 64 条上限，不覆盖已有自定义术式）。 */
+  /** 轻量化隔离沙箱试演分享法术，拒绝运行时抛错、死循环或触发「能力已停止」的源码。 */
+  verifySharedSpellSandbox(spell){
+    compileCheckAbility(spell.source);
+    if(!hasQuickJSInstance())return;
+    const w=makeWorld(7331);
+    w.paused=false;
+    w.props=[];w.items=[];w.journal=[];w.camp={x:2,y:2};
+    w.player.tier=Math.max(spell.tier??2,1);
+    w.player.x=10;w.player.y=12;w.player.z=0;w.player.hp=100;w.player.maxHp=100;
+    w.player.mana=Math.max(w.player.maxMana||120,spell.manaCost||60);
+    w.enemies=[
+      {id:'share-a',kind:'rusher',name:'试演木桩',x:14,y:12,z:0,homeX:14,homeY:12,hp:200,maxHp:200,elite:false,cooldown:999,windup:0,rush:0,attackX:0,attackY:0,burnUntil:0,stunUntil:999},
+      {id:'share-b',kind:'rusher',name:'试演木桩',x:15.5,y:13,z:0,homeX:15.5,homeY:13,hp:200,maxHp:200,elite:false,cooldown:999,windup:0,rush:0,attackX:0,attackY:0,burnUntil:0,stunUntil:999},
+    ];
+    equip(w,copy(spell),'q');
+    cast(w,'q',{x:1,y:0,targetX:14,targetY:12,targetZ:0,targetId:'share-a'});
+    const steps=Math.ceil(2/DT);
+    for(let i=0;i<steps;i++)stepWorld(w,{x:0,y:0,aimX:1,aimY:0},DT);
+    const stopped=w.journal.find(n=>n.kind==='failure'&&n.text.startsWith('能力已停止'));
+    if(stopped)throw new Error(`法术沙箱试演未通过：${stopped.text}`);
+  }
+  /** 校验并导入分享法术（按源码与参数去重，含语法校验、沙箱试演与 64 条上限，不覆盖已有自定义术式）。 */
   importSharedSpell(rawOrCode){
     let spell;
     if(typeof rawOrCode==='string')spell=decodeSpellShareCode(rawOrCode);
     else if(rawOrCode&&typeof rawOrCode==='object')spell=normalizeSharedSpell(rawOrCode);
     else throw new Error('请提供有效的法术分享码');
-    compileCheckAbility(spell.source);
+    this.verifySharedSpellSandbox(spell);
     const fusionKey=JSON.stringify(spell.fusionElements??[]);
     const existing=this.library.find(s=>s.source===spell.source&&s.name===spell.name&&(s.tier??2)===spell.tier
       &&(s.spaceVersion??1)===spell.spaceVersion&&JSON.stringify(s.fusionElements??[])===fusionKey

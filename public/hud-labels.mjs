@@ -6,7 +6,7 @@ export function syncLabels(host,items){
   items.forEach((item,i)=>{
     let node=nodes[i];if(!node){node=document.createElement('span');nodes.push(node);host.append(node);}
     if(node.textContent!==item.text)node.textContent=item.text;
-    node.style.left=item.x+'px';node.style.top=item.y+'px';
+    node.style.setProperty('--lx',item.x+'px');node.style.setProperty('--ly',item.y+'px');
     if(item.css)node.style.setProperty('--floor',item.css);
   });
 }

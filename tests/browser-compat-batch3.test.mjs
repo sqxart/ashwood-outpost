@@ -26,7 +26,7 @@ async function checkHttpGraph(base) {
   const workerPath = '/local-sim-worker.mjs';
   const generatorPath = '/sim/src/generator.mjs';
   const courtyardPath = '/sim/src/trial-courtyards.mjs';
-  const stageTwoPaths = ['/sim/ability.mjs', '/sim/src/trial-manuals.mjs', '/sim/src/world.mjs',
+  const stageTwoPaths = ['/sim/ability.mjs', '/sim/trial.mjs', '/sim/src/spell-share.mjs', '/sim/src/trial-manuals.mjs', '/sim/src/world.mjs',
     '/sim/src/memory-store.mjs', '/sim/src/snapshot-encoder.mjs', '/sim/src/missions.mjs',
     '/sim/src/station-evolution.mjs', '/sim/src/economy.mjs', '/sim/world.mjs'];
   const paths = [workerPath, generatorPath, courtyardPath, ...stageTwoPaths];

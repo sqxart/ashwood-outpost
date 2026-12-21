@@ -1,5 +1,107 @@
 // 浏览器走同源共享入口，Node 文件导入走实际模块；内存副本仍可替换共享地址。
 const { ALL_SLOTS, unlockedSlots, SPELL_COMPASS } = await import(import.meta.url.startsWith('file:') ? '../src/economy.mjs' : '/shared/economy.mjs');
+const ELEMENT_THEMES = Object.freeze({
+  fire: { label: '炽焰', color: '#e85d22', tint: '#fff1eb', accent: '#ffb703' },
+  wind: { label: '狂岚', color: '#1b9aaa', tint: '#ecf9fb', accent: '#7ce0d3' },
+  lightning: { label: '狂雷', color: '#c48f00', tint: '#fffbe6', accent: '#fffa00' },
+  ice: { label: '玄冰', color: '#2b7de9', tint: '#edf5ff', accent: '#8ecae6' },
+  plant: { label: '植物', color: '#2f855a', tint: '#eefaf2', accent: '#81c784' },
+  space: { label: '空间', color: '#6b21a8', tint: '#f6effd', accent: '#00d4ff' },
+  shadow: { label: '暗影', color: '#3b3248', tint: '#f1eef5', accent: '#a855f7' },
+});
+const PLAZA_PREFS_KEY = 'ashwood.plaza.prefs.v1';
+const PLAZA_POLICIES = new Set(['ask', 'auto_public', 'private']);
+let plazaPrefsMem = { defaultSharePolicy: 'ask', defaultAnonymous: false, spellVisibility: {} };
+let plazaPrefsModulePromise = null;
+let spellCardModulePromise = null;
+function readLocalPlazaPrefsSync() {
+  try {
+    const raw = JSON.parse(globalThis.localStorage?.getItem(PLAZA_PREFS_KEY) || 'null');
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      plazaPrefsMem = {
+        defaultSharePolicy: PLAZA_POLICIES.has(raw.defaultSharePolicy) ? raw.defaultSharePolicy : 'ask',
+        defaultAnonymous: Boolean(raw.defaultAnonymous),
+        spellVisibility: raw.spellVisibility && typeof raw.spellVisibility === 'object' ? { ...raw.spellVisibility } : {},
+      };
+    }
+  } catch { /* 存储受限时保留内存副本。 */ }
+  return plazaPrefsMem;
+}
+function getLocalSpellVisibility(id) {
+  return readLocalPlazaPrefsSync().spellVisibility?.[id] === 'private' ? 'private' : 'public';
+}
+async function loadPlazaPrefs() {
+  plazaPrefsModulePromise ??= import('./plaza-prefs.mjs');
+  return plazaPrefsModulePromise;
+}
+async function loadSpellCardModule() {
+  spellCardModulePromise ??= import('./spell-codex-card.mjs');
+  return spellCardModulePromise;
+}
+function writeLocalPlazaPrefsFallback(patch = {}) {
+  const cur = readLocalPlazaPrefsSync();
+  plazaPrefsMem = {
+    defaultSharePolicy: PLAZA_POLICIES.has(patch.defaultSharePolicy) ? patch.defaultSharePolicy : cur.defaultSharePolicy,
+    defaultAnonymous: patch.defaultAnonymous === undefined ? cur.defaultAnonymous : Boolean(patch.defaultAnonymous),
+    spellVisibility: { ...cur.spellVisibility, ...(patch.spellVisibility || {}) },
+  };
+  try { globalThis.localStorage?.setItem(PLAZA_PREFS_KEY, JSON.stringify(plazaPrefsMem)); } catch {}
+  return plazaPrefsMem;
+}
+function getCardCapsFallback() {
+  const toy = globalThis.window?.toy;
+  const sup = name => typeof toy?.[name] === 'function' && (typeof toy?.isSupport !== 'function' || Boolean(toy.isSupport(name)));
+  return { canSaveAlbum: sup('saveImageToAlbum'), canSharePicture: sup('sharePicture') };
+}
+
+const HALL_TAGS = Object.freeze(['爆发', '聚怪', '控制', '图腾', '位移', '辅助', '剑阵', '引爆', '剧毒', '圣光', '双系融合']);
+const HALL_CREATORS = Object.freeze(['前哨预置', '开发者精选', '早期试玩精选', '殿堂精选']);
+
+/** 纯函数筛选静态秘典法术（关键词、元素、玩法标签、T1–T5 阶位、来源）。 */
+export function filterCodexSpells(list = [], filters = {}) {
+  const query = String(filters?.query || '').trim().toLowerCase();
+  const element = filters?.element || '';
+  const tag = filters?.tag || '';
+  const tier = filters?.tier ? Number(filters.tier) : 0;
+  const creator = filters?.creator || '';
+  return list.filter(item => {
+    if (!item || typeof item !== 'object') return false;
+    if (element && item.element !== element && !(Array.isArray(item.fusionElements) && item.fusionElements.includes(element))) return false;
+    if (tier && Number(item.tier) !== tier) return false;
+    if (creator && item.creator?.label !== creator) return false;
+    if (tag && !(Array.isArray(item.tags) && item.tags.includes(tag))) return false;
+    if (query) {
+      const hay = `${item.name || ''} ${item.summary || ''} ${item.description || ''} ${(item.tags || []).join(' ')} ${item.creator?.label || ''}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  });
+}
+const offlineCompilerPromiseMap = { mod: null };
+async function loadOfflineCompiler() {
+  offlineCompilerPromiseMap.mod ??= import(import.meta.url.startsWith('file:') ? '../src/offline-spell-compiler.mjs' : '/shared/offline-spell-compiler.mjs');
+  return offlineCompilerPromiseMap.mod;
+}
+let toyPromptModulePromise = null;
+async function loadToyPromptModule() {
+  toyPromptModulePromise ??= import(import.meta.url.startsWith('file:') ? '../src/toy-spell-prompt.mjs' : '/shared/toy-spell-prompt.mjs');
+  return toyPromptModulePromise;
+}
+let toyForgeModulePromise = null;
+async function loadToyForgeModule() {
+  toyForgeModulePromise ??= import('./toy-spell-forge.mjs');
+  return toyForgeModulePromise;
+}
+/* TOY_STRIP_START */
+let ollamaBridgeModulePromise = null;
+async function loadLocalOllamaBridge() {
+  // 仅非 Toy 开源/自部署版按需动态加载，避免 Toy 包静态出现本地探测模块。
+  if (isToyPhaseA()) throw new Error('当前环境不支持本机模型探测');
+  const spec = './local-' + 'ollama-bridge.mjs';
+  ollamaBridgeModulePromise ??= import(import.meta.url.startsWith('file:') ? spec : '/local-' + 'ollama-bridge.mjs');
+  return ollamaBridgeModulePromise;
+}
+/* TOY_STRIP_END */
 /** 在玩家使用分享功能时加载同构模块，保留旧部署上的工坊入口。 */
 async function loadSpellShare() {
   try {
@@ -201,7 +303,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
   }
   function mountSharePanel() {
     const doc = globalThis.document;
-    if (!doc?.createElement || $('shareCodeInput') || (isToyPhaseA() && rangeState.btn)) return;
+    if (!doc?.createElement || $('shareCodeInput')) return;
     const library = doc.querySelector?.('#hubWorkshop .library-section');
     const list = library?.querySelector?.('#magicList');
     const host = list?.parentNode ?? doc.querySelector?.('.research-panel');
@@ -232,12 +334,6 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     rangeState.btn = rangeBtn;
     syncRangeButton();
 
-    if (isToyPhaseA()) {
-      panel.append(rangeBtn);
-      if (list) host.insertBefore(panel, list);
-      else host.append(panel);
-      return;
-    }
     const shareInline = doc.createElement('div');
     shareInline.className = 'v45-share-inline';
     const input = doc.createElement('input');
@@ -245,12 +341,12 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     const status = doc.createElement('span');
     input.id = 'shareCodeInput';
     input.type = 'text';
-    input.placeholder = '粘贴法术分享码 AW1:...';
+    input.placeholder = '粘贴法术口令…';
     input.spellcheck = false;
-    input.setAttribute?.('aria-label', '法术分享码');
+    input.setAttribute?.('aria-label', '法术口令');
     button.type = 'button';
     (button.dataset ??= {}).shareImport = '';
-    button.textContent = '导入分享码';
+    button.textContent = '导入法术口令';
     status.id = 'shareCodeStatus';
     status.setAttribute?.('role', 'status');
     shareInline.append(input, button);
@@ -265,11 +361,412 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
         const pending = onImportShareCode?.(spell, raw);
         dispatchWorkshopEvent('ashwood:workshop-import-share', { spell, code: raw });
         await pending;
-        status.textContent = onImportShareCode ? `已处理「${spell.name}」的分享码` : `「${spell.name}」的分享码校验通过`;
+        status.textContent = onImportShareCode ? `已导入「${spell.name}」的法术口令` : `「${spell.name}」的法术口令校验通过`;
       } catch (error) {
         status.textContent = error.message;
       }
     };
+  }
+
+  let hallSpells = null;
+  let hallLoading = false;
+  let hallError = '';
+  let lastState = null;
+  const hallFilters = { query: '', element: '', tag: '', tier: 0, creator: '' };
+  let hallGrid = null;
+  let hallCountNode = null;
+  let hallMounted = false;
+  let shareDialogState = { dialog: null, canvas: null, codeInput: null, status: null, spell: null, shareCode: '' };
+
+  async function ensureShareCardDialog(skill) {
+    const doc = globalThis.document;
+    if (!doc?.createElement) return;
+    let code = '';
+    let cardMod = null;
+    try {
+      const [{ encodeSpellShareCode }, loadedCard] = await Promise.all([loadSpellShare(), loadSpellCardModule()]);
+      cardMod = loadedCard;
+      code = encodeSpellShareCode(skill);
+    } catch (error) {
+      showWorkshopToast(error.message);
+      return;
+    }
+    if (!shareDialogState.dialog) {
+      const dialog = doc.createElement('dialog');
+      dialog.id = 'spellShareCardDialog';
+      dialog.className = 'spell-share-dialog';
+      const head = doc.createElement('div');
+      head.className = 'spell-share-head';
+      const title = doc.createElement('h3');
+      title.textContent = '分享法术技能卡';
+      const closeBtn = doc.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'close';
+      closeBtn.setAttribute('aria-label', '关闭分享卡');
+      closeBtn.textContent = '×';
+      closeBtn.onclick = () => dialog.close?.();
+      head.append(title, closeBtn);
+
+      const canvas = doc.createElement('canvas');
+      canvas.id = 'spellShareCanvas';
+      canvas.className = 'spell-share-canvas';
+
+      const codeWrap = doc.createElement('label');
+      codeWrap.className = 'spell-share-code-wrap';
+      codeWrap.textContent = '法术口令（粘贴到工坊即可导入）';
+      const codeInput = doc.createElement('input');
+      codeInput.id = 'spellShareCodeOutput';
+      codeInput.type = 'text';
+      codeInput.readOnly = true;
+      codeWrap.append(codeInput);
+
+      const ops = doc.createElement('div');
+      ops.className = 'spell-share-ops';
+      const copyBtn = doc.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'primary';
+      copyBtn.textContent = '复制法术口令';
+      copyBtn.onclick = async () => {
+        try {
+          if (typeof globalThis.navigator?.clipboard?.writeText === 'function') {
+            await globalThis.navigator.clipboard.writeText(shareDialogState.shareCode);
+            shareDialogState.status.textContent = '已复制法术口令，粘贴到工坊即可导入';
+          } else {
+            codeInput.select?.();
+            shareDialogState.status.textContent = '已选中口令，请手动复制';
+          }
+          dispatchWorkshopEvent('ashwood:workshop-export-share', { skill: shareDialogState.spell, code: shareDialogState.shareCode });
+        } catch {
+          codeInput.select?.();
+          shareDialogState.status.textContent = '已选中口令，请手动复制';
+        }
+      };
+
+      const saveBtn = doc.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.dataset.cardAction = 'save';
+      const caps = cardMod?.getToyCardCapabilities ? cardMod.getToyCardCapabilities() : getCardCapsFallback();
+      saveBtn.textContent = caps.canSaveAlbum ? '保存到相册' : '下载技能卡';
+      saveBtn.onclick = async () => {
+        try {
+          const loaded = cardMod ?? await loadSpellCardModule();
+          const res = await loaded.shareOrSaveSpellCard({ canvas, spell: shareDialogState.spell, mode: caps.canSaveAlbum ? 'save' : 'auto' });
+          shareDialogState.status.textContent = res.action === 'saveImageToAlbum' ? '已保存技能卡到相册' : '已生成技能卡 PNG';
+        } catch (error) {
+          shareDialogState.status.textContent = error.message || '保存失败';
+        }
+      };
+      ops.append(copyBtn, saveBtn);
+
+      if (caps.canSharePicture) {
+        const shareBtn = doc.createElement('button');
+        shareBtn.type = 'button';
+        shareBtn.dataset.cardAction = 'share';
+        shareBtn.textContent = '分享图片';
+        shareBtn.onclick = async () => {
+          try {
+            const loaded = cardMod ?? await loadSpellCardModule();
+            await loaded.shareOrSaveSpellCard({ canvas, spell: shareDialogState.spell, mode: 'share' });
+            shareDialogState.status.textContent = '已调起图片分享';
+          } catch (error) {
+            shareDialogState.status.textContent = error.message || '分享失败';
+          }
+        };
+        ops.append(shareBtn);
+      }
+
+      const status = doc.createElement('p');
+      status.id = 'spellShareCardStatus';
+      status.setAttribute('role', 'status');
+      const note = doc.createElement('p');
+      note.className = 'spell-share-note';
+      note.textContent = '当前版本支持技能卡与法术口令本地分享，不含任何站外链接。';
+
+      dialog.append(head, canvas, codeWrap, ops, status, note);
+      (doc.body ?? doc.getElementById('hubWorkshop'))?.append?.(dialog);
+      shareDialogState = { dialog, canvas, codeInput, status, spell: null, shareCode: '' };
+    }
+    const prefs = readLocalPlazaPrefsSync();
+    shareDialogState.spell = skill;
+    shareDialogState.shareCode = code;
+    shareDialogState.codeInput.value = code;
+    shareDialogState.status.textContent = '';
+    cardMod?.renderSpellCardCanvas?.(shareDialogState.canvas, skill, {
+      shareCode: code,
+      anonymous: prefs.defaultAnonymous,
+      creatorLabel: skill?.creator?.label,
+    });
+    if (typeof shareDialogState.dialog.showModal === 'function') shareDialogState.dialog.showModal();
+    else shareDialogState.dialog.hidden = false;
+  }
+
+  function isSpellInLibrary(spell, library = []) {
+    return library.some(s => s?.source === spell.source && s?.name === spell.name);
+  }
+
+  function renderHallCards() {
+    const doc = globalThis.document;
+    if (!doc?.createElement || !hallGrid) return;
+    if (hallLoading) {
+      hallGrid.innerHTML = '<p class="hall-empty">正在载入法术殿堂秘典…</p>';
+      if (hallCountNode) hallCountNode.textContent = '加载中';
+      return;
+    }
+    if (hallError) {
+      hallGrid.innerHTML = `<p class="hall-empty">秘典加载失败：${hallError}</p>`;
+      if (hallCountNode) hallCountNode.textContent = '加载失败';
+      return;
+    }
+    const sourceList = hallSpells || [];
+    const filtered = filterCodexSpells(sourceList, hallFilters);
+    const lib = lastState?.library || [];
+    const p = lastState?.profile || {};
+    const unlocked = unlockedSlots(p);
+    const inDurableWorld = lastState?.location === 'world' && lastState?.mission?.kind !== 'range';
+    if (hallCountNode) hallCountNode.textContent = `共 ${filtered.length} / ${sourceList.length} 项`;
+    if (!filtered.length) {
+      hallGrid.innerHTML = '<p class="hall-empty">未筛选出匹配法术，请调整筛选条件。</p>';
+      return;
+    }
+    const cards = filtered.map(spell => {
+      const theme = ELEMENT_THEMES[spell.element] || ELEMENT_THEMES.fire;
+      const card = doc.createElement('article');
+      card.className = 'hall-card';
+      card.dataset.element = spell.element;
+      card.style.setProperty('--el-color', theme.color);
+      card.style.setProperty('--el-tint', theme.tint);
+
+      const head = doc.createElement('div');
+      head.className = 'hall-card-head';
+      const tierBadge = doc.createElement('span');
+      tierBadge.className = 'hall-tier-badge';
+      tierBadge.textContent = `T${spell.tier}`;
+      const elBadge = doc.createElement('span');
+      elBadge.className = 'hall-el-badge';
+      elBadge.textContent = theme.label;
+      const title = doc.createElement('h4');
+      title.textContent = spell.name;
+      const srcBadge = doc.createElement('span');
+      srcBadge.className = 'hall-creator-badge';
+      srcBadge.textContent = spell.creator?.label || '殿堂精选';
+      head.append(tierBadge, elBadge, title, srcBadge);
+
+      const summary = doc.createElement('p');
+      summary.className = 'hall-card-summary';
+      summary.textContent = spell.summary || spell.description || '';
+
+      const meta = doc.createElement('p');
+      meta.className = 'hall-card-meta';
+      meta.textContent = `魔力 ${spell.manaCost} · 冷却 ${spell.cooldown}s · 持续 ${spell.duration}s`;
+
+      const tagRow = doc.createElement('div');
+      tagRow.className = 'hall-tag-row';
+      for (const t of (spell.tags || []).slice(0, 5)) {
+        const chip = doc.createElement('span');
+        chip.className = 'mini-tag';
+        chip.textContent = t;
+        tagRow.append(chip);
+      }
+
+      const actions = doc.createElement('div');
+      actions.className = 'hall-card-actions';
+
+      const tryBtn = doc.createElement('button');
+      tryBtn.type = 'button';
+      tryBtn.className = 'hall-btn hall-btn-try';
+      tryBtn.dataset.hallTry = spell.id;
+      tryBtn.textContent = '靶场试玩';
+      tryBtn.disabled = inDurableWorld;
+      tryBtn.title = inDurableWorld ? '请先返回据点后再进靶场试玩' : '免覆盖当前装备槽，直入靶场试手';
+      tryBtn.onclick = () => {
+        if (tryBtn.disabled) return;
+        dispatchWorkshopEvent('ashwood:workshop-enter-range', { mode: 'codex', inline: true, spell });
+      };
+
+      const owned = isSpellInLibrary(spell, lib);
+      const collectBtn = doc.createElement('button');
+      collectBtn.type = 'button';
+      collectBtn.className = owned ? 'hall-btn hall-btn-collect is-owned' : 'hall-btn hall-btn-collect';
+      collectBtn.dataset.hallCollect = spell.id;
+      collectBtn.textContent = owned ? '✓ 已收藏' : '收藏入库';
+      collectBtn.disabled = owned;
+      collectBtn.onclick = () => {
+        if (owned) return;
+        dispatchWorkshopEvent('ashwood:workshop-collect-codex', { spell });
+      };
+
+      const shareBtn = doc.createElement('button');
+      shareBtn.type = 'button';
+      shareBtn.className = 'hall-btn hall-btn-share';
+      shareBtn.dataset.hallShare = spell.id;
+      shareBtn.textContent = '分享此术';
+      shareBtn.onclick = () => void ensureShareCardDialog(spell);
+
+      actions.append(tryBtn, collectBtn, shareBtn);
+
+      if (unlocked.length) {
+        const equipQ = doc.createElement('button');
+        equipQ.type = 'button';
+        equipQ.className = 'hall-btn hall-btn-equip';
+        const firstSlot = unlocked[0];
+        equipQ.dataset.hallEquip = firstSlot;
+        equipQ.textContent = owned ? `装入 ${firstSlot.toUpperCase()}` : `收藏装 ${firstSlot.toUpperCase()}`;
+        equipQ.onclick = () => {
+          if (owned) {
+            const localSkill = lib.find(s => s?.source === spell.source && s?.name === spell.name);
+            if (localSkill) onEquip?.(localSkill, firstSlot);
+          } else {
+            dispatchWorkshopEvent('ashwood:workshop-collect-codex', { spell, equipSlot: firstSlot });
+          }
+        };
+        actions.append(equipQ);
+      }
+
+      card.append(head, summary, meta, tagRow, actions);
+      return card;
+    });
+    syncChildren(hallGrid, cards);
+  }
+
+  async function loadHallCodex() {
+    if (hallSpells || hallLoading) return;
+    hallLoading = true;
+    hallError = '';
+    renderHallCards();
+    try {
+      const url = new URL('./assets/codex/spells-v1.json', import.meta.url);
+      const res = await globalThis.fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      hallSpells = Array.isArray(data) ? data : (data?.spells || []);
+    } catch (error) {
+      hallError = error?.message || '无法读取秘典';
+    } finally {
+      hallLoading = false;
+      renderHallCards();
+    }
+  }
+
+  function mountHallSection() {
+    const doc = globalThis.document;
+    const hub = doc?.getElementById?.('hubWorkshop');
+    if (hallMounted || !doc?.createElement || !hub || $('workshopHallSection')) return;
+    const section = doc.createElement('section');
+    if (typeof section?.append !== 'function') return;
+    // 无完整 DOM（如精简测试桩）时跳过殿堂挂载，避免影响既有单测。
+    if (!hub.querySelector?.('.workshop-workbench')) return;
+    hallMounted = true;
+    section.id = 'workshopHallSection';
+    section.className = 'hub-section workshop-hall-section';
+
+    const header = doc.createElement('div');
+    header.className = 'hall-header';
+    const titleWrap = doc.createElement('div');
+    titleWrap.innerHTML = '<small>// SPELL HALL</small><h3>法术殿堂 · 精选秘典与分享</h3><p class="hub-desc">免覆盖当前装备槽即可进靶场试玩，满意后一键收藏或生成技能卡口令分享。</p>';
+    hallCountNode = doc.createElement('span');
+    hallCountNode.id = 'hallCountBadge';
+    hallCountNode.className = 'hall-count-badge';
+    hallCountNode.textContent = '待加载';
+    header.append(titleWrap, hallCountNode);
+
+    const filterBar = doc.createElement('div');
+    filterBar.className = 'hall-filter-bar';
+    const search = doc.createElement('input');
+    search.id = 'hallSearchInput';
+    search.type = 'search';
+    search.placeholder = '搜索法术名、效果或标签…';
+    search.setAttribute('aria-label', '搜索法术');
+    search.oninput = () => { hallFilters.query = search.value; renderHallCards(); };
+
+    const makeSelect = (id, labelText, options, onChange) => {
+      const sel = doc.createElement('select');
+      sel.id = id;
+      sel.setAttribute('aria-label', labelText);
+      for (const [val, text] of options) {
+        const opt = doc.createElement('option');
+        opt.value = val;
+        opt.textContent = text;
+        sel.append(opt);
+      }
+      sel.onchange = () => { onChange(sel.value); renderHallCards(); };
+      return sel;
+    };
+
+    const elSel = makeSelect('hallElementFilter', '按元素筛选', [
+      ['', '全部元素'],
+      ...Object.entries(ELEMENT_THEMES).map(([k, v]) => [k, v.label]),
+    ], v => { hallFilters.element = v; });
+
+    const tierSel = makeSelect('hallTierFilter', '按阶位筛选', [
+      ['', '全部阶位'], ['1', 'T1 初阶'], ['2', 'T2 复合'], ['3', 'T3 进阶'], ['4', 'T4 宗师'], ['5', 'T5 深渊'],
+    ], v => { hallFilters.tier = Number(v) || 0; });
+
+    const tagSel = makeSelect('hallTagFilter', '按标签筛选', [
+      ['', '全部标签'], ...HALL_TAGS.map(t => [t, t]),
+    ], v => { hallFilters.tag = v; });
+
+    const srcSel = makeSelect('hallCreatorFilter', '按来源筛选', [
+      ['', '全部来源'], ...HALL_CREATORS.map(c => [c, c]),
+    ], v => { hallFilters.creator = v; });
+
+    filterBar.append(search, elSel, tierSel, tagSel, srcSel);
+
+    // 预埋与 Wave D 一致的本地广场隐私/分享偏好
+    const prefsWrap = doc.createElement('details');
+    prefsWrap.id = 'hallPrefsPanel';
+    prefsWrap.className = 'hall-prefs-panel';
+    const prefsSummary = doc.createElement('summary');
+    prefsSummary.textContent = '分享与隐私偏好（预留广场设置 · 本地保存）';
+    const prefsBody = doc.createElement('div');
+    prefsBody.className = 'hall-prefs-body';
+    const prefs = readLocalPlazaPrefsSync();
+
+    const policyLabel = doc.createElement('label');
+    policyLabel.textContent = '默认分享策略 ';
+    const policySel = doc.createElement('select');
+    policySel.id = 'plazaDefaultPolicy';
+    for (const [val, text] of [['ask', '每次询问'], ['auto_public', '自动公开'], ['private', '仅自己可见']]) {
+      const opt = doc.createElement('option');
+      opt.value = val;
+      opt.textContent = text;
+      policySel.append(opt);
+    }
+    policySel.value = prefs.defaultSharePolicy;
+    policySel.onchange = () => {
+      writeLocalPlazaPrefsFallback({ defaultSharePolicy: policySel.value });
+      void loadPlazaPrefs().then(m => m.savePlazaPrefs({ defaultSharePolicy: policySel.value })).catch(() => {});
+    };
+    policyLabel.append(policySel);
+
+    const anonLabel = doc.createElement('label');
+    anonLabel.className = 'hall-prefs-check';
+    const anonBox = doc.createElement('input');
+    anonBox.id = 'plazaDefaultAnonymous';
+    anonBox.type = 'checkbox';
+    anonBox.checked = prefs.defaultAnonymous;
+    anonBox.onchange = () => {
+      writeLocalPlazaPrefsFallback({ defaultAnonymous: anonBox.checked });
+      void loadPlazaPrefs().then(m => m.savePlazaPrefs({ defaultAnonymous: anonBox.checked })).catch(() => {});
+    };
+    anonLabel.append(anonBox, '默认匿名分享');
+
+    const prefsHint = doc.createElement('p');
+    prefsHint.className = 'hall-prefs-hint';
+    prefsHint.textContent = '当前支持秘典试玩与技能卡/口令本地分享，在线广场开放后将自动沿用此偏好。';
+    prefsBody.append(policyLabel, anonLabel, prefsHint);
+    prefsWrap.append(prefsSummary, prefsBody);
+
+    hallGrid = doc.createElement('div');
+    hallGrid.id = 'hallSpellGrid';
+    hallGrid.className = 'hall-spell-grid';
+    section.append(header, filterBar, prefsWrap, hallGrid);
+    hub.append(section);
+
+    hub.addEventListener?.('ashwood:workshop-hall-open', () => {
+      void loadHallCodex();
+      renderHallCards();
+    });
+    if (hub.dataset?.workshopView === 'hall') void loadHallCodex();
   }
 
   async function copyShareCode(skill) {
@@ -294,6 +791,365 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     } catch (error) {
       showWorkshopToast(error.message);
     }
+  }
+
+  function mountWaveBForgeControls() {
+    const doc = globalThis.document;
+    const researchPanel = doc?.querySelector?.('.research-panel');
+    if (!doc?.createElement || !researchPanel || $('runeBuilderPanel')) return;
+    // 兼容精简测试桩（仅挂载 .research-panel 而无完整 #hubWorkshop）
+    if (!doc.getElementById?.('hubWorkshop')) return;
+    const reqInput = $('researchRequest');
+    const actionsRow = researchPanel.querySelector?.('.research-actions');
+    const statusNode = $('researchStatus');
+    const toyMode = isToyPhaseA();
+    const resolveTier = () => Math.max(2, Number(lastState?.profile?.tier) || 2);
+    const runTrialSpell = async (spell, options = {}) => {
+      if (typeof onJob === 'function') {
+        return await onJob('trial-spell', { spell, ...options });
+      }
+      throw new Error('缺少试演入库通道');
+    };
+
+    const resultBar = doc.createElement('div');
+    resultBar.id = 'forgeResultBar';
+    resultBar.className = 'forge-result-bar';
+    resultBar.hidden = true;
+    const fallbackBar = doc.createElement('div');
+    fallbackBar.id = 'forgeFallbackBar';
+    fallbackBar.className = 'forge-fallback-bar';
+    fallbackBar.hidden = true;
+
+    const showResult = entry => {
+      if (!entry) return;
+      fallbackBar.hidden = true;
+      resultBar.hidden = false;
+      const msg = doc.createElement('span');
+      msg.textContent = `✓ 新魔法「${entry.name}」构筑完成，已收入法术库！`;
+      const tryBtn = doc.createElement('button');
+      tryBtn.type = 'button';
+      tryBtn.textContent = '靶场试玩';
+      tryBtn.onclick = () => {
+        dispatchWorkshopEvent('ashwood:workshop-enter-range', { mode: 'codex', inline: true, spell: entry });
+      };
+      const equipBtn = doc.createElement('button');
+      equipBtn.type = 'button';
+      equipBtn.textContent = '装入 Q';
+      equipBtn.onclick = () => onEquip?.(entry, 'q');
+      const cardBtn = doc.createElement('button');
+      cardBtn.type = 'button';
+      cardBtn.textContent = '技能卡';
+      cardBtn.onclick = () => void ensureShareCardDialog(entry);
+      resultBar.replaceChildren(msg, tryBtn, equipBtn, cardBtn);
+    };
+
+    const runOfflineTextCompile = async () => {
+      const text = reqInput?.value?.trim() || '';
+      if (!text) {
+        if (statusNode) statusNode.textContent = '请先输入法术构思，或展开下方「符文积木」拼装。';
+        return;
+      }
+      try {
+        if (statusNode) statusNode.textContent = '极速本地造法正在构筑并自动验术…';
+        const { compileOfflineSpellFromText } = await loadOfflineCompiler();
+        const candidate = compileOfflineSpellFromText(text, { tier: resolveTier() });
+        const res = await runTrialSpell(candidate, { tier: resolveTier(), commit: true });
+        if (res?.ok && res.entry) {
+          if (statusNode) statusNode.textContent = `极速本地造法成功：「${res.entry.name}」已收入法术库。`;
+          showWorkshopToast(`极速成术：「${res.entry.name}」`);
+          showResult(res.entry);
+        } else {
+          if (statusNode) statusNode.textContent = `自动验术未通过：${res?.errorSummary || res?.error || '请调整描述后重试'}`;
+        }
+      } catch (error) {
+        if (statusNode) statusNode.textContent = error.message || '极速本地造法失败';
+      }
+    };
+
+    const showFallbackGuide = (errMsg, errCode) => {
+      resultBar.hidden = true;
+      fallbackBar.hidden = false;
+      const tip = doc.createElement('span');
+      tip.textContent = `${errMsg}${errCode ? `（${errCode}）` : ''}`;
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.id = 'switchOfflineForgeBtn';
+      btn.textContent = '一键切入极速本地造法';
+      btn.onclick = () => {
+        if (reqInput?.value?.trim()) void runOfflineTextCompile();
+        else {
+          const panel = $('runeBuilderPanel');
+          if (panel) { panel.open = true; panel.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' }); }
+          if (statusNode) statusNode.textContent = '已切换至极速本地造法与符文积木，点击积木即可即时生成！';
+        }
+      };
+      fallbackBar.replaceChildren(tip, btn);
+    };
+
+    // Toy 模式顶部合规与可用状态提示条（严禁展示厂商/Key/模型名）
+    if (toyMode && !$('toyForgeBanner')) {
+      const banner = doc.createElement('div');
+      banner.id = 'toyForgeBanner';
+      banner.className = 'toy-forge-banner';
+      banner.textContent = 'AI 自由造法待命中 · 内容经平台安全检测与自动验术';
+      researchPanel.insertBefore(banner, researchPanel.firstChild);
+      void loadToyForgeModule()
+        .then(m => m.getToyLlmAvailability())
+        .then(info => { if (info?.label) banner.textContent = `${info.label} · 严格禁止违规内容与外链`; })
+        .catch(() => {});
+    }
+
+    if (actionsRow && !$('offlineForgeBtn')) {
+      const offBtn = doc.createElement('button');
+      offBtn.id = 'offlineForgeBtn';
+      offBtn.type = 'button';
+      offBtn.className = 'offline-forge-btn';
+      offBtn.textContent = '⚡ 极速本地造法';
+      offBtn.onclick = () => void runOfflineTextCompile();
+      actionsRow.append(offBtn);
+    }
+
+    if (actionsRow?.after) actionsRow.after(fallbackBar, resultBar);
+    else researchPanel.append(fallbackBar, resultBar);
+
+    globalThis.__ashwoodWorkshopForge = {
+      async runToyAi(requestText, opts = {}) {
+        try {
+          const tier = resolveTier();
+          const { forgeToyAiSpell } = await loadToyForgeModule();
+          const res = await forgeToyAiSpell({
+            request: requestText,
+            tier,
+            mode: opts.mode || 'create',
+            trialSpell: runTrialSpell,
+            onProgress: msg => { if (statusNode) statusNode.textContent = msg; },
+          });
+          if (res.ok && res.entry) {
+            if (statusNode) statusNode.textContent = `AI 造法成功（${res.rounds} 轮）：「${res.entry.name}」已入库。`;
+            showWorkshopToast(`AI 成术：「${res.entry.name}」`);
+            showResult(res.entry);
+          } else {
+            if (statusNode) statusNode.textContent = res.errorMessage;
+            showFallbackGuide(res.errorMessage, res.errorCode);
+          }
+          return res;
+        } catch (error) {
+          const msg = `AI 造法异常：${error?.message || '未知错误'}；可先用极速本地造法立即生成。`;
+          if (statusNode) statusNode.textContent = msg;
+          showFallbackGuide(msg, 'unknown');
+          return { ok: false, errorCode: 'unknown', errorMessage: msg, canFallbackOffline: true };
+        }
+      },
+      runOfflineTextCompile,
+      showResult,
+      showFallbackGuide,
+    };
+
+    const runePanel = doc.createElement('details');
+    runePanel.id = 'runeBuilderPanel';
+    runePanel.className = 'rune-builder-panel';
+    runePanel.open = toyMode;
+    const runeSummary = doc.createElement('summary');
+    runeSummary.textContent = '🧩 符文积木拼装（四步点选成术）';
+    runePanel.append(runeSummary);
+    const runeBody = doc.createElement('div');
+    runeBody.id = 'runeBuilderBody';
+    runePanel.append(runeBody);
+    researchPanel.append(runePanel);
+
+    const selected = { carrier: 'projectile', element: 'fire', trigger: 'burst', pacing: 'balanced' };
+    void loadOfflineCompiler().then(({ OFFLINE_RUNE_SLOTS, compileOfflineSpellFromBlocks }) => {
+      const renderSlots = () => {
+        const groups = [
+          ['carrier', '1 · 载体形态', OFFLINE_RUNE_SLOTS.carriers],
+          ['element', '2 · 主导元素', OFFLINE_RUNE_SLOTS.elements],
+          ['trigger', '3 · 命中/持续触发', OFFLINE_RUNE_SLOTS.triggers],
+          ['pacing', '4 · 数值倾向', OFFLINE_RUNE_SLOTS.pacings],
+        ];
+        const nodes = groups.map(([key, title, items]) => {
+          const wrap = doc.createElement('div');
+          wrap.className = 'rune-slot-group';
+          const lbl = doc.createElement('strong');
+          lbl.textContent = title;
+          wrap.append(lbl);
+          for (const item of items) {
+            const btn = doc.createElement('button');
+            btn.type = 'button';
+            btn.className = 'rune-chip' + (selected[key] === item.id ? ' is-active' : '');
+            btn.dataset.runeSlot = key;
+            btn.dataset.runeId = item.id;
+            btn.textContent = item.label;
+            btn.title = item.hint || item.label;
+            btn.onclick = () => { selected[key] = item.id; renderSlots(); };
+            wrap.append(btn);
+          }
+          return wrap;
+        });
+        const ops = doc.createElement('div');
+        ops.className = 'rune-builder-ops';
+        const nameInput = doc.createElement('input');
+        nameInput.id = 'runeCustomName';
+        nameInput.type = 'text';
+        nameInput.maxLength = 18;
+        nameInput.placeholder = '可选：自定义法术名';
+        const buildBtn = doc.createElement('button');
+        buildBtn.id = 'runeBuildBtn';
+        buildBtn.type = 'button';
+        buildBtn.className = 'primary';
+        buildBtn.textContent = '立即拼装成术';
+        buildBtn.onclick = async () => {
+          try {
+            buildBtn.disabled = true;
+            if (statusNode) statusNode.textContent = '正在拼装符文并自动验术…';
+            const candidate = compileOfflineSpellFromBlocks({
+              ...selected,
+              tier: resolveTier(),
+              customName: nameInput.value.trim(),
+            });
+            const res = await runTrialSpell(candidate, { tier: resolveTier(), commit: true });
+            if (res?.ok && res.entry) {
+              if (statusNode) statusNode.textContent = `符文积木成术：「${res.entry.name}」已收入法术库。`;
+              showWorkshopToast(`积木成术：「${res.entry.name}」`);
+              showResult(res.entry);
+            } else if (statusNode) {
+              statusNode.textContent = `自动验术未通过：${res?.errorSummary || res?.error || '未知错误'}`;
+            }
+          } catch (error) {
+            if (statusNode) statusNode.textContent = error.message || '符文拼装失败';
+          } finally {
+            buildBtn.disabled = false;
+          }
+        };
+        ops.append(nameInput, buildBtn);
+        runeBody.replaceChildren(...nodes, ops);
+      };
+      renderSlots();
+    }).catch(() => {});
+
+    /* TOY_STRIP_START */
+    // 仅非 Toy 开源/自部署版挂载：本机 Ollama 一键探测 + 外置免费网页 AI 咒语桥
+    if (!toyMode) {
+      const bridge = doc.createElement('details');
+      bridge.id = 'externalAiBridgePanel';
+      bridge.className = 'external-ai-bridge';
+      const bSum = doc.createElement('summary');
+      bSum.textContent = '本机模型 / 外置免费网页 AI 咒语桥';
+      const bRow1 = doc.createElement('div');
+      bRow1.className = 'bridge-row';
+      const ollamaInput = doc.createElement('input');
+      ollamaInput.id = 'ollamaBaseInput';
+      ollamaInput.type = 'text';
+      ollamaInput.value = '';
+      ollamaInput.placeholder = '留空默认探测本机 11434 端口 Ollama 服务';
+      const probeBtn = doc.createElement('button');
+      probeBtn.id = 'ollamaProbeBtn';
+      probeBtn.type = 'button';
+      probeBtn.textContent = '探测本机 Ollama';
+      const modelSel = doc.createElement('select');
+      modelSel.id = 'ollamaModelSelect';
+      modelSel.hidden = true;
+      const ollamaGenBtn = doc.createElement('button');
+      ollamaGenBtn.id = 'ollamaGenerateBtn';
+      ollamaGenBtn.type = 'button';
+      ollamaGenBtn.hidden = true;
+      ollamaGenBtn.textContent = '用本机模型造法';
+      const bStatus = doc.createElement('p');
+      bStatus.id = 'externalBridgeStatus';
+      bStatus.className = 'cost-hint';
+      bRow1.append(ollamaInput, probeBtn, modelSel, ollamaGenBtn);
+
+      probeBtn.onclick = async () => {
+        try {
+          probeBtn.disabled = true;
+          bStatus.textContent = '正在探测本机 Ollama 模型…';
+          const mod = await loadLocalOllamaBridge();
+          const res = await mod.probeLocalOllama({ baseUrl: ollamaInput.value.trim() || undefined });
+          if (!res.models.length) {
+            bStatus.textContent = '已连上 Ollama，但未检测到已拉取的模型（请先 ollama pull）。';
+            modelSel.hidden = true; ollamaGenBtn.hidden = true;
+            return;
+          }
+          modelSel.replaceChildren(...res.models.map(id => new Option(id, id)));
+          modelSel.hidden = false;
+          ollamaGenBtn.hidden = false;
+          bStatus.textContent = `已发现 ${res.models.length} 个本机模型，可直接一键造法。`;
+        } catch (error) {
+          bStatus.textContent = error.message || '探测本机 Ollama 失败';
+        } finally {
+          probeBtn.disabled = false;
+        }
+      };
+
+      ollamaGenBtn.onclick = async () => {
+        const text = reqInput?.value?.trim() || '';
+        if (!text) { bStatus.textContent = '请先在上方输入框填写法术构思。'; return; }
+        try {
+          ollamaGenBtn.disabled = true;
+          const mod = await loadLocalOllamaBridge();
+          const res = await mod.forgeWithLocalOllama({
+            baseUrl: ollamaInput.value.trim() || undefined,
+            model: modelSel.value,
+            request: text,
+            tier: resolveTier(),
+            trialSpell: runTrialSpell,
+            onProgress: msg => { bStatus.textContent = msg; },
+          });
+          if (res.ok && res.entry) {
+            bStatus.textContent = `本机模型造法成功：「${res.entry.name}」已入库。`;
+            showResult(res.entry);
+          } else bStatus.textContent = res.errorMessage || '本机模型造法失败';
+        } catch (error) {
+          bStatus.textContent = error.message || '本机模型调用失败';
+        } finally {
+          ollamaGenBtn.disabled = false;
+        }
+      };
+
+      const bRow2 = doc.createElement('div');
+      bRow2.className = 'bridge-row';
+      const copyPromptBtn = doc.createElement('button');
+      copyPromptBtn.id = 'copyExternalPromptBtn';
+      copyPromptBtn.type = 'button';
+      copyPromptBtn.textContent = '复制外置 AI 咒语提示词';
+      const pasteArea = doc.createElement('textarea');
+      pasteArea.id = 'externalSpellJsonInput';
+      pasteArea.rows = 3;
+      pasteArea.placeholder = '将任意免费网页 AI 返回的 JSON 粘贴于此，点击校验试演入库…';
+      const importJsonBtn = doc.createElement('button');
+      importJsonBtn.id = 'importExternalJsonBtn';
+      importJsonBtn.type = 'button';
+      importJsonBtn.textContent = '校验并试演入库';
+      bRow2.append(copyPromptBtn, pasteArea, importJsonBtn);
+
+      copyPromptBtn.onclick = async () => {
+        const { buildExternalWebAiPrompt } = await loadToyPromptModule();
+        const prompt = buildExternalWebAiPrompt({ request: reqInput?.value?.trim(), tier: resolveTier() });
+        try {
+          await globalThis.navigator?.clipboard?.writeText(prompt);
+          bStatus.textContent = '已复制极简造法提示词！粘贴到任意网页 AI 后把返回 JSON 粘回下方即可。';
+        } catch {
+          pasteArea.value = prompt;
+          bStatus.textContent = '剪贴板受限，已将提示词填入文本框供手动复制。';
+        }
+      };
+      importJsonBtn.onclick = async () => {
+        try {
+          const { extractSpellJson } = await loadToyPromptModule();
+          const candidate = extractSpellJson(pasteArea.value, { defaultTier: resolveTier() });
+          const res = await runTrialSpell(candidate, { tier: resolveTier(), commit: true });
+          if (res?.ok && res.entry) {
+            bStatus.textContent = `外置咒语导入成功：「${res.entry.name}」已入库。`;
+            showResult(res.entry);
+          } else bStatus.textContent = `试演未通过：${res?.errorSummary || res?.error || '格式或数值不合规'}`;
+        } catch (error) {
+          bStatus.textContent = error.message || 'JSON 解析失败';
+        }
+      };
+
+      bridge.append(bSum, bRow1, bRow2, bStatus);
+      researchPanel.append(bridge);
+    }
+    /* TOY_STRIP_END */
   }
 
   /** 惰性追加一次配置面板，控件不参与原有任务卡与槽位同步。 */
@@ -388,7 +1244,8 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
   }
   /** 常驻展示槽位名称与版本，仅在装配变化时播放一次短脉冲。 */
   function renderSlotBar(state){
-    mountSharePanel();mountByokPanel();if(!$('workshopSlotBar'))return;
+    lastState = state;
+    mountSharePanel();mountByokPanel();mountWaveBForgeControls();mountHallSection();if(!$('workshopSlotBar'))return;
     const p=state?.profile,slots=p?.equipped||{},library=state?.library||[];
     const sig=JSON.stringify([slots,unlockedSlots(p),library.map(s=>[s.id,s.name,s.version])]);
     if(sig===slotSignature)return;slotSignature=sig;
@@ -403,7 +1260,9 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
   }
 /** 更新魔法库、修订对象和常驻槽位；数据未变化时保留现有节点。 */
   function renderLibrary(state){
-  mountSharePanel();mountByokPanel();
+  lastState = state;
+  mountSharePanel();mountByokPanel();mountWaveBForgeControls();mountHallSection();
+  if (hallSpells) renderHallCards();
   const p=state?.profile,equipped=p?.equipped||{},tier=p?.tier??0,tagLabels=new Map((p?.inspirationTags||[]).map(t=>[t.id,t.label]));
   const inDurableWorld = state?.location === 'world' && state?.mission?.kind !== 'range';
   rangeState.inDurableWorld = inDurableWorld;
@@ -466,15 +1325,36 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       button.onclick=()=>onEquipChip?.(skill,slot);chipActions.append(button);
     }
     row.append(actions,chipActions);
-    if (!isToyPhaseA()) {
-      const copyShare = document.createElement('button');
-      copyShare.type = 'button';
-      copyShare.className = 'share-copy-btn';
-      copyShare.dataset.copyShare = skill.id;
-      copyShare.textContent = '复制分享码';
-      copyShare.onclick = () => copyShareCode(skill);
-      row.append(copyShare);
-    }
+    const copyShare = document.createElement('button');
+    copyShare.type = 'button';
+    copyShare.className = 'share-copy-btn';
+    copyShare.dataset.copyShare = skill.id;
+    copyShare.textContent = '复制分享码';
+    copyShare.onclick = () => copyShareCode(skill);
+    const cardShare = document.createElement('button');
+    cardShare.type = 'button';
+    cardShare.className = 'share-card-btn';
+    cardShare.dataset.shareCard = skill.id;
+    cardShare.textContent = '技能卡';
+    cardShare.onclick = () => void ensureShareCardDialog(skill);
+    const visBtn = document.createElement('button');
+    visBtn.type = 'button';
+    visBtn.className = 'visibility-toggle-btn';
+    const syncVisBtn = () => {
+      const vis = getLocalSpellVisibility(skill.id);
+      visBtn.dataset.visibility = vis;
+      visBtn.textContent = vis === 'private' ? '仅自己' : '公开分享';
+      visBtn.title = '切换此法术的分享可见性（本地偏好，在线广场启用后生效）';
+    };
+    syncVisBtn();
+    visBtn.onclick = () => {
+      const next = getLocalSpellVisibility(skill.id) === 'private' ? 'public' : 'private';
+      writeLocalPlazaPrefsFallback({ spellVisibility: { [skill.id]: next } });
+      void loadPlazaPrefs().then(m => m.setSpellVisibility(skill.id, next)).catch(() => {});
+      syncVisBtn();
+      showWorkshopToast(next === 'private' ? `已将「${skill.name}」设为仅自己可见` : `已将「${skill.name}」设为允许公开分享`);
+    };
+    row.append(copyShare, cardShare, visBtn);
     libraryRows.set(skill.id,{signature:rowSig,row,buttons:[...actions.children].slice(0,ALL_SLOTS.length),remove});rows.push(row);
   }
   for(const id of libraryRows.keys())if(!desired.has(id))libraryRows.delete(id);

@@ -949,6 +949,105 @@ test('阶段4B：前庭提前剖切，地上隐藏地下各层网格并保留坡
   }
 });
 
+test('遗迹地下模式、楼梯井角落补底、通高井壁保留与奇数地形洞口裁剪',async()=>{
+  const {LayerScene,THREE,floorInfo,wallFloor}=await plusSceneModule();
+  const structures=structuresFor('greywood-21847',{version:'greywood-layers-4',worldKind:'persistent'});
+  const aqueduct=structures.find(s=>s.id==='ruin-aqueduct');
+  assert.ok(aqueduct,'应存在 ruin-aqueduct 遗迹');
+  const space={structures};
+  // 1) 无屋顶的地下遗迹房间（如 canal/core）在 B1 仍应进入 underground 模式
+  assert.equal(floorInfo(space,{x:-76,y:-2,z:-4}).underground,true);
+  assert.equal(floorInfo(space,{x:-76,y:29,z:-4}).underground,true);
+  // 露天沉池（basin/pool）保持非 underground，不隐藏地表视野
+  const openBasinSpace={structures:[{
+    id:'open-basin-test',bounds:[0,0,12,12],terrainHoles:[[0,0,12,12]],walls:[],links:[],
+    surfaces:[{id:'pool',label:'井底清泉',layer:'basin',rect:[0,0,12,12],z:-4,holes:[],walkable:true}],
+  }]};
+  assert.equal(floorInfo(openBasinSpace,{x:6,y:6,z:-4}).underground,false);
+
+  // 2) 楼梯井角落下方无 B1 地板时也应铺设 pitWellFloor，且 terrainHoles 非地板区铺设 pitWellBase
+  const scene=Object.create(LayerScene.prototype);
+  scene.buildStructure(space);
+  const hasCornerPitFloor=scene.pitFloorMeshes.some(m=>Math.abs(m.position.x-(-58))<10&&Math.abs(m.position.z-(-2))<6&&m.position.x>-68&&m.position.x<-47);
+  assert.ok(hasCornerPitFloor,'楼梯井区域应生成完整 pitWellFloor');
+  assert.ok(scene.pitBaseMeshes.length>0,'应生成 pitWellBase 补底网格覆盖楼梯间非 B1 地板区');
+  const stairFullWalls=scene.wallMeshes.filter(m=>m.userData.wall&&m.userData.wall.id.startsWith('ruin-aqueduct:stair:')&&m.userData.wall.z2>0.5);
+  assert.ok(stairFullWalls.length>0,'楼梯井应存在跨层通高围墙');
+
+  // 1F 时：隐藏纯地下墙，保留通高楼梯井壁且墙顶压至 1F 剖切高度；pitFloor 可见、pitBase 隐藏
+  scene.state={world:{x:-49,y:7,z:0},space};
+  scene.info=floorInfo(space,{x:-49,y:7,z:0});
+  scene.applyFloorView(1);
+  assert.ok(stairFullWalls.every(m=>m.visible),'1F 应保留通高楼梯井壁');
+  assert.ok(stairFullWalls.every(m=>Math.abs(m.position.y+m.scale.y/2-1.80)<0.05),'1F 通高井壁顶高应齐平 1F 剖切面');
+  const pureBasementWalls=scene.wallMeshes.filter(m=>m.userData.wall&&wallFloor(m.userData.wall)===-4&&m.userData.wall.z2<=0.5);
+  assert.ok(pureBasementWalls.length>0&&pureBasementWalls.every(m=>!m.visible),'1F 应隐藏纯地下墙');
+  assert.ok(scene.pitFloorMeshes.every(m=>m.visible),'1F 应显示 pitFloorMeshes');
+  assert.ok(scene.pitBaseMeshes.every(m=>!m.visible),'1F 应隐藏 pitBaseMeshes');
+
+  // B1 时：pitFloor 隐藏、pitBase 显示（零空白底板，且不与 B1 地板重叠）
+  scene.state={world:{x:-76,y:-2,z:-4},space};
+  scene.info=floorInfo(space,{x:-76,y:-2,z:-4});
+  assert.equal(scene.info.underground,true);
+  scene.applyFloorView(1);
+  assert.ok(scene.pitFloorMeshes.every(m=>!m.visible),'B1 应隐藏 pitFloorMeshes');
+  assert.ok(scene.pitBaseMeshes.every(m=>m.visible),'B1 应显示 pitBaseMeshes');
+
+  // 3) terrain() 对奇数边界洞口 [-69,-6,-47,12] 裁剪后，洞外 1m 带（x∈[-47,-46]）不应被整格挖空
+  const baseProto=Object.getPrototypeOf(LayerScene.prototype);
+  const prevTerrain=baseProto.terrain;
+  baseProto.terrain=function(chunk){
+    const positions=[],colors=[],normals=[],paving=[],biomeWeight=[],biomeSurface=[],indices=[];
+    const nx=13,ny=12,cx=chunk.cx*32,cy=chunk.cy*32;
+    for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+      const x=-70+i*2,y=-8+j*2;
+      positions.push(x-cx,0,y-cy);
+      colors.push(0.4,0.5,0.3);
+      normals.push(0,1,0);
+      paving.push(0);
+      biomeWeight.push(1,0,0,0);
+      biomeSurface.push(1);
+    }
+    for(let j=0;j<ny-1;j++)for(let i=0;i<nx-1;i++){
+      const a=j*nx+i,b=a+1,c=a+nx,d=c+1;
+      indices.push(a,c,b,b,c,d);
+    }
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+    geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    geo.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
+    geo.setAttribute('paving',new THREE.Float32BufferAttribute(paving,1));
+    geo.setAttribute('biomeWeight',new THREE.Float32BufferAttribute(biomeWeight,4));
+    geo.setAttribute('biomeSurface',new THREE.Float32BufferAttribute(biomeSurface,1));
+    geo.setIndex(indices);
+    return new THREE.Mesh(geo,new THREE.MeshBasicMaterial());
+  };
+  let mesh;
+  try{
+    mesh=scene.terrain({cx:-2,cy:0},'greywood-21847',{version:'greywood-layers-4',worldKind:'persistent'});
+  }finally{
+    if(prevTerrain===undefined)delete baseProto.terrain;else baseProto.terrain=prevTerrain;
+  }
+  const pos=mesh.geometry.attributes.position,idx=mesh.geometry.index.array;
+  const col=mesh.geometry.attributes.color,norm=mesh.geometry.attributes.normal;
+  const pav=mesh.geometry.attributes.paving,bw=mesh.geometry.attributes.biomeWeight,bs=mesh.geometry.attributes.biomeSurface;
+  assert.equal(col.count,pos.count);
+  assert.equal(norm.count,pos.count);
+  assert.equal(pav.count,pos.count);
+  assert.equal(bw.count,pos.count);
+  assert.equal(bs.count,pos.count);
+  const cx=-64,cy=0;
+  let hasOuterStrip=false,hasInsideHole=false;
+  for(let i=0;i<idx.length;i+=3){
+    const xs=[0,1,2].map(k=>pos.getX(idx[i+k])+cx),ys=[0,1,2].map(k=>pos.getZ(idx[i+k])+cy);
+    const mx=(xs[0]+xs[1]+xs[2])/3,my=(ys[0]+ys[1]+ys[2])/3;
+    if(mx>-46.9&&mx<-46.05&&my>11.05&&my<12.95)hasOuterStrip=true;
+    if(mx>-68.9&&mx<-47.1&&my>-5.9&&my<11.9)hasInsideHole=true;
+  }
+  assert.equal(hasInsideHole,false,'洞口内部不应残留地形三角形');
+  assert.equal(hasOuterStrip,true,'洞口奇数边界外侧 1m 地表带不应被误挖空');
+});
+
 test('阶段4C：剑气整备模块 Lv.0/1/2 与 3D 世界初始零左键火弹/剑气',()=>{
   const game=new StreamingWorld(openStore(join(folder,'phase4c-swordwave.sqlite')),{emptyLibrary:true});
   assert.equal(game.profile.state.upgrades.swordWave,undefined);

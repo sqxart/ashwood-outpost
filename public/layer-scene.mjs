@@ -7,6 +7,23 @@ import { WorldScene } from './scene.mjs';
 import { THEME_PALETTES, themeTexture, buildEnemyModel, heroModel, companionModel } from './models.mjs';
 import { inside,heightAt,surfaces,visible,trace,eye,supportNear } from '/shared/space.mjs';
 
+/** 原地切换破防金环等敌人瞬态挂件，复用既有几何与材质以保持零重编及静态导入契约。 */
+function toggleStaggerHalo(g,active,scene){
+  const cur=g.getObjectByName('破防金环');
+  if(active&&!cur){
+    scene.geo??={};
+    scene.geo.staggerHalo??=new THREE.TorusGeometry(1.18,.08,6,24);
+    scene.materials??=new Map();
+    let mat=scene.materials.get('staggerHalo');
+    if(!mat){mat=new THREE.MeshBasicMaterial({color:0xffda75,transparent:true,opacity:.84,depthWrite:false});scene.materials.set('staggerHalo',mat);}
+    const ring=new THREE.Mesh(scene.geo.staggerHalo,mat);
+    ring.name='破防金环';ring.rotation.x=Math.PI/2;ring.position.y=.08;
+    g.add(ring);
+  }else if(!active&&cur){
+    cur.removeFromParent();
+  }
+}
+
 /** 楼层表：高度、编号、名称与统一配色（楼板、脚下圈、HUD 共用）。 */
 export const FLOORS=[
   {z:8,code:'3F',name:'三层',color:0xd9c58f,wall:0x8a7a52,css:'#c9a94f'},
@@ -93,9 +110,10 @@ export function floorInfo(space,p){
   const stair=all.find(s=>s.zEnd!==undefined&&inside(p,s.rect)&&Math.abs(heightAt(s,p.x,p.y)-p.z)<.6);
   const overhead=all.some(s=>s.zEnd===undefined&&s.z>p.z+1&&inside(p,s.rect));
   const underTerrain=p.z<-1&&!space.structures.some(s=>s.terrainHoles.some(h=>inside(p,h)));
+  const inOpenBasin=all.some(s=>s.zEnd===undefined&&visibilityView.isOpenBasinSurface(s)&&Math.abs(s.z-p.z)<1.2&&inside(p,s.rect));
   const nearStructure=space.structures.some(s=>inside(p,s.bounds,-5.0));
   const levels=[...new Set(space.structures.flatMap(s=>s.surfaces.filter(f=>f.walkable&&f.zEnd===undefined).map(f=>floorOf(f.z))))].sort((a,b)=>b-a);
-  return {level,stair:stair?{from:floorOf(Math.min(stair.z,stair.zEnd)),to:floorOf(Math.max(stair.z,stair.zEnd))}:null,covered:overhead||underTerrain,underground:level===-4&&(overhead||underTerrain),nearStructure,levels};
+  return {level,stair:stair?{from:floorOf(Math.min(stair.z,stair.zEnd)),to:floorOf(Math.max(stair.z,stair.zEnd))}:null,covered:overhead||underTerrain,underground:level===-4&&(overhead||underTerrain||!inOpenBasin),nearStructure,levels};
 }
 
 /** 仅从真实连接生成引导，端点坐标随建筑平移，不凭楼层猜测出口。 */
@@ -161,10 +179,10 @@ export class LayerScene extends WorldScene {
     }).catch(() => {});
     this.renderer.shadowMap.enabled=false;
     this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.02;
-    this.preferredQuality = this.readStoredQuality() ?? (this.softwareRenderer ? 'low' : this.renderProfile?.defaultQuality ?? 'high');
+    this.preferredQuality = this.readStoredQuality() ?? (this.softwareRenderer || this.lowEndGpu ? 'low' : this.renderProfile?.defaultQuality ?? 'high');
     if (this.renderProfile?.isMobile) this.setRenderQuality(this.preferredQuality, { persist: false });
     else {
-      this.renderer.setPixelRatio(this.softwareRenderer ? 1 : Math.min(globalThis.devicePixelRatio || 1, 1.25));
+      this.renderer.setPixelRatio((this.softwareRenderer || this.lowEndGpu) ? 1 : Math.min(globalThis.devicePixelRatio || 1, 1.25));
       this.resize();
     }
     this.structureGroup=new THREE.Group();this.scene.add(this.structureGroup);
@@ -430,19 +448,132 @@ export class LayerScene extends WorldScene {
     const floors=structures.flatMap(s=>s.surfaces.filter(f=>f.z===0&&f.zEnd===undefined));
     const holes=[...structures.flatMap(s=>s.terrainHoles||[]),...floors.flatMap(f=>f.holes||[])];
     if(!floors.length&&!holes.length)return mesh;
-    const positions=geometry.attributes.position,index=geometry.index.array,keep=[];
-    const points=Array.from({length:positions.count},(_,i)=>({
-      x:positions.getX(i)+chunk.cx*32,y:positions.getZ(i)+chunk.cy*32
+    const offsetX=chunk.cx*32,offsetY=chunk.cy*32,eps=1e-4;
+    const posAttr=geometry.attributes.position,colAttr=geometry.attributes.color;
+    const pavAttr=geometry.attributes.paving,bwAttr=geometry.attributes.biomeWeight,bsAttr=geometry.attributes.biomeSurface;
+    const normAttr=geometry.attributes.normal;
+    const positions=Array.from(posAttr.array);
+    const colors=colAttr?Array.from(colAttr.array):null;
+    const paving=pavAttr?Array.from(pavAttr.array):null;
+    const biomeWeight=bwAttr?Array.from(bwAttr.array):null;
+    const biomeSurface=bsAttr?Array.from(bsAttr.array):null;
+    const normals=normAttr?Array.from(normAttr.array):null;
+    const index=geometry.index.array,keep=[];
+    let vertexCount=posAttr.count;
+    const points=Array.from({length:vertexCount},(_,i)=>({
+      x:posAttr.getX(i)+offsetX,y:posAttr.getZ(i)+offsetY
     }));
+    const mkVert=i=>({
+      idx:i,x:points[i].x,y:points[i].y,
+      px:positions[i*3],py:positions[i*3+1],pz:positions[i*3+2],
+      c:colors?[colors[i*3],colors[i*3+1],colors[i*3+2]]:null,
+      p:paving?paving[i]:0,
+      w:biomeWeight?[biomeWeight[i*4],biomeWeight[i*4+1],biomeWeight[i*4+2],biomeWeight[i*4+3]]:null,
+      s:biomeSurface?biomeSurface[i]:0,
+      n:normals?[normals[i*3],normals[i*3+1],normals[i*3+2]]:null,
+    });
+    const lerpVert=(a,b,t)=>{
+      const l=(u,v)=>u+(v-u)*t;
+      return {
+        idx:-1,x:l(a.x,b.x),y:l(a.y,b.y),
+        px:l(a.px,b.px),py:l(a.py,b.py),pz:l(a.pz,b.pz),
+        c:a.c?[l(a.c[0],b.c[0]),l(a.c[1],b.c[1]),l(a.c[2],b.c[2])]:null,
+        p:l(a.p,b.p),
+        w:a.w?[l(a.w[0],b.w[0]),l(a.w[1],b.w[1]),l(a.w[2],b.w[2]),l(a.w[3],b.w[3])]:null,
+        s:l(a.s,b.s),
+        n:a.n?[l(a.n[0],b.n[0]),l(a.n[1],b.n[1]),l(a.n[2],b.n[2])]:null,
+      };
+    };
+    const commitVert=v=>{
+      if(v.idx>=0)return v.idx;
+      const idx=vertexCount++;
+      positions.push(v.px,v.py,v.pz);
+      if(colors)colors.push(...v.c);
+      if(paving)paving.push(v.p);
+      if(biomeWeight)biomeWeight.push(...v.w);
+      if(biomeSurface)biomeSurface.push(v.s);
+      if(normals){
+        const len=Math.hypot(v.n[0],v.n[1],v.n[2])||1;
+        normals.push(v.n[0]/len,v.n[1]/len,v.n[2]/len);
+      }
+      v.idx=idx;return idx;
+    };
+    const clipHalfPlane=(poly,keepFn,interT)=>{
+      if(poly.length<3)return [];
+      const out=[];
+      for(let k=0;k<poly.length;k++){
+        const a=poly[k],b=poly[(k+1)%poly.length];
+        const ka=keepFn(a),kb=keepFn(b);
+        if(ka)out.push(a);
+        if(ka!==kb)out.push(lerpVert(a,b,interT(a,b)));
+      }
+      return out.length>=3?out:[];
+    };
+    const subtractHole=(poly,h)=>{
+      let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+      for(const v of poly){if(v.x<minX)minX=v.x;if(v.x>maxX)maxX=v.x;if(v.y<minY)minY=v.y;if(v.y>maxY)maxY=v.y;}
+      if(minX>=h[2]-eps||maxX<=h[0]+eps||minY>=h[3]-eps||maxY<=h[1]+eps)return [poly];
+      const pieces=[];
+      let rem=poly;
+      const split=(insideFn,outsideFn,tFn)=>{
+        const out=clipHalfPlane(rem,outsideFn,tFn);
+        if(out.length>=3)pieces.push(out);
+        rem=clipHalfPlane(rem,insideFn,tFn);
+      };
+      split(v=>v.x>=h[0],v=>v.x<=h[0],(a,b)=>(h[0]-a.x)/(b.x-a.x));
+      if(rem.length<3)return pieces;
+      split(v=>v.x<=h[2],v=>v.x>=h[2],(a,b)=>(h[2]-a.x)/(b.x-a.x));
+      if(rem.length<3)return pieces;
+      split(v=>v.y>=h[1],v=>v.y<=h[1],(a,b)=>(h[1]-a.y)/(b.y-a.y));
+      if(rem.length<3)return pieces;
+      split(v=>v.y<=h[3],v=>v.y>=h[3],(a,b)=>(h[3]-a.y)/(b.y-a.y));
+      return pieces;
+    };
+    const triArea=p=>{
+      if(p.length<3)return 0;
+      let area=0;
+      for(let k=1;k<p.length-1;k++){
+        area+=(p[k].x-p[0].x)*(p[k+1].y-p[0].y)-(p[k+1].x-p[0].x)*(p[k].y-p[0].y);
+      }
+      return Math.abs(area);
+    };
+    let appended=false;
     for(let i=0;i<index.length;i+=3){
-      const v0=points[index[i]],v1=points[index[i+1]],v2=points[index[i+2]];
+      const i0=index[i],i1=index[i+1],i2=index[i+2];
+      const v0=points[i0],v1=points[i1],v2=points[i2];
       const minX=Math.min(v0.x,v1.x,v2.x),maxX=Math.max(v0.x,v1.x,v2.x);
       const minY=Math.min(v0.y,v1.y,v2.y),maxY=Math.max(v0.y,v1.y,v2.y);
       const center={x:(v0.x+v1.x+v2.x)/3,y:(v0.y+v1.y+v2.y)/3};
-      // 洞口只要相交就挖空，楼板则须完整覆盖三角形，保住外墙边缘的草地。
-      if(holes.some(h=>minX<h[2]-1e-4&&maxX>h[0]+1e-4&&minY<h[3]-1e-4&&maxY>h[1]+1e-4))continue;
+      // 楼板完整覆盖三角形时挖空，保住外墙边缘的草地。
       if(floors.some(f=>inside(center,f.rect)&&inside(v0,f.rect)&&inside(v1,f.rect)&&inside(v2,f.rect)))continue;
-      keep.push(index[i],index[i+1],index[i+2]);
+      const hitHoles=holes.filter(h=>minX<h[2]-eps&&maxX>h[0]+eps&&minY<h[3]-eps&&maxY>h[1]+eps);
+      if(!hitHoles.length){keep.push(i0,i1,i2);continue;}
+      // 洞口边界改用 2D 多边形差集裁剪，避免奇数边界被 2m 格子多挖出 1m 白缝。
+      if(hitHoles.some(h=>minX>=h[0]-eps&&maxX<=h[2]+eps&&minY>=h[1]-eps&&maxY<=h[3]+eps))continue;
+      let polys=[[mkVert(i0),mkVert(i1),mkVert(i2)]];
+      for(const h of hitHoles){
+        polys=polys.flatMap(poly=>subtractHole(poly,h));
+        if(!polys.length)break;
+      }
+      for(const poly of polys){
+        if(triArea(poly)<1e-6)continue;
+        for(let k=1;k<poly.length-1;k++){
+          const a=poly[0],b=poly[k],c=poly[k+1];
+          const area=(b.x-a.x)*(c.y-a.y)-(c.x-a.x)*(b.y-a.y);
+          if(Math.abs(area)<1e-6)continue;
+          const ia=commitVert(a),ib=commitVert(b),ic=commitVert(c);
+          if(ia!==i0||ib!==i1||ic!==i2)appended=true;
+          keep.push(ia,ib,ic);
+        }
+      }
+    }
+    if(appended){
+      geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+      if(colors)geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+      if(paving)geometry.setAttribute('paving',new THREE.Float32BufferAttribute(paving,1));
+      if(biomeWeight)geometry.setAttribute('biomeWeight',new THREE.Float32BufferAttribute(biomeWeight,4));
+      if(biomeSurface)geometry.setAttribute('biomeSurface',new THREE.Float32BufferAttribute(biomeSurface,1));
+      if(normals)geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
     }
     geometry.setIndex(keep);return mesh;
   }
@@ -564,9 +695,9 @@ export class LayerScene extends WorldScene {
       desired.add(e.id);
       const signature=[e.kind,e.poiKind,e.portalOption?.rewardType,Boolean(e.challengeChest),e.hp<=0,e.active,e.stasis,e.element,
         e.elite,(e.baseMaxHp??e.maxHp)>=100,e.archetype,e.variant,e.phase,e.phaseTwoTriggered,e.spellAffixes?.join(','),e.ward,
-        (e.adaptations||[]).join(','),Boolean(e.boss),Boolean(e.wardShield>0),Boolean(e.shieldBrokenUntil>time),Boolean(e.fuseUntil>time),
-        e.staggerUntil>time,Boolean(e.unlocked),Boolean(e.shattered),Boolean(e.broken),Boolean(e.highlightHint),Boolean(e.burned),
-        Boolean(e.cracked),e.cooldownUntil>time,e.kind==='shadow-core'&&e.shadowUntil>time,this.themeKey].join(':');
+        (e.adaptations||[]).join(','),Boolean(e.boss),Boolean(e.wardShield>0),e.archetype==='shieldbearer'&&Boolean(e.shieldBrokenUntil>time),e.archetype==='spore-bomber'&&Boolean(e.fuseUntil>time),
+        Boolean(e.unlocked),Boolean(e.shattered),Boolean(e.broken),Boolean(e.highlightHint),Boolean(e.burned),
+        Boolean(e.cracked),['bounce-cap','dew-orb'].includes(e.kind)&&e.cooldownUntil>time,e.kind==='shadow-core'&&e.shadowUntil>time,this.themeKey].join(':');
       let entry=this.dynamic.get(e.id);
       if(!entry||entry.signature!==signature){
         if(entry?.ward&&!e.ward&&entry.g.visible){
@@ -593,6 +724,7 @@ export class LayerScene extends WorldScene {
         else if(!['wind-turbine','refract-prism'].includes(e.kind))entry.g.rotation.y=0;
       }
       entry.e=e;entry.g.userData.entity=e;if(entry.g.userData.hp){entry.g.userData.hp.scale.x=Math.max(.01,(e.hp||0)/Math.max(1,e.maxHp||1));entry.g.userData.hp.visible=false;}
+      if(entry.g.userData.isEnemy)toggleStaggerHalo(entry.g,Boolean(e.staggerUntil>time),this);
       if(entry.g.userData.isEnemy||entry.g.userData.releaseOrgans)this.syncOrganAttachments(entry.g,e.hp>0?e.abyssOrgans:null);
       if(entry.g.userData.dewClipPlane)entry.g.userData.dewClipPlane.constant=-(e.z??0)-.004;
       if(entry.g.userData.isEnemy&&!entry.telegraphVisual)this.createTelegraph(entry);
@@ -741,6 +873,7 @@ export class LayerScene extends WorldScene {
 
   render(now,pointer){
     if(this.contextLost)return;
+    this.flushPendingChunks?.(4.5,2);
     this._modelBudget?.flushModelBudgetFrame?.({ renderer: this.renderer, maxTasks: 2, maxTextures: 2, budgetMs: 4.5 });
     if(this.activeView&&this.activeView!=='world'){
       this.subViews?.get(this.activeView)?.(now,pointer,this.renderer);

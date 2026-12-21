@@ -16,7 +16,7 @@ const immediateActions = new Set([
   'save', 'camp', 'upgrade', 'difficulty', 'weapon', 'companion-kind', 'equip', 'unequip', 'equip-chip',
   'delete-skill', 'adopt-manual', 'abyss-boon', 'abyss-boon-reroll', 'overclock', 'relic-choose',
   'relic-equip', 'relic-set', 'station-revert', 'create', 'delete-world', 'enter',
-  'spell-share', 'event-choice',
+  'spell-share', 'trial-spell', 'event-choice',
 ]);
 let simDepsPromise;
 let archiveTouched = false;
@@ -48,8 +48,10 @@ function loadSimDeps() {
     }
 
     // 其余模块在原有浏览器环境中求值。
-    const [ability, manuals, world, store, snapshots, missions, evolution, economy, rootWorld] = await Promise.all([
+    const [ability, trialMod, spellShareMod, manuals, world, store, snapshots, missions, evolution, economy, rootWorld] = await Promise.all([
       import('/sim/ability.mjs'),
+      import('/sim/trial.mjs'),
+      import('/sim/src/spell-share.mjs'),
       import('/sim/src/trial-manuals.mjs'),
       import('/sim/src/world.mjs'),
       import('/sim/src/memory-store.mjs'),
@@ -67,6 +69,11 @@ function loadSimDeps() {
       findSnapshot: snapshots.findSnapshot,
       snapshotGeneration: snapshots.snapshotGeneration,
       initAbilityRuntime: ability.initAbilityRuntime,
+      prepareAbilityRuntime: ability.prepareAbilityRuntime,
+      compileCheckAbility: ability.compileCheckAbility,
+      runWorkshopRangeTrial: trialMod.runWorkshopRangeTrial,
+      trialAbility: trialMod.trialAbility,
+      normalizeSharedSpell: spellShareMod.normalizeSharedSpell,
       setWorldFixtures: world.setWorldFixtures,
       setTrialManuals: manuals.setTrialManuals,
       isMission: missions.isMission,
@@ -477,9 +484,9 @@ async function handleRequest(msg) {
       return { reserved };
     }
     case 'action': {
-      const libSnap = msg.action === 'spell-share' ? engine.captureLibraryState?.() : null;
+      const libSnap = msg.action === 'spell-share' || msg.action === 'trial-spell' ? engine.captureLibraryState?.() : null;
       const { body, archiveDirty, blueprintPoolDirty } = await engine.handleAction(msg.action, msg.data, msg.meta);
-      if (!body.ok) throw Object.assign(new Error(body.error), { status: 404 });
+      if (!body.ok && msg.action !== 'trial-spell') throw Object.assign(new Error(body.error), { status: 404 });
       const prompt = msg.action === 'create' && typeof msg.data?.blueprintPrompt === 'string' && msg.data.blueprintPrompt.trim();
       if (msg.action === 'create' && prompt && body.worldId) {
         pendingBlueprintWorlds.push({ worldId: body.worldId, prompt, targetId: body.blueprintTargetId });
