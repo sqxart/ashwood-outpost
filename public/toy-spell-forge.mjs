@@ -122,6 +122,7 @@ function readLlmContent(response) {
 export function formatForgeErrorReason(detail = '', errorCode = '') {
   const text = String(detail || '');
   if (/魔力预算|总作用超过/.test(text)) return '威力超出魔力预算';
+  if (/未命中前方目标|偏离前方目标/.test(text)) return '弹体未命中前方目标';
   if (/未产生有效伤害|未造成有效/.test(text)) return '未产生有效伤害或效果';
   if (/ops 数组和 memory 对象|JSON|不是合法|缺少 step/.test(text)) return '脚本格式异常';
   if (/位移目标位置不可达|位移坐标无效|位移距离|最多位移/.test(text)) return '位移落点被挡或超距';
@@ -176,7 +177,8 @@ const _fin=v=>typeof v==='number'&&Number.isFinite(v);
 const _els=['fire','wind','lightning','ice','plant','space','shadow'];
 const _okEl=e=>_els.indexOf(e)>=0?e:'fire';
 const _mIn=memory&&typeof memory==='object'&&!Array.isArray(memory)?memory:{};
-const _raw=__awSafeOrig(view,event,_mIn);
+const _vIn=view&&typeof view==='object'?Object.assign({fields:[],markers:[],decoys:[],bolts:[],enemies:[]},view):view;
+const _raw=__awSafeOrig(_vIn,event,_mIn);
 const _mOut=_raw&&_raw.memory&&typeof _raw.memory==='object'&&!Array.isArray(_raw.memory)?Object.assign({},_mIn,_raw.memory):Object.assign({},_mIn);
 const _inOps=_raw&&Array.isArray(_raw.ops)?_raw.ops:[];
 const _hero=view&&view.hero||{x:0,y:0};
@@ -212,6 +214,15 @@ const _cost=(kind,o)=>{
   if(kind==='shift')return 4+Math.hypot((o.x||_hx)-_hx,(o.y||_hy)-_hy)*0.8;
   return 0;
 };
+let _estCount=0,_estTotal=0;
+for(let j=0;j<_inOps.length&&j<20;j++){
+  const s=_inOps[j];if(!s||typeof s!=='object')continue;
+  const sk=s['type'];if(typeof sk!=='string'||(!_t2&&_t2Set[sk]))continue;
+  if(sk==='field'&&typeof s.tag==='string'&&_mOut['_awF_'+s.tag]===1)continue;
+  const ec=_cost(sk,s);
+  if(ec>0){_estCount++;_estTotal+=ec;}
+}
+const _psStep=(_estCount>=2&&_rem>=6&&_estTotal>_rem)?Math.max(0.5,Math.min(_ps,(_rem/_estTotal)*0.92)):_ps;
 const _fitCost=(kind,o,budget,allowMin)=>{
   let c=_cost(kind,o);
   if(c<=budget+0.001)return o;
@@ -238,6 +249,7 @@ const _fitCost=(kind,o,budget,allowMin)=>{
   }
   return null;
 };
+let _cx=_hx,_cy=_hy;
 for(let i=0;i<_inOps.length&&_out.length<20;i++){
   const srcOp=_inOps[i];
   if(!srcOp||typeof srcOp!=='object')continue;
@@ -264,19 +276,20 @@ for(let i=0;i<_inOps.length&&_out.length<20;i++){
     const sp=Math.hypot(vx,vy);if(sp>11.6){vx=vx/sp*11.6;vy=vy/sp*11.6;}
     o.vx=vx;o.vy=vy;
     if(o.vz!==undefined)o.vz=_cl(o.vz,-11.5,11.5,0);
-    if(o.z!==undefined)o.z=_cl(o.z,0,11.5,0.6);
+    if(o.z!==undefined){o.z=_cl(o.z,0,2.8,0.8);if(o.vz!==undefined&&o.vz<-5)o.vz=-5;}
     if(o.worldZ!==undefined)o.worldZ=_cl(o.worldZ,-19,31,0);
     if(o.gravity!==undefined)o.gravity=_cl(o.gravity,0,19.5,0);
-    o.damage=_cl(o.damage*_ps,1,14,6);
+    o.damage=_cl(o.damage*_psStep,1,14,6);
     o.life=_cl(o.life,0.25,_maxLife,2);
     o.radius=_cl(o.radius,0.1,0.4,0.2);
     o.element=_okEl(o.element);
     if(o.collision!==undefined&&o.collision!=='targets'&&o.collision!=='ground')o.collision='targets';
+    if(o.collision==='ground'&&!(o.gravity>0.1))o.collision='targets';
     const fitted=_fitCost(k,o,_rem,_out.length===0);if(!fitted)continue;
     _rem-=_cost(k,fitted);_live++;_out.push(fitted);
   }else if(k==='steer'){
     if(typeof o.tag==='number')o.tag='p'+o.tag;
-    if(typeof o.tag!=='string'||!o.tag)continue;
+    if(typeof o.tag!=='string'||!o.tag||!_usedTags[o.tag])continue;
     let vx=_fin(o.vx)?o.vx:0,vy=_fin(o.vy)?o.vy:0;
     const sp=Math.hypot(vx,vy);if(sp>11.6){vx=vx/sp*11.6;vy=vy/sp*11.6;}
     o.vx=vx;o.vy=vy;if(o.vz!==undefined)o.vz=_cl(o.vz,-11.5,11.5,0);
@@ -297,7 +310,7 @@ for(let i=0;i<_inOps.length&&_out.length<20;i++){
     const bx=_fin(o.x)?o.x:_hx+_ux*2,by=_fin(o.y)?o.y:_hy+_uy*2;
     if(!_isHitPt(bx,by)){const q=_absPt(bx,by,_maxR-0.4);o.x=q.x;o.y=q.y;}
     o.radius=_cl(o.radius,0.3,_maxRad,1.6);
-    o.damage=_cl(o.damage*_ps,1,18,8);
+    o.damage=_cl(o.damage*_psStep,1,18,8);
     if(o.impulse!==undefined)o.impulse=_cl(o.impulse,-3,3,0);
     o.element=_okEl(o.element);
     const fitted=_fitCost(k,o,_rem,_out.length===0);if(!fitted)continue;
@@ -313,27 +326,27 @@ for(let i=0;i<_inOps.length&&_out.length<20;i++){
       o.vx=vx;o.vy=vy;
     }
     if(o.pull!==undefined)o.pull=_cl(o.pull,0,4,0);
-    if(isUpd){_out.push(o);continue;}
     o.radius=_cl(o.radius,0.3,_maxRad,2);
-    o.damage=_cl(o.damage*_ps,1,5,2.5);
+    o.damage=_cl(o.damage*_psStep,1,5,2.5);
     o.duration=_cl(o.duration,0.5,_maxDur,2.5);
     o.element=_okEl(o.element);
+    if(isUpd){_out.push(o);continue;}
     const fitted=_fitCost(k,o,_rem,_out.length===0);if(!fitted)continue;
     _rem-=_cost(k,fitted);if(hasTag)_mOut['_awF_'+o.tag]=1;_out.push(fitted);
   }else if(k==='beam'){
-    let x1=_fin(o.x1)?o.x1:_hx,y1=_fin(o.y1)?o.y1:_hy;
+    let x1=_fin(o.x1)?o.x1:_cx,y1=_fin(o.y1)?o.y1:_cy;
     let x2=_fin(o.x2)?o.x2:x1+_ux*8,y2=_fin(o.y2)?o.y2:y1+_uy*8;
-    const relOrigin=o.x1!==undefined&&o.y1!==undefined&&Math.hypot(x1-_hx,y1-_hy)>2.5&&Math.hypot(x1,y1)<=2.6;
-    if(relOrigin){x1=_hx+x1;y1=_hy+y1;if(Math.hypot(x2-_hx,y2-_hy)>_maxR&&Math.hypot(x2,y2)<=16.5){x2=_hx+x2;y2=_hy+y2;}}
-    else if(Math.hypot(x2-_hx,y2-_hy)>_maxR&&Math.hypot(x2,y2)<=16.5){x2=_hx+x2;y2=_hy+y2;}
-    const d1=Math.hypot(x1-_hx,y1-_hy);if(d1>2.3){x1=_hx+(x1-_hx)/d1*2.3;y1=_hy+(y1-_hy)/d1*2.3;}
+    const relOrigin=o.x1!==undefined&&o.y1!==undefined&&Math.hypot(x1-_cx,y1-_cy)>2.5&&Math.hypot(x1,y1)<=8.5;
+    if(relOrigin){x1=_cx+x1;y1=_cy+y1;if(Math.hypot(x2-_cx,y2-_cy)>_maxR&&Math.hypot(x2,y2)<=16.5){x2=_cx+x2;y2=_cy+y2;}}
+    else if(Math.hypot(x2-_cx,y2-_cy)>_maxR&&Math.hypot(x2,y2)<=16.5){x2=_cx+x2;y2=_cy+y2;}
+    const d1=Math.hypot(x1-_cx,y1-_cy);if(d1>2.3){x1=_cx+(x1-_cx)/d1*2.3;y1=_cy+(y1-_cy)/d1*2.3;}
     if(o.x1!==undefined||o.y1!==undefined){o.x1=x1;o.y1=y1;}
     let dx=x2-x1,dy=y2-y1,len=Math.hypot(dx,dy);
     if(len<0.25){x2=x1+_ux*3;y2=y1+_uy*3;}
     else if(len>_maxR-0.4){const s=(_maxR-0.4)/len;x2=x1+dx*s;y2=y1+dy*s;}
     o.x2=x2;o.y2=y2;
     o.width=_cl(o.width,0.15,0.8,0.25);
-    o.damage=_cl(o.damage*_ps,1,14,8);
+    o.damage=_cl(o.damage*_psStep,1,14,8);
     if(o.push!==undefined)o.push=_cl(o.push,-2,2,0);
     o.element=_okEl(o.element);
     const fitted=_fitCost(k,o,_rem,_out.length===0);if(!fitted)continue;
@@ -349,14 +362,14 @@ for(let i=0;i<_inOps.length&&_out.length<20;i++){
     o.x=_hx+dx/d*td;o.y=_hy+dy/d*td;
     if(_dashOnly||o.mode==='dash')o.mode='dash';
     const fitted=_fitCost(k,o,_rem,_out.length===0);if(!fitted)continue;
-    _rem-=_cost(k,fitted);_shifts++;_out.push(fitted);
+    _rem-=_cost(k,fitted);_shifts++;_cx=fitted.x;_cy=fitted.y;_out.push(fitted);
   }else if(k==='status'){
     if(typeof o.targetId!=='string'||!o.targetId)continue;
     if(typeof o.key!=='string'||!o.key.trim())o.key='st1';
     o.key=o.key.trim().slice(0,32);
     if(o.label!==undefined){if(typeof o.label!=='string'||!o.label.trim())delete o.label;else o.label=o.label.trim().slice(0,32);}
     o.element=_okEl(o.element);
-    if(o.consume!==true){o.damage=_cl(o.damage*_ps,0.1,5,0.5);o.duration=_cl(o.duration,0.1,8,2.5);}
+    if(o.consume!==true){o.damage=_cl(o.damage*_psStep,0.1,5,0.5);o.duration=_cl(o.duration,0.1,8,2.5);}
     const fitted=_fitCost(k,o,_rem);if(!fitted)continue;
     _rem-=_cost(k,fitted);_out.push(fitted);
   }else if(k==='push'){
@@ -372,7 +385,7 @@ for(let i=0;i<_inOps.length&&_out.length<20;i++){
     const fitted=_fitCost(k,o,_rem,_out.length===0);if(!fitted)continue;
     _rem-=_cost(k,fitted);_out.push(fitted);
   }else if(k==='shield'){
-    o.amount=_cl(o.amount*_ps,1,30,12);o.duration=_cl(o.duration,0.5,6,3);
+    o.amount=_cl(o.amount*_psStep,1,30,12);o.duration=_cl(o.duration,0.5,6,3);
     const fitted=_fitCost(k,o,_rem,_out.length===0);if(!fitted)continue;
     _rem-=_cost(k,fitted);_out.push(fitted);
   }else if(k==='end'){
@@ -427,6 +440,17 @@ function patchNumericBounds(source, errorText, tier) {
     next = next.replace(/\{[^{}]*\btype\s*:\s*['"]field['"][^{}]*\}/g, obj =>
       obj.replace(/\bdamage\s*:\s*(\d+(?:\.\d+)?)/, (m, v) => Number(v) > 5 ? 'damage:5' : Number(v) < 1 ? 'damage:1' : m));
   }
+  if (/区域持续超出范围/.test(errorText)) {
+    const maxFieldDur = tier >= 2 ? 4 : 3.8;
+    next = next.replace(/\{[^{}]*\btype\s*:\s*['"]field['"][^{}]*\}/g, obj =>
+      obj.replace(/\bduration\s*:\s*(\d+(?:\.\d+)?)/, (m, v) => {
+        const n = Number(v);
+        if (!Number.isFinite(n)) return m;
+        if (n > maxFieldDur) return `duration:${maxFieldDur}`;
+        if (n < 0.5) return 'duration:0.5';
+        return m;
+      }));
+  }
   if (/作用半径超出范围|标记半径超出范围/.test(errorText)) {
     next = next.replace(/\bradius\s*:\s*(\d+(?:\.\d+)?)/g, (m, v) => Number(v) > maxRadius ? `radius:${maxRadius}` : m);
   }
@@ -478,7 +502,7 @@ function scaleDownSourcePower(source, factor = 0.78) {
 /** 0 Token 语法微修：把对象字面量内误写的 `key=val` 修回 `key:val`（如 `{type:'burst',x=h.x,y=h.y}`）。 */
 function patchObjectAssignSyntax(source) {
   let changed = false;
-  const patched = String(source || '').replace(/\{[^{}]*\}/g, block => {
+  const patched = String(source || '').replace(/\{(?:[^{}]|\{[^{}]*\})*\}/g, block => {
     if (!/\btype\s*:\s*['"]/.test(block)) return block;
     const fixed = block.replace(/([{,]\s*[A-Za-z_$][\w$]*)\s*=(?!=)/g, (m, keyPart) => {
       changed = true;
@@ -489,8 +513,104 @@ function patchObjectAssignSyntax(source) {
   return changed ? patched : null;
 }
 
+const RESERVED_JS_IDS = new Set([
+  'if', 'else', 'for', 'while', 'do', 'return', 'const', 'let', 'var', 'function',
+  'true', 'false', 'null', 'undefined', 'new', 'this', 'typeof', 'void', 'in', 'of',
+  'break', 'continue', 'switch', 'case', 'default', 'try', 'catch', 'finally', 'throw',
+  'view', 'event', 'memory', 'Math', 'Number', 'String', 'Array', 'Object', 'Boolean',
+]);
+
+/** 0 Token 补全严格模式下漏写的变量声明（如 `;a=view.aim` 或 `tick` 裸用 `a`/`h`）。 */
+function patchUndeclaredVar(source, errorText) {
+  const match = /['"]?([A-Za-z_$][\w$]*)['"]?\s+is not defined/.exec(String(errorText || ''));
+  if (!match) return null;
+  const id = match[1];
+  if (!id || RESERVED_JS_IDS.has(id)) return null;
+  const src = String(source || '');
+  const assignRe = new RegExp(`([;{}()\\s])(${id})\\s*=(?!=)`, 'g');
+  let bareChanged = false;
+  const fixedAssign = src.replace(assignRe, (full, p1, p2, offset) => {
+    const before = src.slice(Math.max(0, offset - 12), offset + p1.length);
+    if (/\b(?:const|let|var)\s+$/.test(before)) return full;
+    if (p1 === '(' || p1 === '{') return full;
+    bareChanged = true;
+    return `${p1}let ${p2}=`;
+  });
+  if (bareChanged) return fixedAssign;
+  if (id === 'a' || id === 'h') {
+    const fnRe = /(function\s+(?:__awSafeOrig|step)\s*\(\s*([A-Za-z_$][\w$]*)\s*,[^)]*\)\s*\{)/;
+    const fnMatch = fnRe.exec(src);
+    if (fnMatch) {
+      const vp = fnMatch[2] || 'view';
+      const decl = id === 'a' ? `const a=${vp}.aim;` : `const h=${vp}.hero;`;
+      return src.replace(fnRe, `$1${decl}`);
+    }
+  }
+  return null;
+}
+
+/** 0 Token 降阶改写 T1 法术中误混入的二阶原语：field 转同元素 burst，删去其余二阶原语并在 cast 无输出时补一发爆发。 */
+function downgradeTier2OpsForT1(source, fallbackElement = 'fire') {
+  const src = String(source || '');
+  const validEls = new Set(['fire', 'wind', 'lightning', 'ice', 'plant', 'space', 'shadow']);
+  const el = validEls.has(String(fallbackElement || '').toLowerCase()) ? String(fallbackElement).toLowerCase() : 'fire';
+  let changed = false;
+  let downgraded = false;
+
+  // 1. 将 field 原地降级为 burst（保留 x,y,element，聚怪保留负 impulse，无偏移的 hero 坐标改指 target）
+  let fixed = src.replace(/\{[^{}]*\btype\s*:\s*['"]field['"][^{}]*\}/g, obj => {
+    const xM = /\bx\s*:\s*([^,}]+)/.exec(obj);
+    const yM = /\by\s*:\s*([^,}]+)/.exec(obj);
+    const rM = /\bradius\s*:\s*(\d+(?:\.\d+)?)/.exec(obj);
+    const dM = /\bdamage\s*:\s*(\d+(?:\.\d+)?)/.exec(obj);
+    const pM = /\bpull\s*:\s*(\d+(?:\.\d+)?)/.exec(obj);
+    const eM = /\belement\s*:\s*['"]([a-z]+)['"]/i.exec(obj);
+    let xExpr = xM ? xM[1].trim() : 'view.target.x';
+    let yExpr = yM ? yM[1].trim() : 'view.target.y';
+    if (/^(?:view|v)\.hero\.x$/.test(xExpr) && /^(?:view|v)\.hero\.y$/.test(yExpr)) {
+      const vp = xExpr.startsWith('v.') ? 'v' : 'view';
+      xExpr = `${vp}.target.x`;
+      yExpr = `${vp}.target.y`;
+    }
+    const radius = Math.min(2.8, Math.max(0.3, rM ? Number(rM[1]) : 2));
+    const dmg = Math.min(12, Math.max(4, Math.round((dM ? Number(dM[1]) : 2.5) * 3)));
+    const pull = pM ? Number(pM[1]) : 0;
+    const impulse = pull > 0 ? -Math.min(2, pull) : 0;
+    const opEl = eM && validEls.has(eM[1].toLowerCase()) ? eM[1].toLowerCase() : el;
+    changed = true;
+    downgraded = true;
+    return `{type:'burst',x:${xExpr},y:${yExpr},radius:${radius},damage:${dmg},element:'${opEl}'${impulse ? `,impulse:${impulse}` : ''}}`;
+  });
+
+  // 2. 删除其余二阶专属原语
+  const restRe = /ops\.push\(\s*\{[^{}]*\btype\s*:\s*['"](?:status|push|shield|decoy|shift)['"][^{}]*\}\s*\)\s*;?/g;
+  if (restRe.test(fixed)) {
+    restRe.lastIndex = 0;
+    fixed = fixed.replace(restRe, '');
+    changed = true;
+  }
+  if (!changed) return null;
+
+  // 3. 若源码无任何基础输出原语，或 cast 分支内已无基础输出原语，则在 cast 首行注入一发目标爆发
+  const hasAnyBase = /\btype\s*:\s*['"](?:projectile|beam|burst)['"]/.test(fixed);
+  const castMatch = /(?:if\s*\(\s*(?:event|e)\.type\s*===\s*['"]cast['"]\s*\)\s*\{)([\s\S]*?)(?:\}\s*else\b|\}\s*return\b|\}\s*\})/.exec(fixed);
+  const castHasBase = castMatch ? /\btype\s*:\s*['"](?:projectile|beam|burst)['"]/.test(castMatch[1]) : hasAnyBase;
+  if (!hasAnyBase || !castHasBase) {
+    const fnParam = /function\s+(?:__awSafeOrig|step)\s*\(\s*([A-Za-z_$][\w$]*)/.exec(fixed)?.[1] || 'view';
+    const injectOp = `ops.push({type:'burst',x:${fnParam}.target.x,y:${fnParam}.target.y,radius:2.2,damage:10,element:'${el}',impulse:0.6});`;
+    const castOpenRe = /(if\s*\(\s*(?:event|e)\.type\s*===\s*['"]cast['"]\s*\)\s*\{)/;
+    if (castOpenRe.test(fixed)) {
+      fixed = fixed.replace(castOpenRe, `$1${injectOp}`);
+      downgraded = true;
+    } else {
+      return null;
+    }
+  }
+  return { source: fixed, kind: downgraded ? 'downgrade_t1' : 'strip_t2_ops' };
+}
+
 /**
- * 0 Token 确定性候选自愈器：针对 5 类高频机械错误生成微修候选，零额外大模型调用。
+ * 0 Token 确定性候选自愈器：针对高频机械错误生成微修候选，零额外大模型调用。
  * 返回：{ candidate, kind, progress } 或 null。
  */
 export function healSpellCandidate(candidate, errorText = '', tier = 2) {
@@ -503,6 +623,26 @@ export function healSpellCandidate(candidate, errorText = '', tier = 2) {
     const fixed = patchObjectAssignSyntax(candidate.source);
     if (fixed) {
       return { candidate: { ...candidate, source: fixed }, kind: 'syntax_assign', progress: '自动修正脚本对象语法并重验…' };
+    }
+  }
+
+  // 0.5 严格模式漏写变量声明（如 const h=view.hero;a=view.aim; 或 tick 裸用 a/h）
+  if (/is not defined/.test(err)) {
+    const fixed = patchUndeclaredVar(candidate.source, err);
+    if (fixed) {
+      return { candidate: { ...candidate, source: fixed }, kind: 'undeclared_var', progress: '自动补全变量声明并重验…' };
+    }
+  }
+
+  // 0.6 T1 误混入二阶原语：field 降级为 burst 并移除超阶附加原语，确保 cast 有合法基础输出
+  if (tier < 2 && /原语\s+\w+\s+需要二阶法术/.test(err)) {
+    const downgraded = downgradeTier2OpsForT1(candidate.source, candidate.element);
+    if (downgraded) {
+      return {
+        candidate: { ...candidate, source: downgraded.source },
+        kind: downgraded.kind,
+        progress: downgraded.kind === 'downgrade_t1' ? '自动转为一阶等价爆发并重验…' : '自动移除超阶附加原语并重验…',
+      };
     }
   }
 
@@ -560,7 +700,7 @@ export function healSpellCandidate(candidate, errorText = '', tier = 2) {
 
   // 5. 兜底 0 Token 运行时安全规整壳（重复/数字 tag、相对坐标误写、弹量超限、偏移/半径/射程/位移撞墙等）
   const isAlreadyWrapped = String(candidate.source || '').includes('__awSafeOrig');
-  if (!isAlreadyWrapped && /超出范围|光束长度|速度|重复|标记必须唯一|同时维持|同时最多|位移|作用中心|起点须在身边|位置超出|ops 数组和 memory 对象|需要二阶|类型|未产生有效伤害|未造成有效|invalid|未通过/i.test(err)) {
+  if (!isAlreadyWrapped && /超出范围|光束长度|速度|重复|标记必须唯一|同时维持|同时最多|位移|作用中心|起点须在身边|位置超出|ops 数组和 memory 对象|需要二阶|类型|未产生有效伤害|未造成有效|未命中前方目标|总伤害 0|cannot read property|TypeError|undefined|invalid|未通过/i.test(err)) {
     const preferDash = /位移目标位置不可达/.test(err);
     const wrapped = wrapStepWithSafeClamps(candidate.source, {
       tier,
@@ -580,7 +720,7 @@ export function healSpellCandidate(candidate, errorText = '', tier = 2) {
 }
 
 /**
- * 执行最多 2 轮 `toy.llmChat` 自由造法（硬上限 2 轮，每轮失败最多追加 2 次 0 Token 确定性自愈重验）。
+ * 执行最多 2 轮 `toy.llmChat` 自由造法（硬上限 2 轮，每轮失败最多追加 3 次 0 Token 确定性自愈重验）。
  * 返回：{ ok, entry, spell, rounds, summary } 或 { ok:false, errorCode, errorMessage, detail, reasonHint, canFallbackOffline:true, rounds }
  */
 export async function forgeToyAiSpell({
@@ -671,11 +811,11 @@ export async function forgeToyAiSpell({
     const firstError = trialRes?.errorSummary || (trialRes?.errors || []).join('；') || trialRes?.error || '自动校验未通过';
     lastError = firstError;
 
-    // 0 Token 确定性自愈闭环（每轮最多 2 次不同微修，不额外消耗模型轮次）
+    // 0 Token 确定性自愈闭环（每轮最多 3 次不同微修，不额外消耗模型轮次）
     let current = candidate;
     let roundError = firstError;
     const seen = new Set([`${current.manaCost}|${current.source}`]);
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       const healed = healSpellCandidate(current, roundError, tier);
       if (!healed) break;
       const sig = `${healed.candidate.manaCost}|${healed.candidate.source}`;

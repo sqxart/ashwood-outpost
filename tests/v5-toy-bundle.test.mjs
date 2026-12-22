@@ -279,20 +279,63 @@ test('探针 ZIP 根目录、体积、WASM 运算及门禁拒绝违规资源', a
   }
 });
 
-test('正式包通过预检，所有模型及模拟资源可从纯静态子路径读取', async t => {
+test('正式包通过预检，内容哈希确定且所有模型及模拟资源可从纯静态子路径读取', async t => {
   const { outDir, zipPath } = buildToyBundle({ outDir: temp(t) });
+  const second = buildToyBundle({ outDir: temp(t), skipZip: true });
   assert.ok(verifyToyBundle(outDir, zipPath));
   assert.ok(statSync(zipPath).size <= 50 * 1024 * 1024);
   const entries = listZipEntries(readFileSync(zipPath));
+  const findHashed = logical => {
+    const ext = extname(logical);
+    const dir = logical.includes('/') ? logical.slice(0, logical.lastIndexOf('/') + 1) : '';
+    const stem = logical.slice(dir.length, -ext.length);
+    const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`^${esc(dir)}${esc(stem)}\\.[0-9a-f]{8}${esc(ext)}$`);
+    return entries.find(e => re.test(e)) || null;
+  };
   assert.ok(entries.includes('index.html'));
   assert.deepEqual(entries.filter(name => !extname(name) || extname(name).toLowerCase() === '.mjs'), []);
   assert.ok(entries.includes('vendor/three/LICENSE.txt'));
   assert.ok(statSync(join(outDir, 'index.html')).size <= 1048576);
   const read = file => readFileSync(join(outDir, file), 'utf8');
-  assert.match(read('index.html'), /<script type="module" src="\.\/app\.js">/);
-  assert.match(read('local-sim-transport.js'), /workerUrl = '\.\/local-sim-worker\.js'/);
-  assert.match(read('local-sim-worker.js'), /import\('\.\/sim\/src\/world\.js'\)/);
-  assert.match(read('quickjs-browser-loader.js'), /import\(`\$\{resolvedBase\}\/core\/index\.js`\)/);
+  const appJs = findHashed('app.js');
+  const styleCss = findHashed('style.css');
+  const mobileCss = findHashed('mobile.css');
+  const themeCss = findHashed('assets/outpost-theme.css');
+  const transportJs = findHashed('local-sim-transport.js');
+  const workerJs = findHashed('local-sim-worker.js');
+  const worldJs = findHashed('sim/src/world.js');
+  const generatorJs = findHashed('shared/generator.js');
+  const workshopFile = findHashed('workshop-ui.js');
+  const toyBridgeJs = findHashed('toy-bridge.js');
+  const toyForgeJs = findHashed('toy-spell-forge.js');
+  const plazaPrefsJs = findHashed('plaza-prefs.js');
+  const spellCardJs = findHashed('spell-codex-card.js');
+  const sceneJs = findHashed('scene.js');
+  const layerSceneJs = findHashed('layer-scene.js');
+  const understoryJs = findHashed('woodland-understory.js');
+  const monsterCatalogJs = findHashed('sim/public/monster-catalog.js');
+  for (const h of [appJs, styleCss, mobileCss, themeCss, transportJs, workerJs, worldJs, generatorJs,
+    workshopFile, toyBridgeJs, toyForgeJs, plazaPrefsJs, spellCardJs, sceneJs, layerSceneJs, understoryJs, monsterCatalogJs]) {
+    assert.ok(h, '缺少预期带内容哈希的资源');
+  }
+  // 验证两次构建哈希完全一致，且稳定资产不带哈希
+  for (const logical of ['app.js', 'style.css', 'mobile.css', 'assets/outpost-theme.css', 'local-sim-worker.js', 'workshop-ui.js']) {
+    const firstFile = findHashed(logical);
+    assert.ok(existsSync(join(second.outDir, firstFile)), `二次构建哈希漂移: ${firstFile}`);
+  }
+  assert.ok(entries.includes('vendor/three/three.module.js'));
+  assert.ok(entries.includes('assets/fonts/Saira.ttf'));
+  assert.ok(entries.includes('sim/vendor/quickjs/core/index.js'));
+  assert.ok(entries.includes('sim/vendor/quickjs/release-sync/emscripten-module.wasm'));
+  assert.ok(entries.includes('assets/codex/spells-v1.json'));
+  assert.ok(read('index.html').includes(`<script type="module" src="./${appJs}">`));
+  assert.ok(read('index.html').includes(`href="./${styleCss}"`));
+  assert.ok(read('index.html').includes(`href="./${mobileCss}"`));
+  assert.ok(read('index.html').includes(`href="./${themeCss}"`));
+  assert.ok(read(transportJs).includes(`workerUrl = './${workerJs}'`));
+  assert.ok(read(workerJs).includes(`import('./${worldJs}')`));
+  assert.match(read(findHashed('quickjs-browser-loader.js')), /import\(`\$\{resolvedBase\}\/core\/index\.js`\)/);
   const manifest = JSON.parse(read('assets/models/manifest.json'));
   const models = Object.values(manifest.slots).map(slot => slot.url).filter(Boolean);
   assert.equal(models.length, 94);
@@ -300,10 +343,10 @@ test('正式包通过预检，所有模型及模拟资源可从纯静态子路�
   for (const name of entries.filter(name => name.startsWith('sim/vendor/quickjs/') && name.endsWith('.js'))) {
     assert.doesNotMatch(read(name), /['"]@jitl\//);
   }
-  assert.match(read('shared/generator.js'), /from '\.\.\/monster-catalog\.js'/);
-  const workshopJs = read('workshop-ui.js');
-  for (const spec of ["'./toy-spell-forge.js'", "'./plaza-prefs.js'", "'./spell-codex-card.js'"]) {
-    assert.ok(workshopJs.includes(spec), `workshop-ui.js 缺少相对导入 ${spec}`);
+  assert.match(read(generatorJs), /from '\.\.\/monster-catalog\.[0-9a-f]{8}\.js'/);
+  const workshopJs = read(workshopFile);
+  for (const spec of [toyForgeJs, plazaPrefsJs, spellCardJs]) {
+    assert.ok(workshopJs.includes(`'./${spec}'`), `${workshopFile} 缺少哈希相对导入 ./${spec}`);
   }
   assert.doesNotMatch(workshopJs, /['"]\/(?:toy-spell-forge|plaza-prefs|spell-codex-card)\.js['"]/);
   const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.txt': 'text/plain',
@@ -317,10 +360,10 @@ test('正式包通过预检，所有模型及模拟资源可从纯静态子路�
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}${prefix}`;
-  for (const file of ['index.html', 'assets/outpost-theme.css', 'assets/fonts/Saira.ttf', 'mobile.css', 'app.js',
-    'toy-bridge.js', 'toy-spell-forge.js', 'plaza-prefs.js', 'spell-codex-card.js',
-    'vendor/three/three.module.js', 'vendor/three/LICENSE.txt', 'local-sim-worker.js', 'sim/src/world.js', 'shared/generator.js',
-    'scene.js', 'layer-scene.js', 'woodland-understory.js', 'sim/public/monster-catalog.js',
+  for (const file of ['index.html', themeCss, 'assets/fonts/Saira.ttf', mobileCss, appJs,
+    toyBridgeJs, toyForgeJs, plazaPrefsJs, spellCardJs,
+    'vendor/three/three.module.js', 'vendor/three/LICENSE.txt', workerJs, worldJs, generatorJs,
+    sceneJs, layerSceneJs, understoryJs, monsterCatalogJs,
     'sim/fixtures/trial-manuals.json', 'sim/vendor/quickjs/core/index.js',
     'sim/vendor/quickjs/release-sync/emscripten-module.wasm', 'assets/models/manifest.json', models[0]]) {
     const response = await fetch(new URL(file, base));

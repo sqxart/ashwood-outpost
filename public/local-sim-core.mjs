@@ -315,14 +315,23 @@ export function createLocalSimEngine(deps, options = {}) {
               restoreAt: 0.5,
             })
             : { passed: range.ok, errors: range.errors || [] };
-          const sum = range.summary || {};
+          const sum = {
+            ...(range.summary || {}),
+            maxHeroShield: range.metrics?.maxHeroShield ?? 0,
+            totalSpawned: range.metrics?.totalSpawned ?? 0,
+            groundImpacts: range.metrics?.groundImpacts ?? 0,
+          };
+          const hasWorldConstruct = /\btype\s*:\s*['"](?:decoy|field)['"]/.test(spell.source || '');
+          const aimMissed = (sum.totalSpawned || 0) > 0 && (sum.totalDamage || 0) <= 0 && (sum.groundImpacts || 0) === 0
+            && (sum.heroShield || 0) <= 0 && (sum.maxHeroShield || 0) <= 0 && (sum.heroDistanceMoved || 0) <= 0.2 && !hasWorldConstruct;
           const hasEffect = (sum.totalDamage || 0) > 0 || (sum.heroShield || 0) > 0
-            || (range.metrics?.maxHeroShield || 0) > 0
-            || (sum.heroDistanceMoved || 0) > 0.2 || (range.metrics?.totalSpawned || 0) > 0;
+            || (sum.maxHeroShield || 0) > 0 || (sum.heroDistanceMoved || 0) > 0.2
+            || (sum.groundImpacts || 0) > 0 || hasWorldConstruct;
           const errors = [...new Set([
             ...(range.errors || []),
             ...(restore.errors || []),
-            ...(!hasEffect && range.ok ? ['法术试演未产生有效伤害、护盾、位移或弹体'] : []),
+            ...(aimMissed && range.ok ? ['发射的弹体未命中前方目标（总伤害 0）'] : []),
+            ...(!hasEffect && !aimMissed && range.ok ? ['法术试演未产生有效伤害、护盾、位移或构筑'] : []),
           ])];
           const ok = Boolean(range.ok && restore.passed && hasEffect && !errors.length);
           const errorSummary = errors.join('；').slice(0, 600);

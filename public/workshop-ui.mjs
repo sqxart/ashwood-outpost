@@ -58,10 +58,13 @@ async function loadToyBridgeModule() {
   toyBridgeModulePromise ??= import('./toy-bridge.mjs');
   return toyBridgeModulePromise;
 }
+const PRESET_CREATOR_TITLES = ['前哨构筑师', '灰林行者', '星火术士', '裂隙秘术师', '秘境游侠', '深渊织法者'];
 function resolveCardCreatorLabel(spell, prefs = readLocalPlazaPrefsSync()) {
   const inherent = cleanCreatorLabel(spell?.creator?.label);
   if (inherent && inherent !== '前哨构筑师') return inherent;
-  return cleanCreatorLabel(prefs?.creatorLabel) || '前哨构筑师';
+  const saved = cleanCreatorLabel(prefs?.creatorLabel);
+  if (prefs?.creatorSource === 'bilibili' && saved) return saved;
+  return PRESET_CREATOR_TITLES.includes(saved) ? saved : '前哨构筑师';
 }
 function writeLocalPlazaPrefsFallback(patch = {}) {
   const cur = readLocalPlazaPrefsSync();
@@ -450,18 +453,11 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       authorRow.className = 'spell-share-author-row';
       const authorLabel = doc.createElement('label');
       authorLabel.className = 'spell-share-author-label';
-      authorLabel.setAttribute('for', 'spellShareAuthorInput');
+      authorLabel.setAttribute('for', 'spellShareTitleSelect');
       authorLabel.textContent = '署名';
-      const authorInput = doc.createElement('input');
-      authorInput.id = 'spellShareAuthorInput';
-      authorInput.type = 'text';
-      authorInput.maxLength = 16;
-      authorInput.placeholder = '前哨构筑师';
-      const authorApplyBtn = doc.createElement('button');
-      authorApplyBtn.id = 'spellShareAuthorApplyBtn';
-      authorApplyBtn.type = 'button';
-      authorApplyBtn.className = 'small-btn';
-      authorApplyBtn.textContent = '应用';
+      const titleSelect = doc.createElement('select');
+      titleSelect.id = 'spellShareTitleSelect';
+      titleSelect.className = 'spell-share-title-select';
       const syncBiliBtn = doc.createElement('button');
       syncBiliBtn.id = 'spellShareSyncBiliBtn';
       syncBiliBtn.type = 'button';
@@ -476,7 +472,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       const anonText = doc.createElement('span');
       anonText.textContent = '匿名';
       anonWrap.append(anonCheck, anonText);
-      authorRow.append(authorLabel, authorInput, authorApplyBtn, syncBiliBtn, anonWrap);
+      authorRow.append(authorLabel, titleSelect, syncBiliBtn, anonWrap);
 
       const codeWrap = doc.createElement('label');
       codeWrap.className = 'spell-share-code-wrap';
@@ -529,8 +525,30 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
 
       dialog.append(head, canvas, authorRow, codeWrap, ops, status, note);
       (doc.body ?? doc.getElementById('hubWorkshop'))?.append?.(dialog);
-      shareDialogState = { dialog, canvas, authorRow, authorInput, authorApplyBtn, syncBiliBtn, anonCheck, codeInput, status, saveBtn, shareBtn, spell: null, shareCode: '' };
+      shareDialogState = { dialog, canvas, authorRow, titleSelect, syncBiliBtn, anonCheck, codeInput, status, saveBtn, shareBtn, spell: null, shareCode: '' };
     }
+    const syncTitleSelectOptions = (activePrefs = readLocalPlazaPrefsSync()) => {
+      const sel = shareDialogState.titleSelect;
+      if (!sel) return;
+      const options = [];
+      const savedLabel = cleanCreatorLabel(activePrefs?.creatorLabel);
+      const isBili = activePrefs?.creatorSource === 'bilibili' && Boolean(savedLabel);
+      if (isBili) {
+        options.push({ value: `bili:${savedLabel}`, text: `B站昵称：${savedLabel}` });
+      }
+      for (const title of PRESET_CREATOR_TITLES) {
+        options.push({ value: `preset:${title}`, text: title });
+      }
+      sel.replaceChildren(...options.map(item => {
+        const opt = doc.createElement('option');
+        opt.value = item.value;
+        opt.textContent = item.text;
+        return opt;
+      }));
+      sel.value = isBili
+        ? `bili:${savedLabel}`
+        : `preset:${PRESET_CREATOR_TITLES.includes(savedLabel) ? savedLabel : '前哨构筑师'}`;
+    };
     const redrawShareCard = (overridePrefs = null) => {
       const activePrefs = overridePrefs ?? readLocalPlazaPrefsSync();
       cardMod?.renderSpellCardCanvas?.(shareDialogState.canvas, shareDialogState.spell, {
@@ -541,7 +559,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     };
     const commitAuthorLabel = async (rawValue, source = 'custom') => {
       const cleaned = cleanCreatorLabel(rawValue);
-      if (cleaned) {
+      if (cleaned && source === 'bilibili') {
         try {
           const { checkContentGuard } = await loadContentGuard();
           const guard = checkContentGuard(cleaned, { field: '作者署名' });
@@ -560,31 +578,30 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
           }
         }
       }
-      const next = writeLocalPlazaPrefsFallback({ creatorLabel: cleaned, creatorSource: cleaned ? source : '' });
+      const resolvedLabel = source === 'bilibili'
+        ? cleaned
+        : (PRESET_CREATOR_TITLES.includes(cleaned) ? cleaned : '前哨构筑师');
+      const next = writeLocalPlazaPrefsFallback({ creatorLabel: resolvedLabel, creatorSource: resolvedLabel ? source : '' });
       void loadPlazaPrefs().then(m => m.savePlazaPrefs({ creatorLabel: next.creatorLabel, creatorSource: next.creatorSource })).catch(() => {});
-      if (shareDialogState.authorInput) shareDialogState.authorInput.value = next.creatorLabel;
+      syncTitleSelectOptions(next);
       const hallAnon = $('plazaPrefAnon');
       if (hallAnon) hallAnon.checked = next.defaultAnonymous;
       redrawShareCard(next);
-      shareDialogState.status.textContent = cleaned
-        ? (source === 'bilibili' ? `已同步 B 站昵称「${cleaned}」` : `已更新署名为「${cleaned}」`)
+      shareDialogState.status.textContent = resolvedLabel
+        ? (source === 'bilibili' ? `已同步 B 站昵称「${resolvedLabel}」` : `已切换署名为「${resolvedLabel}」`)
         : '已恢复默认署名「前哨构筑师」';
       return true;
     };
     const inherentAuthor = cleanCreatorLabel(skill?.creator?.label);
     const lockPresetAuthor = Boolean(inherentAuthor && inherentAuthor !== '前哨构筑师');
     if (shareDialogState.authorRow) shareDialogState.authorRow.hidden = lockPresetAuthor;
-    if (shareDialogState.authorInput) {
-      shareDialogState.authorInput.value = readLocalPlazaPrefsSync().creatorLabel;
-      shareDialogState.authorInput.onkeydown = e => {
-        if (e.key === 'Enter') {
-          e.preventDefault?.();
-          void commitAuthorLabel(shareDialogState.authorInput.value, 'custom');
-        }
+    if (shareDialogState.titleSelect) {
+      syncTitleSelectOptions(readLocalPlazaPrefsSync());
+      shareDialogState.titleSelect.onchange = () => {
+        const val = String(shareDialogState.titleSelect.value || '');
+        if (val.startsWith('bili:')) void commitAuthorLabel(val.slice(5), 'bilibili');
+        else if (val.startsWith('preset:')) void commitAuthorLabel(val.slice(7), 'custom');
       };
-    }
-    if (shareDialogState.authorApplyBtn) {
-      shareDialogState.authorApplyBtn.onclick = () => void commitAuthorLabel(shareDialogState.authorInput?.value || '', 'custom');
     }
     if (shareDialogState.anonCheck) {
       shareDialogState.anonCheck.checked = readLocalPlazaPrefsSync().defaultAnonymous;
@@ -1013,7 +1030,15 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       resultBar.replaceChildren(msg, tryBtn, equipBtn, cardBtn);
     };
 
-    const SPELL_IDEAS = [
+    const SPELL_IDEAS_T1 = [
+      '朝前方射出三道追踪冰刃，命中后原地爆炸',
+      '向周围甩出一圈旋转火球，碰到敌人就炸开',
+      '射出一道贯穿直线的冰霜激光，减速路径上的所有敌人',
+      '朝前方抛出一枚高爆火弹，落地引发火焰冲击',
+      '放出四把环绕身边的风刃飞剑，自动切割靠近的敌人',
+      '在目标脚下召唤雷霆轰炸，把敌人往中心聚拢',
+    ];
+    const SPELL_IDEAS_T2 = [
       '朝前方射出三道追踪冰刃，命中后原地爆炸',
       '向周围甩出一圈旋转火球，碰到敌人就炸开',
       '在前方放一个拉扯敌人的雷电旋涡，顺便给自己套个护盾',
@@ -1027,11 +1052,12 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     const rollIdeaBtn = $('rollIdeaBtn');
     if (rollIdeaBtn) {
       rollIdeaBtn.onclick = () => {
-        let idx = Math.floor(Math.random() * SPELL_IDEAS.length);
-        if (idx === lastIdeaIndex) idx = (idx + 1) % SPELL_IDEAS.length;
+        const pool = resolveTier() >= 2 ? SPELL_IDEAS_T2 : SPELL_IDEAS_T1;
+        let idx = Math.floor(Math.random() * pool.length);
+        if (idx === lastIdeaIndex) idx = (idx + 1) % pool.length;
         lastIdeaIndex = idx;
         if (reqInput) {
-          reqInput.value = SPELL_IDEAS[idx];
+          reqInput.value = pool[idx];
           reqInput.focus?.();
         }
         fallbackBar.hidden = true;

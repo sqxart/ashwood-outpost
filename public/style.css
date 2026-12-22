@@ -1752,7 +1752,7 @@ body.v4-minimal-hud .v4-quick-secondary,
 .spell-share-author-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 6px; font-size: 12px; }
 .spell-share-author-row[hidden] { display: none !important; }
 .spell-share-author-label { font-weight: 700; white-space: nowrap; }
-.spell-share-author-row input[type="text"] { flex: 1 1 110px; min-width: 96px; min-height: 30px; padding: 3px 7px; border: 1px solid var(--aw-ink); font-size: 13px; box-sizing: border-box; }
+.spell-share-author-row select { flex: 1 1 130px; min-width: 112px; min-height: 30px; padding: 3px 7px; border: 1px solid var(--aw-ink); background: #fff; color: var(--aw-ink); font-size: 13px; box-sizing: border-box; }
 .spell-share-author-row .small-btn { min-height: 30px; padding: 3px 9px; font-size: 12px; line-height: 1.2; font-weight: 700; border: 1px solid var(--aw-ink); background: #fff; color: var(--aw-ink); cursor: pointer; clip-path: none; white-space: nowrap; }
 .spell-share-author-row .small-btn:disabled { opacity: 0.55; cursor: wait; }
 .spell-share-anon-wrap { display: inline-flex; align-items: center; gap: 4px; margin: 0; font-weight: 700; white-space: nowrap; cursor: pointer; }

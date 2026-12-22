@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +12,8 @@ const rootStaticAsset = /(['"`])\/(?!\/)([a-zA-Z0-9_./-]+\.(?:m?js|css|json|wasm
 const externalUrl = /https?:\/\/[^'"`\s<>)]+/gi;
 const textFile = /\.(?:html?|css|m?js|json)$/i;
 const moduleReference = /(['"`])((?![a-z][a-z\d+.-]*:|\/\/)[^'"`\s<>?#]+)\.mjs([?#][^'"`\s<>]*)?\1/gi;
+const relAssetRef = /(['"`])((?:\.\.?\/)[^'"`\s<>?#]+\.(?:js|css))([?#][^'"`\s<>]*)?\1/gi;
+const HASH_SUFFIX_RE = /\.[0-9a-f]{8}(?=\.(?:js|css)$)/i;
 const TOY_ALLOWED_EXTENSIONS = new Set([
   '.html', '.htm', '.css', '.js', '.json', '.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.ico',
   '.woff2', '.woff', '.ttf', '.eot', '.mp3', '.wav', '.ogg', '.m4a', '.mp4', '.webm', '.wasm', '.glb', '.txt',
@@ -170,6 +173,105 @@ function checkRootStaticAsset(name, text) {
   if (absoluteStatic) throw new Error(`${name} 含根绝对静态资源路径 ${absoluteStatic[0]}`);
 }
 
+function shouldHashAsset(name) {
+  const normalized = name.replaceAll('\\', '/');
+  return !isVendorPath(normalized) && /\.(?:js|css)$/i.test(normalized);
+}
+
+function resolveLogicalAsset(names, logicalPath) {
+  const normalized = logicalPath.replaceAll('\\', '/');
+  if (names.has(normalized)) return normalized;
+  const ext = extname(normalized);
+  if (!/\.(?:js|css)$/i.test(ext)) return null;
+  const dir = posix.dirname(normalized);
+  const stem = posix.basename(normalized, ext);
+  const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const prefix = dir === '.' ? '' : `${escape(dir)}/`;
+  const re = new RegExp(`^${prefix}${escape(stem)}\\.[0-9a-f]{8}${escape(ext)}$`, 'i');
+  for (const candidate of names) if (re.test(candidate)) return candidate;
+  return null;
+}
+
+function hashDigest(input) {
+  return createHash('sha256').update(input).digest('hex').slice(0, 8);
+}
+
+function applyContentHashes(entries) {
+  const rawHash = new Map();
+  for (const [name, data] of entries) {
+    if (shouldHashAsset(name)) rawHash.set(name, hashDigest(data));
+  }
+  const adj = new Map();
+  for (const [name, data] of entries) {
+    if (name !== 'index.html' && !shouldHashAsset(name)) continue;
+    const text = typeof data === 'string' ? data : data.toString('utf8');
+    const deps = [];
+    const fromDir = posix.dirname(name);
+    for (const m of text.matchAll(relAssetRef)) {
+      const target = posix.normalize(posix.join(fromDir, m[2]));
+      if (rawHash.has(target)) deps.push(target);
+    }
+    adj.set(name, deps);
+  }
+  const renameMap = new Map();
+  for (const file of rawHash.keys()) {
+    const visited = new Set([file]);
+    const queue = [file];
+    while (queue.length) {
+      const cur = queue.shift();
+      for (const next of adj.get(cur) || []) {
+        if (!visited.has(next)) { visited.add(next); queue.push(next); }
+      }
+    }
+    const ordered = [...visited].sort();
+    const merkle = hashDigest(ordered.map(u => `${u}:${rawHash.get(u)}`).join('\n'));
+    const dir = posix.dirname(file);
+    const ext = extname(file);
+    const stem = posix.basename(file, ext);
+    const hashed = dir === '.' ? `${stem}.${merkle}${ext}` : `${dir}/${stem}.${merkle}${ext}`;
+    renameMap.set(file, hashed);
+  }
+  const result = new Map();
+  for (const [name, data] of entries) {
+    const finalName = renameMap.get(name) ?? name;
+    if (name === 'index.html' || shouldHashAsset(name)) {
+      const fromDir = posix.dirname(name);
+      const text = typeof data === 'string' ? data : data.toString('utf8');
+      const rewritten = text.replace(relAssetRef, (full, quote, ref, suffix = '') => {
+        const target = posix.normalize(posix.join(fromDir, ref));
+        const mapped = renameMap.get(target);
+        if (!mapped) return full;
+        let relNew = posix.relative(fromDir, mapped);
+        if (!relNew.startsWith('.')) relNew = `./${relNew}`;
+        return `${quote}${relNew}${suffix}${quote}`;
+      });
+      result.set(finalName, rewritten);
+    } else {
+      result.set(finalName, data);
+    }
+  }
+  return result;
+}
+
+function checkRelativeAssetLinks(name, text, allNames) {
+  const cleaned = text
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '')
+    .replace(/import\.meta\.url\.startsWith\(['"]file:['"]\)\s*\?\s*(['"`])[^'"`]+\1/g, '""');
+  const fromDir = posix.dirname(name);
+  for (const m of cleaned.matchAll(relAssetRef)) {
+    const ref = m[2];
+    if (ref.includes('local-ollama-bridge')) continue;
+    // shared/generator 在浏览器主线程无 process.versions.node，不会进入 trial-courtyards 分支。
+    if (name.startsWith('shared/generator.') && ref === './trial-courtyards.js') continue;
+    const target = posix.normalize(posix.join(fromDir, ref));
+    if (target.startsWith('..')) continue;
+    if (!allNames.has(target)) {
+      throw new Error(`${name} 引用了不存在的资源 ${ref} (${target})`);
+    }
+  }
+}
+
 export function verifyToyBundle(dir, zipPath, { probe = false } = {}) {
   const index = readFileSync(join(dir, 'index.html'));
   if (index.length > 1048576) throw new Error('入口页面超过 1 MB');
@@ -189,9 +291,13 @@ export function verifyToyBundle(dir, zipPath, { probe = false } = {}) {
       names.add(name);
     }
     if (!names.has('index.html')) throw new Error('ZIP 根目录缺少入口页面');
-    if (!probe) for (const name of requiredGameFiles) if (!names.has(name)) throw new Error(`ZIP 缺少 ${name}`);
+    if (!probe) for (const name of requiredGameFiles) {
+      if (!resolveLogicalAsset(names, name)) throw new Error(`ZIP 缺少 ${name}`);
+    }
   }
-  for (const name of walk(dir)) {
+  const allFiles = walk(dir);
+  const allNames = new Set(allFiles);
+  for (const name of allFiles) {
     checkToyExtension(name);
     if (!textFile.test(name)) continue;
     const text = readFileSync(join(dir, name), 'utf8');
@@ -201,6 +307,9 @@ export function verifyToyBundle(dir, zipPath, { probe = false } = {}) {
     checkRootStaticAsset(name, text);
     if (/<iframe/i.test(text)) throw new Error(`${name} 含内嵌页面`);
     for (const [value] of text.matchAll(externalUrl)) if (!allowedUrl(value)) throw new Error(`${name} 含站外地址 ${value}`);
+    if (!probe && (name === 'index.html' || shouldHashAsset(name))) {
+      checkRelativeAssetLinks(name, text, allNames);
+    }
   }
   if (!probe) {
     const html = index.toString();
@@ -208,11 +317,15 @@ export function verifyToyBundle(dir, zipPath, { probe = false } = {}) {
     const manifest = readFileSync(join(dir, 'assets/models/manifest.json'), 'utf8');
     if (manifest.includes('"/assets/')) throw new Error('模型清单含绝对路径');
     for (const name of requiredGameFiles) {
-      if (!statSync(join(dir, name), { throwIfNoEntry: false })?.isFile()) throw new Error(`正式包缺少 ${name}`);
+      const actual = resolveLogicalAsset(allNames, name);
+      if (!actual || !statSync(join(dir, actual), { throwIfNoEntry: false })?.isFile()) throw new Error(`正式包缺少 ${name}`);
     }
-    if (!readFileSync(join(dir, 'toy-bridge.js'), 'utf8').includes('checkInputSafety')) throw new Error('正式包缺少输入安全检测接入');
-    if (walk(dir).some(name => /local-ollama-bridge/i.test(name))) throw new Error('正式包禁止包含 local-ollama-bridge');
-    for (const name of walk(dir)) {
+    const toyBridgeFile = resolveLogicalAsset(allNames, 'toy-bridge.js');
+    if (!toyBridgeFile || !readFileSync(join(dir, toyBridgeFile), 'utf8').includes('checkInputSafety')) {
+      throw new Error('正式包缺少输入安全检测接入');
+    }
+    if (allFiles.some(name => /local-ollama-bridge/i.test(name))) throw new Error('正式包禁止包含 local-ollama-bridge');
+    for (const name of allFiles) {
       if (!/\.(?:html?|css|js|json)$/i.test(name) || name.startsWith('vendor/')) continue;
       const text = readFileSync(join(dir, name), 'utf8');
       if (/\b(?:localhost|127\.0\.0\.1|11434|ollama)\b/i.test(text)) throw new Error(`${name} 含本地回环地址或本机模型字面量`);
@@ -268,7 +381,7 @@ export function buildToyBundle(options = {}) {
     ['core', 'quickjs-emscripten-core', ['index.mjs', 'chunk-V2S4ZYJR.mjs', 'chunk-TAV5CUKK.mjs', 'module-ES6BEMUI.mjs', 'module-asyncify-2EFITU5U.mjs']],
     ['release-sync', '@jitl/quickjs-wasmfile-release-sync', ['emscripten-module.browser.mjs', 'emscripten-module.wasm', 'ffi.mjs', 'index.mjs']],
   ]) for (const file of files) copy(`sim/vendor/quickjs/${dir}/${file}`, `node_modules/${pkg}/dist/${file}`);
-  return writeBundle(entries, options, false);
+  return writeBundle(applyContentHashes(entries), options, false);
 }
 
 export function buildToyProbe(options = {}) {
