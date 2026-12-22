@@ -960,11 +960,14 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       }
     };
 
-    const showFallbackGuide = (errMsg, errCode) => {
+    const showFallbackGuide = (errMsg, errCode, reasonHint = '') => {
       resultBar.hidden = true;
       fallbackBar.hidden = false;
       const tip = doc.createElement('span');
-      tip.textContent = `${errMsg}${errCode && errCode !== 'empty' ? `（${errCode}）` : ''}`;
+      const suffix = reasonHint
+        ? `（${reasonHint}）`
+        : (errCode && errCode !== 'empty' && errCode !== 'invalid_output' ? `（${errCode}）` : '');
+      tip.textContent = `${errMsg}${suffix}`;
       const btn = doc.createElement('button');
       btn.type = 'button';
       btn.id = 'switchOfflineForgeBtn';
@@ -1018,12 +1021,18 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
             onProgress: msg => { if (statusNode) statusNode.textContent = msg; },
           });
           if (res.ok && res.entry) {
-            if (statusNode) statusNode.textContent = res.budgetHealed ? '已自动微调魔耗并通过校验。' : '';
+            if (statusNode) {
+              statusNode.textContent = res.budgetHealed
+                ? '已自动微调魔耗并通过校验。'
+                : res.autoHealed
+                  ? '已自动修正细微参数并通过校验。'
+                  : '';
+            }
             showWorkshopToast(`已生成「${res.entry.name}」`);
             showResult(res.entry);
           } else {
             if (statusNode) statusNode.textContent = '';
-            showFallbackGuide(res.errorMessage, res.errorCode);
+            showFallbackGuide(res.errorMessage, res.errorCode, res.reasonHint || '');
           }
           return res;
         } catch (error) {

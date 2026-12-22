@@ -313,7 +313,7 @@ test('P1-03 & P1-05: 升阶后续作使用新 tier，且同源系融合被拒时
     request: '尝试融合两个火系法术',
   }, base2);
   assert.equal(badFusion.status, 400);
-  assert.match(badFusion.data.error, /不同源系/);
+  assert.match(badFusion.data.error, /不同元素/);
   const ledgerAfterBad = JSON.parse(readFileSync(join(playerDir, 'jobs.json'), 'utf8'));
   assert.equal(ledgerAfterBad.jobs.length, jobsCountAfterCreate);
 

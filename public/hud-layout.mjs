@@ -101,7 +101,7 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
   let lastDockHeight = null;
   let dockMeasured = false;
   let prevStatusHidden = null;
-  let quickBar, menuToggleBtn, minimalBtn, quickWorkshopBtn, quickHelpBtn, quickCampBtn, quickSkipBtn, drawerSaveBtn;
+  let quickBar, menuToggleBtn, minimalBtn, quickWorkshopBtn, quickHelpBtn, quickLayoutBtn, quickCampBtn, quickSkipBtn, drawerSaveBtn, drawerLayoutBtn;
   let locationPanel, locationDetailBtn;
   let mapPanel, mapHeading, mapToolsBtn, mapDrawer;
   let helpKeyRow;
@@ -187,6 +187,12 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
     }
     if (quickSkipBtn) {
       quickSkipBtn.hidden = !touch || !quickSkipBtn.dataset?.needed;
+    }
+    if (quickLayoutBtn) {
+      quickLayoutBtn.hidden = !touch;
+    }
+    if (drawerLayoutBtn) {
+      drawerLayoutBtn.hidden = !touch;
     }
     if (!menuExpanded && touch && mapDrawerOpen) {
       mapDrawerOpen = false;
@@ -300,6 +306,17 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
       triggerClick(get('helpButton'));
     };
 
+    quickLayoutBtn = make('button', 'v4QuickLayout', 'v4-quick-btn v4-quick-secondary', '布局');
+    quickLayoutBtn.type = 'button';
+    quickLayoutBtn.hidden = doc?.documentElement?.dataset?.touchMode !== '1';
+    quickLayoutBtn.title = '自定义触屏按键位置、大小与透明度';
+    quickLayoutBtn.onclick = () => {
+      menuExpanded = false;
+      applyMenuState();
+      clearMenuTimer();
+      doc?.dispatchEvent?.(new CustomEvent('ashwood:open-touch-layout'));
+    };
+
     quickSkipBtn = make('button', 'v4QuickSkipTrials', 'v4-quick-btn v4-quick-secondary v4-quick-skip', '跳过教学');
     quickSkipBtn.type = 'button';
     quickSkipBtn.hidden = true;
@@ -316,7 +333,7 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
     quickCampBtn.title = '返回前哨据点 [M]';
     quickCampBtn.onclick = () => triggerClick(get('campButton'));
 
-    quickBar.append(menuToggleBtn, minimalBtn, quickWorkshopBtn, quickHelpBtn, quickSkipBtn, quickCampBtn);
+    quickBar.append(menuToggleBtn, minimalBtn, quickWorkshopBtn, quickHelpBtn, quickLayoutBtn, quickSkipBtn, quickCampBtn);
     worldHud.append(quickBar);
     createdNodes.push(quickBar);
     applyMenuState();
@@ -388,10 +405,18 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
       relocate(get('v4EnvBar'), mapDrawer);
       relocate(get('diagnosticsButton'), mapDrawer);
       relocate(get('diagnostics'), mapDrawer);
+      drawerLayoutBtn = make('button', 'v4DrawerLayoutBtn', 'small v4-drawer-save-btn v4-drawer-layout-btn', '自定义按键布局');
+      drawerLayoutBtn.type = 'button';
+      drawerLayoutBtn.hidden = doc?.documentElement?.dataset?.touchMode !== '1';
+      drawerLayoutBtn.onclick = () => {
+        mapDrawerOpen = false;
+        applyMapDrawer();
+        doc?.dispatchEvent?.(new CustomEvent('ashwood:open-touch-layout'));
+      };
       drawerSaveBtn = make('button', 'v4DrawerSaveBtn', 'small v4-drawer-save-btn', '手动同步存档');
       drawerSaveBtn.type = 'button';
       drawerSaveBtn.onclick = () => triggerClick(get('saveButton'));
-      mapDrawer.append(drawerSaveBtn);
+      mapDrawer.append(drawerLayoutBtn, drawerSaveBtn);
       applyMapDrawer();
     }
     const campSidebar = doc.querySelector?.('.camp-sidebar');
@@ -452,9 +477,9 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
         '靠近终端、石碑或倒地伙伴按 F 交互；按 R 打开法术工坊，按 M 返回据点切换世界或整备强化。',
       ];
       const touchSteps = [
-        '拖动左下摇杆移动，推满外圈自动疾跑；点右下「挥剑」自动锁敌连砍，「闪避」可二段冲刺并接挥剑打出冲刺斩。',
+        '拖动左下摇杆移动，推满外圈自动疾跑；点右下「挥剑」自动锁敌连砍，按住上滑至锁槽可开启自动挥剑（无怪不减速，轻点取消）。',
         '点右侧技能键施放工坊装配的法术，拖动可精准瞄准，长按 0.55 秒或攒满 3 层「把控」触发强化过载，拖到取消区松手可撤回。',
-        '靠近终端、石碑或倒地伙伴点「交互」；点左上「工坊」装配法术，「返营」回据点，「暂停」可随时战术暂停。',
+        '靠近终端、石碑或倒地伙伴点「交互」；点左上「☰」可打开工坊、自定义竖/横屏按键布局或返营。',
       ];
       const items = steps.map((line, index) => make('li', '', index >= 2 ? 'help-pc-only' : '', line));
       items.push(...touchSteps.map(line => make('li', '', 'help-touch-only', line)));

@@ -178,31 +178,81 @@ function definesStep(tokens, index) {
   return false;
 }
 
+function collectOpVarNames(tokens) {
+  const names = new Set();
+  let i = 0;
+  while (i < tokens.length) {
+    const key = tokens[i].text ?? tokens[i].literal;
+    const isOpsArray = key === 'ops' && (tokens[i + 1]?.text === ':' || tokens[i + 1]?.text === '=') && tokens[i + 2]?.text === '[';
+    const isPushCall = tokens[i].text === 'push' && tokens[i - 1]?.text === '.' && tokens[i + 1]?.text === '(';
+    if (isOpsArray || isPushCall) {
+      let depth = 0;
+      const open = isOpsArray ? '[' : '(';
+      const close = isOpsArray ? ']' : ')';
+      for (let j = i + (isOpsArray ? 2 : 1); j < tokens.length; j++) {
+        const t = tokens[j].text;
+        if (t === open || t === '{' || t === '[' || t === '(') depth++;
+        else if (t === close || t === '}' || t === ']' || t === ')') {
+          if (--depth === 0) break;
+        }
+        if (depth === 1 && t && /^[$_\p{ID_Start}]/u.test(t) && tokens[j - 1]?.text !== '.') {
+          names.add(t);
+        }
+      }
+    }
+    i++;
+  }
+  return names;
+}
+
 function checkSource(source, tier) {
   if (typeof source !== 'string' || !source.trim() || source.length > 24000) {
     throw new Error('法术源码长度须为 1 至 24000 字符');
   }
   const tokens = tokenizeSource(source);
+  const opVarNames = collectOpVarNames(tokens);
   let stepFound = false, operationFound = false, opsReturned = false, element;
-  // 记录位于 memory 对象字面量内部的层级，避免把状态自定义 type 字段误判为未知原语。
+  // 区分 ops 动作对象与 memory / 非 ops 辅助对象，避免把自定义状态字段误判为未知原语。
   const braceKinds = [];
+  const bracketOpsDepth = [];
+  let pushCallDepth = 0;
+  const callStack = [];
   for (let i = 0; i < tokens.length; i++) {
     const { text, literal } = tokens[i];
     const prev = tokens[i - 1]?.text;
     const prev2 = tokens[i - 2]?.text;
     const prev2Lit = tokens[i - 2]?.literal;
+    const prev3 = tokens[i - 3]?.text;
     const next = tokens[i + 1];
-    if (text === '{') {
-      const isMemoryObj = ((prev === ':' || prev === '=') && (prev2 === 'memory' || prev2Lit === 'memory'));
-      const parentInMemory = braceKinds.length > 0 && braceKinds.at(-1) === 'memory';
-      braceKinds.push(isMemoryObj || parentInMemory ? 'memory' : 'code');
+    if (text === '(') {
+      const isPush = prev === 'push' && prev2 === '.';
+      callStack.push(isPush);
+      if (isPush) pushCallDepth++;
+    } else if (text === ')') {
+      if (callStack.pop()) pushCallDepth = Math.max(0, pushCallDepth - 1);
+    } else if (text === '[') {
+      const isOpsArr = (prev === ':' || prev === '=') && (prev2 === 'ops' || prev2Lit === 'ops');
+      bracketOpsDepth.push(isOpsArr);
+    } else if (text === ']') {
+      bracketOpsDepth.pop();
+    } else if (text === '{') {
+      const isMemoryObj = (prev === ':' || prev === '=') && (prev2 === 'memory' || prev2Lit === 'memory');
+      const parentKind = braceKinds.at(-1);
+      const inOpsArrayTop = bracketOpsDepth.at(-1) === true;
+      const isDeclVar = prev === '=' && (prev3 === 'const' || prev3 === 'let' || prev3 === 'var') && prev2;
+      const isAuxDecl = isDeclVar && !opVarNames.has(prev2) && prev2 !== 'memory';
+      if (isMemoryObj || parentKind === 'memory') braceKinds.push('memory');
+      else if (inOpsArrayTop || pushCallDepth > 0 || (isDeclVar && opVarNames.has(prev2))) braceKinds.push('op');
+      else if (isAuxDecl || parentKind === 'aux') braceKinds.push('aux');
+      else braceKinds.push('code');
     } else if (text === '}') {
       braceKinds.pop();
     }
-    const inMemory = braceKinds.at(-1) === 'memory';
+    const curKind = braceKinds.at(-1);
+    const skipTypeCheck = curKind === 'memory' || curKind === 'aux';
     if (forbidden.has(text)) throw new Error(`法术源码包含禁用标识符 ${text}`);
     if (text === 'step' && definesStep(tokens, i)) stepFound = true;
-    if (!inMemory && (text ?? literal) === 'type' && next?.text === ':' && tokens[i + 2]?.literal !== undefined) {
+    if (!skipTypeCheck && (text ?? literal) === 'type' && next?.text === ':' && tokens[i + 2]?.literal !== undefined) {
       const action = tokens[i + 2].literal;
       if (!allowedOps.has(action)) throw new Error(`法术源码包含未知原语 ${action}`);
       if (tier < 2 && tierTwoOps.has(action)) throw new Error(`原语 ${action} 需要二阶法术`);

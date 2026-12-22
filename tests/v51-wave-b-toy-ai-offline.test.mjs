@@ -21,7 +21,7 @@ import {
 import { normalizeSharedSpell } from '../src/spell-share.mjs';
 import { runWorkshopRangeTrial, trialAbility } from '../trial.mjs';
 import { createToyCloudSync, checkToyInputSafety } from '../public/toy-bridge.mjs';
-import { forgeToyAiSpell, mapToyLlmError, getToyLlmAvailability } from '../public/toy-spell-forge.mjs';
+import { forgeToyAiSpell, mapToyLlmError, getToyLlmAvailability, healSpellCandidate, formatForgeErrorReason } from '../public/toy-spell-forge.mjs';
 import { probeLocalOllama, forgeWithLocalOllama } from '../public/local-ollama-bridge.mjs';
 import { renderSpellCardCanvas } from '../public/spell-codex-card.mjs';
 import { clearSimSystems } from '../src/sim-hooks.mjs';
@@ -415,4 +415,111 @@ test('local-ollama-bridge 与技能卡副标题去技术词验证', async () => 
   };
   renderSpellCardCanvas({ width: 0, height: 0, getContext: () => ctx }, seedSpells[0], { shareCode: 'AW1:abc.12345678' });
   assert.equal(drawn.some(t => /空间版本/.test(t)), false, '技能卡副标题不应含技术字眼「空间版本」');
+});
+
+test('V5.4 AI 造法成功率强化：宽松 JSON 提取、辅助变量放行与 4 类 0 Token 自愈', async () => {
+  // 1. 剥离 <think>、修复字符串裸换行与尾逗号、多对象取有效法术
+  const messy = `<think>先设计一个{"draft":true}</think>
+\`\`\`json
+{"spaceVersion":2,"name":"玄霜贯线","description":"射出冰霜射线
+减速敌人。","element":"ice","manaCost":22,"cooldown":5,"duration":1.5,"source":"function step(v,e,m){return {ops:[{type:'beam',x2:v.hero.x+v.aim.x*10,y2:v.hero.y+v.aim.y*10,damage:10,element:'ice',}],memory:m};}",}
+\`\`\``;
+  const parsed = extractSpellJson(messy, { defaultTier: 2 });
+  assert.equal(parsed.name, '玄霜贯线');
+  assert.equal(parsed.element, 'ice');
+
+  // 2. spell-share 放行非 ops 辅助对象里的自定义 type，仍拦截间接 push 的未知原语
+  const withAux = normalizeSharedSpell({
+    name: '辅助对象术',
+    description: '测试辅助对象自定义 type 字段不误杀。',
+    element: 'wind',
+    manaCost: 20,
+    cooldown: 5,
+    duration: 2,
+    source: "function step(v,e,m){const cfg={type:'modeA',len:8};return {ops:e.type==='cast'?[{type:'beam',x2:v.hero.x+v.aim.x*cfg.len,y2:v.hero.y+v.aim.y*cfg.len,damage:8,element:'wind'}]:[],memory:m};}",
+  });
+  assert.equal(withAux.name, '辅助对象术');
+  assert.throws(() => normalizeSharedSpell({
+    name: '间接非法原语',
+    description: '测试变量间接推入 ops 的未知原语仍被拦截。',
+    element: 'fire',
+    manaCost: 20,
+    cooldown: 5,
+    duration: 2,
+    source: "function step(v,e,m){const bad={type:'exploit',x:1};const ops=[];ops.push(bad);return {ops,memory:m};}",
+  }), /未知原语/);
+
+  // 3. 4 类 0 Token 自愈器（缺 memory / status.damage:0 / 光束或速度越界 / 满额预算缩放）
+  const noMem = healSpellCandidate({
+    spaceVersion: 2, name: '漏内存', description: '缺 memory 返回', element: 'ice', manaCost: 20, cooldown: 5, duration: 2,
+    source: "function step(v,e,m){if(e.type==='cast')return {ops:[{type:'beam',x2:v.hero.x+v.aim.x*8,y2:v.hero.y+v.aim.y*8,damage:8,element:'ice'}]};return {ops:[]};}",
+  }, '能力须返回 ops 数组和 memory 对象', 2);
+  assert.equal(noMem?.kind, 'memory_wrap');
+  assert.ok(normalizeSharedSpell(noMem.candidate).source.includes('__awOrig'));
+
+  const zeroStatus = healSpellCandidate({
+    spaceVersion: 2, name: '零伤印记', description: '测试修补', element: 'ice', manaCost: 24, cooldown: 5, duration: 3,
+    source: "function step(v,e,m){return {ops:[{type:'status',targetId:'a',key:'chill',element:'ice',damage:0,duration:2.5}],memory:m};}",
+  }, '状态每秒伤害超出范围0.1—5', 2);
+  assert.equal(zeroStatus?.kind, 'status_damage');
+  assert.match(zeroStatus.candidate.source, /damage:0\.5/);
+
+  const badBeam = healSpellCandidate({
+    spaceVersion: 2, name: '超长射线', description: '测试修补', element: 'ice', manaCost: 24, cooldown: 5, duration: 2,
+    source: "function step(v,e,m){return {ops:[{type:'beam',x2:v.hero.x+v.aim.x*16,y2:v.hero.y+v.aim.y*16,damage:10,element:'ice'}],memory:m};}",
+  }, '光束长度超出范围0.2—16', 2);
+  assert.equal(badBeam?.kind, 'numeric_clamp');
+  assert.match(badBeam.candidate.source, /\*15\.5/);
+
+  const badSpeed = healSpellCandidate({
+    spaceVersion: 2, name: '超速弹', description: '测试修补', element: 'wind', manaCost: 24, cooldown: 5, duration: 2,
+    source: "function step(v,e,m){return {ops:[{type:'projectile',tag:'p1',vx:v.aim.x*15,vy:v.aim.y*15,damage:8,life:2,element:'wind'}],memory:m};}",
+  }, '弹体速度不超过12', 2);
+  assert.equal(badSpeed?.kind, 'numeric_clamp');
+  assert.match(badSpeed.candidate.source, /\*11\.5/);
+
+  const overAtMax = healSpellCandidate({
+    spaceVersion: 2, name: '大旋涡', description: '超预算大招', element: 'wind', manaCost: 60, cooldown: 10, duration: 4,
+    source: "function step(v,e,m){return {ops:[{type:'field',tag:'v1',x:v.target.x,y:v.target.y,radius:5,damage:5,duration:4,pull:3.5,element:'wind'}],memory:m};}",
+  }, '本次能力的总作用超过已约定的魔力预算', 2);
+  assert.equal(overAtMax?.kind, 'budget_scale');
+  assert.doesNotMatch(overAtMax.candidate.source, /radius:5\b/);
+
+  // 4. forgeToyAiSpell 串起“先拉满 60 -> 再缩参数”，全程仅 1 次 LLM 调用
+  let llmCalls = 0;
+  const seenTrials = [];
+  const res = await forgeToyAiSpell({
+    request: '高伤大招风系旋涡聚怪',
+    tier: 2,
+    toyMode: true,
+    toy: {
+      isSupport: () => true,
+      checkInputSafety: async () => ({ status: 'ok' }),
+      llmChat: async () => {
+        llmCalls++;
+        return { content: JSON.stringify({
+          spaceVersion: 2, name: '风暴大涡', description: '召唤强力旋涡聚怪。', element: 'wind', manaCost: 36, cooldown: 10, duration: 4,
+          source: "function step(v,e,m){return {ops:[{type:'field',tag:'v1',x:v.target.x,y:v.target.y,radius:5,damage:5,duration:4,pull:3,element:'wind'}],memory:m};}",
+        }) };
+      },
+    },
+    trialSpell: async spell => {
+      seenTrials.push({ manaCost: spell.manaCost, source: spell.source });
+      if (spell.manaCost < 60 || /radius:5\b/.test(spell.source)) {
+        return { ok: false, errorSummary: '本次能力的总作用超过已约定的魔力预算' };
+      }
+      return { ok: true, passed: true, entry: { ...spell, id: 'healed-vortex' } };
+    },
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.autoHealed, true);
+  assert.equal(llmCalls, 1);
+  assert.equal(seenTrials.length, 3);
+  assert.equal(seenTrials[1].manaCost, 60);
+
+  // 5. 可读中文失败原因映射
+  assert.equal(formatForgeErrorReason('本次能力的总作用超过已约定的魔力预算', 'invalid_output'), '威力超出魔力预算');
+  assert.equal(formatForgeErrorReason('能力须返回 ops 数组和 memory 对象', 'invalid_output'), '脚本格式异常');
+  assert.equal(formatForgeErrorReason('光束长度超出范围0.2—16', 'invalid_output'), '参数超出允许范围');
+  assert.equal(formatForgeErrorReason('法术试演未产生有效伤害、护盾、位移或弹体', 'invalid_output'), '未产生有效伤害或效果');
 });

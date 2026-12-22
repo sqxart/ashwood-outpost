@@ -1,5 +1,10 @@
+import { createTouchLayoutController } from './mobile-layout-editor.mjs';
+
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const OVERCHARGE_MS = 550;
+const AUTO_LOCK_REVEAL_MS = 120;
+const AUTO_LOCK_SLIDE_PX = 12;
+const WEAPON_RANGES = Object.freeze({ balanced: 2.75, greatsword: 3.35, rapier: 4.25 });
 
 export function detectTouchCapability(win = globalThis.window) {
   const flag = new URLSearchParams(win?.location?.search).get('touch');
@@ -46,6 +51,35 @@ export function isInsideCancelZone(x, y, rect) {
   return Boolean(rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom);
 }
 
+/** 智能自动挥剑索敌：仅匹配当前武器近战有效圈内的存活敌人或可破坏桶箱，无目标返回 null（避免空挥触发减速）。 */
+export function findAutoMeleeTarget(state, origin, { weaponRange } = {}) {
+  if (!origin) return null;
+  const weaponKey = state?.combat?.player?.weapon || state?.world?.weapon || 'balanced';
+  const baseRange = Number.isFinite(weaponRange) ? weaponRange : (WEAPON_RANGES[weaponKey] ?? WEAPON_RANGES.balanced);
+  const maxRange = baseRange + 1.4;
+  function closest(entities, eligible) {
+    let best = null, limit = maxRange;
+    for (const entity of entities ?? []) {
+      if (!eligible(entity) || Math.abs((entity.z ?? 0) - (origin.z ?? 0)) > 1.25) continue;
+      const distance = Math.hypot(entity.x - origin.x, entity.y - origin.y);
+      if (distance <= limit && (!best || distance < limit)) { best = entity; limit = distance; }
+    }
+    return best;
+  }
+  const enemy = closest(state?.combat?.enemies, e => e.hp > 0 && e.kind !== 'decoy');
+  const chosen = enemy ?? closest(state?.combat?.props, e => (e.hp == null || e.hp > 0) && /crate|barrel/.test(e.kind));
+  if (!chosen) return null;
+  return { id: chosen.id, x: chosen.x, y: chosen.y, z: chosen.z ?? 0, surfaceId: chosen.surfaceId ?? null, worldSpace: true };
+}
+
+/** 判断手指是否滑入挥剑自动锁定槽（附带 12px 触控容错垫）。 */
+export function isInsideAutoLockZone(x, y, rect, pad = 12) {
+  if (!rect || !(rect.width > 0) || !(rect.height > 0)) return false;
+  const right = Number.isFinite(rect.right) ? rect.right : rect.left + rect.width;
+  const bottom = Number.isFinite(rect.bottom) ? rect.bottom : rect.top + rect.height;
+  return x >= rect.left - pad && x <= right + pad && y >= rect.top - pad && y <= bottom + pad;
+}
+
 export function computeWheelAimTarget(origin, dx, dy, { radius = 72, maxRange = 15, cancelDistance = 98,
   cancelAngleMin = -135, cancelAngleMax = -45, clientX, clientY, cancelRect } = {}) {
   const dist = Math.hypot(dx, dy), ratio = Math.min(1, dist / radius);
@@ -59,7 +93,7 @@ export function computeWheelAimTarget(origin, dx, dy, { radius = 72, maxRange = 
 }
 
 export function mountMobileControls({ doc, win, canvas, input, movement, getState, unlockedSlots, castSlot,
-  beginCharge, cancelCharge, isModalOpen, onTone }) {
+  beginCharge, cancelCharge, isModalOpen, onTone, showEvent }) {
   const get = id => doc.getElementById(id);
   function element(tag, parent, id, text) {
     const node = doc.createElement(tag);
@@ -97,9 +131,14 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
   const cancel = element('div', root, 'mobileSkillCancelZone', '取消施法');
   cancel.setAttribute('aria-label', '拖到此处取消施法');
   cancel.hidden = vector.hidden = true;
+  const lockZone = element('div', root, 'mobileAttackLockZone', '🔒 上滑锁定');
+  lockZone.setAttribute('aria-hidden', 'true');
+  lockZone.hidden = true;
 
   const removers = [], fingers = new Map(), buttons = new Map(), cdStates = new Map();
-  let touchMode = false, joystick = null, attacker = null, skill = null, interval;
+  let touchMode = false, joystick = null, attacker = null, attackerStart = null, lockRevealTimer = null, lockArmed = false;
+  let autoAttackLocked = false, autoSwinging = false, skill = null, interval, pausedByEditor = false;
+  let layoutCtrl = null;
   const CD_FLASH_MS = 520;
   const CD_CUT_FLASH_MS = 260;
   const CD_CUT_POP_MS = 560;
@@ -270,7 +309,7 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
     !doc.querySelector('dialog[open], #abyssBoonOverlay:not([hidden]), #tierUpgradeOverlay:not([hidden]), .v45-eg-event:not([hidden])'));
   const playable = () => {
     const state = getState();
-    return inWorld(state) && !state.world.paused && !state.world.tacticalPaused && !state.combat?.defeated;
+    return inWorld(state) && !layoutCtrl?.isEditing() && !state.world.paused && !state.world.tacticalPaused && !state.combat?.defeated;
   };
   function on(node, event, handler, options) {
     node?.addEventListener(event, handler, options);
@@ -278,7 +317,7 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
   }
   function capture(node, e) {
     e.preventDefault();
-    node.setPointerCapture(e.pointerId);
+    try { node.setPointerCapture?.(e.pointerId); } catch {}
   }
   function resetStick() {
     if (!joystick) return;
@@ -310,7 +349,101 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
     input.setVirtualTarget(target);
     return target;
   }
+  function resolveAutoLockDir() {
+    if (attack.dataset?.lockDir === 'down') return 'down';
+    const ar = attack.getBoundingClientRect?.();
+    return ar && ar.height > 0 && ar.top > 0 && ar.top < 110 ? 'down' : 'up';
+  }
+  function hideAutoLockSlot() {
+    stopTimer(lockRevealTimer);
+    lockRevealTimer = null;
+    lockArmed = false;
+    lockZone.hidden = true;
+    lockZone.classList?.toggle?.('is-hover-lock', false);
+    attack.classList?.toggle?.('is-lock-armed', false);
+  }
+  function showAutoLockSlot() {
+    if (attacker === null || autoAttackLocked || !playable()) return;
+    const dir = attackerStart?.dir || resolveAutoLockDir();
+    const rootRect = root.getBoundingClientRect?.() ?? { left: 0, top: 0, width: 400, height: 800 };
+    const ar = attack.getBoundingClientRect?.();
+    if (ar && ar.width > 0 && ar.height > 0) {
+      const cx = ar.left + ar.width / 2 - rootRect.left;
+      const top = dir === 'down'
+        ? ar.bottom - rootRect.top + 14
+        : ar.top - rootRect.top - 50;
+      lockZone.style.left = `${Math.round(clamp(cx, 54, Math.max(54, rootRect.width - 54)))}px`;
+      lockZone.style.top = `${Math.round(clamp(top, 8, Math.max(8, rootRect.height - 46)))}px`;
+    }
+    lockZone.dataset.lockDir = dir;
+    lockZone.textContent = lockArmed ? '松手锁定' : (dir === 'down' ? '🔒 下滑锁定' : '🔒 上滑锁定');
+    lockZone.hidden = false;
+  }
+  function stopAutoSwing() {
+    if (!autoSwinging) return;
+    autoSwinging = false;
+    attack.classList?.remove?.('is-holding', 'is-auto-fighting');
+    input.setVirtualTarget(null);
+    input.triggerAction('attack-end');
+    emitDoc('ashwood:mobile-attack-hold', { active: false });
+  }
+  function setAutoAttack(enabled, { notify = true } = {}) {
+    const next = Boolean(enabled);
+    if (next === autoAttackLocked) return;
+    autoAttackLocked = next;
+    hideAutoLockSlot();
+    if (autoAttackLocked) {
+      attack.classList?.add?.('is-auto-locked');
+      attack.classList?.toggle?.('is-auto-standby', true);
+      attack.dataset.autoState = 'standby';
+      attack.textContent = '待敌 🔒';
+      haptic(16);
+      if (notify) showEvent?.('已锁定自动挥剑（近敌自动连斩，无怪照常疾跑；轻点取消）');
+      syncAutoAttack();
+    } else {
+      stopAutoSwing();
+      attack.classList?.remove?.('is-auto-locked', 'is-auto-fighting', 'is-auto-standby');
+      delete attack.dataset.autoState;
+      attack.textContent = '挥剑';
+      if (notify) showEvent?.('已关闭自动挥剑');
+    }
+  }
+  function syncAutoAttack() {
+    if (!autoAttackLocked) return;
+    if (!playable()) {
+      setAutoAttack(false, { notify: false });
+      return;
+    }
+    if (skill !== null) {
+      stopAutoSwing();
+      attack.classList?.add?.('is-auto-standby');
+      attack.dataset.autoState = 'standby';
+      attack.textContent = '施法中 🔒';
+      return;
+    }
+    const resolveAuto = () => findAutoMeleeTarget(getState(), origin());
+    const target = resolveAuto();
+    if (target) {
+      input.setVirtualTarget(target);
+      attack.classList?.remove?.('is-auto-standby');
+      attack.classList?.add?.('is-auto-fighting', 'is-holding');
+      attack.dataset.autoState = 'fighting';
+      attack.textContent = '连斩 🔒';
+      if (!autoSwinging) {
+        autoSwinging = true;
+        input.triggerAction('attack-start', target);
+        emitDoc('ashwood:mobile-attack-hold', { active: true, resolveTarget: resolveAuto });
+      }
+    } else {
+      stopAutoSwing();
+      attack.classList?.add?.('is-auto-standby');
+      attack.dataset.autoState = 'standby';
+      attack.textContent = '待敌 🔒';
+    }
+  }
   function endAttack() {
+    hideAutoLockSlot();
+    attackerStart = null;
     if (attacker === null) return;
     attacker = null;
     attack.classList?.remove?.('is-holding');
@@ -319,8 +452,24 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
     emitDoc('ashwood:mobile-attack-hold', { active: false });
   }
   on(attack, 'pointerdown', e => {
-    if (attacker !== null || !playable() || e.button !== 0) return;
-    capture(attack, e); attacker = e.pointerId;
+    if (layoutCtrl?.isEditing() || !playable() || e.button !== 0) return;
+    if (autoAttackLocked) {
+      capture(attack, e);
+      haptic(8);
+      setAutoAttack(false);
+      return;
+    }
+    if (attacker !== null) return;
+    capture(attack, e);
+    attacker = e.pointerId;
+    attackerStart = { x: e.clientX, y: e.clientY, startMs: now(), dir: resolveAutoLockDir() };
+    lockArmed = false;
+    stopTimer(lockRevealTimer);
+    lockRevealTimer = getTimerFn()(() => {
+      lockRevealTimer = null;
+      showAutoLockSlot();
+    }, AUTO_LOCK_REVEAL_MS);
+    lockRevealTimer?.unref?.();
     const target = lockTarget();
     attack.classList?.add?.('is-holding');
     triggerBtnPulse(attack, 'is-strike-pulse', 240);
@@ -328,6 +477,25 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
     input.triggerAction('attack-start', target);
     emitDoc('ashwood:touch-action-activity', { source: 'attack' });
     emitDoc('ashwood:mobile-attack-hold', { active: true, resolveTarget: lockTarget });
+  });
+  on(attack, 'pointermove', e => {
+    if (attacker !== e.pointerId || !attackerStart || autoAttackLocked) return;
+    const dx = e.clientX - attackerStart.x;
+    const dy = e.clientY - attackerStart.y;
+    const dir = attackerStart.dir;
+    const toward = dir === 'down' ? dy : -dy;
+    if (toward >= AUTO_LOCK_SLIDE_PX && lockZone.hidden) showAutoLockSlot();
+    if (!lockZone.hidden) {
+      const rect = lockZone.getBoundingClientRect?.();
+      const hasRealRect = Boolean(rect && rect.width > 0 && rect.height > 0 && (rect.left !== 0 || rect.top !== 0 || rect.width < 200));
+      const inside = hasRealRect
+        ? isInsideAutoLockZone(e.clientX, e.clientY, rect, 12)
+        : toward >= 40 && Math.abs(dx) <= 44;
+      lockArmed = inside;
+      lockZone.classList?.toggle?.('is-hover-lock', inside);
+      attack.classList?.toggle?.('is-lock-armed', inside);
+      lockZone.textContent = inside ? '松手锁定' : (dir === 'down' ? '🔒 下滑锁定' : '🔒 上滑锁定');
+    }
   });
   on(dash, 'pointerdown', e => {
     if (!playable() || e.button !== 0) return;
@@ -338,13 +506,14 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
       haptic(18);
       return;
     }
+    const holdingAny = attacker !== null || autoSwinging;
     lockTarget();
     triggerBtnPulse(dash, 'is-touch-pulse', 260);
     haptic(12);
     input.triggerAction('dash');
     emitDoc('ashwood:touch-action-activity', { source: 'dash' });
-    emitDoc('ashwood:mobile-dash', { holding: attacker !== null });
-    if (attacker === null) input.setVirtualTarget(null);
+    emitDoc('ashwood:mobile-dash', { holding: holdingAny });
+    if (!holdingAny) input.setVirtualTarget(null);
   });
   on(interact, 'click', () => {
     if (playable() && !get('interaction').hidden) {
@@ -400,6 +569,7 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
       haptic(12);
       castSlot(slot, now() - start >= OVERCHARGE_MS, target);
     }
+    if (autoAttackLocked) syncAutoAttack();
   }
   on(wheel, 'pointerdown', e => {
     const button = e.target.closest('button');
@@ -413,6 +583,7 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
     emitDoc('ashwood:touch-action-activity', { source: 'skill' });
     const slot = button.dataset.slot, key = `mobile-${slot}`;
     skill = { slot, key, button, id: e.pointerId, x: e.clientX, y: e.clientY, start: now() };
+    if (autoAttackLocked) syncAutoAttack();
     beginCharge(key, slot); button.classList.add('is-charging');
     skill.timer = win.setTimeout(() => { button.classList.add('is-overcharged-ready'); haptic(16); }, OVERCHARGE_MS);
     const box = root.getBoundingClientRect();
@@ -421,7 +592,15 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
   on(wheel, 'pointermove', e => { if (skill?.id === e.pointerId && origin()) aim(e); });
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     on(zone, name, e => { if (joystick?.id === e.pointerId) resetStick(); });
-    on(attack, name, e => { if (attacker === e.pointerId) endAttack(); });
+    on(attack, name, e => {
+      if (attacker !== e.pointerId) return;
+      if (name === 'pointerup' && lockArmed && playable()) {
+        endAttack();
+        setAutoAttack(true);
+      } else {
+        endAttack();
+      }
+    });
     on(wheel, name, e => { if (skill?.id === e.pointerId) endSkill(e, name === 'pointerup'); });
     on(canvas, name, e => fingers.delete(e.pointerId));
   }
@@ -444,12 +623,25 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
     finger.x = e.clientX; finger.y = e.clientY;
   });
 
-  function reset() { resetStick(); endAttack(); endSkill(); fingers.clear(); }
+  function reset() {
+    resetStick();
+    endAttack();
+    if (autoAttackLocked) setAutoAttack(false, { notify: false });
+    endSkill();
+    fingers.clear();
+  }
   function sync(state = getState()) {
+    const editing = Boolean(layoutCtrl?.isEditing());
     root.hidden = !inWorld(state);
-    if (root.hidden || state.world.paused || state.world.tacticalPaused || state.combat?.defeated) reset();
+    if (root.hidden || (!editing && (state.world.paused || state.world.tacticalPaused || state.combat?.defeated))) reset();
     if (root.hidden) return;
-    if (attacker !== null) lockTarget();
+    if (editing) {
+      layoutCtrl?.apply();
+    } else if (autoAttackLocked) {
+      syncAutoAttack();
+    } else if (attacker !== null) {
+      lockTarget();
+    }
     const slots = unlockedSlots(state.profile);
     for (const [slot, button] of buttons) button.hidden = !slots.includes(slot);
     for (const [index, slot] of slots.entries()) {
@@ -544,17 +736,61 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
   on(doc, 'pointerdown', e => {
     if (e.pointerType === 'touch' && !touchMode) setTouchMode(true);
   }, { capture: true, passive: true });
+  layoutCtrl = createTouchLayoutController({
+    doc,
+    win,
+    root,
+    elements: { zone, attack, dash, wheel, interact, borrowed: borrowedButton },
+    onEditModeChange(editing) {
+      if (editing) {
+        reset();
+        const st = getState();
+        if (st?.world && !st.world.tacticalPaused && !st.world.paused) {
+          pausedByEditor = true;
+          get('pauseButton')?.click?.();
+        } else {
+          pausedByEditor = false;
+        }
+      } else if (pausedByEditor) {
+        pausedByEditor = false;
+        const st = getState();
+        if (st?.world?.tacticalPaused) get('pauseButton')?.click?.();
+      }
+      sync();
+    },
+    onToast: msg => showEvent?.(msg),
+  });
+  on(doc, 'ashwood:open-touch-layout', () => {
+    if (touchMode && inWorld(getState())) layoutCtrl?.open();
+  });
   on(doc, 'ashwood:mobile-strike-pulse', () => {
     triggerBtnPulse(attack, 'is-strike-pulse', 220);
   });
   setTouchMode(detectTouchCapability(win));
-  return { sync, setTouchMode,
-    getDebugState: () => ({ touchMode, visible: !root.hidden, joystickId: joystick?.id ?? null,
-      attackId: attacker, skillSlot: skill?.slot ?? null, pinchPointers: fingers.size }),
+  return {
+    sync,
+    setTouchMode,
+    openLayoutEditor: () => layoutCtrl?.open(),
+    isAutoAttackLocked: () => autoAttackLocked,
+    getDebugState: () => ({
+      touchMode,
+      visible: !root.hidden,
+      joystickId: joystick?.id ?? null,
+      attackId: attacker,
+      autoAttackLocked,
+      autoSwinging,
+      layoutEditing: Boolean(layoutCtrl?.isEditing()),
+      skillSlot: skill?.slot ?? null,
+      pinchPointers: fingers.size,
+    }),
     dispose() {
-      setTouchMode(false); for (const remove of removers) remove();
+      layoutCtrl?.dispose();
+      layoutCtrl = null;
+      setTouchMode(false);
+      for (const remove of removers) remove();
       for (const btn of [...cdStates.keys()]) clearCdState(btn);
-      root.remove(); delete html.dataset.touchMode;
+      root.remove();
+      delete html.dataset.touchMode;
     },
   };
 }

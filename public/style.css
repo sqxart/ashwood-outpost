@@ -1019,23 +1019,34 @@ body.in-world #playArea {
   #onboardingReplay.v4-onboarding-replay:hover { background: #c7eef7; }
 }
 .onboarding-spotlight {
-  outline: 2.5px solid #ffd400;
+  z-index: 6;
+  outline: 2.5px solid #fffa00;
   outline-offset: 2px;
-  box-shadow: 0 0 0 4px rgba(46, 230, 214, 0.35);
-  animation: ashwood-spotlight 1.3s ease-in-out infinite;
+  box-shadow: 0 0 0 2px #161616, 0 0 0 5px rgba(255, 238, 0, 0.72), 0 0 12px rgba(255, 238, 0, 0.45);
+  animation: ashwood-spotlight 1.05s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 button.onboarding-spotlight,
 .v4-panel button.onboarding-spotlight,
 #closeWorldWorkshop.onboarding-spotlight { clip-path: none; }
 button.onboarding-spotlight:focus-visible,
 .v4-panel button.onboarding-spotlight:focus-visible,
-#hubWorkshop button.onboarding-spotlight:focus-visible { outline: 2.5px solid #ffd400; outline-offset: 4px; }
+#hubWorkshop button.onboarding-spotlight:focus-visible { outline: 2.5px solid #fffa00; outline-offset: 4px; }
 @keyframes ashwood-spotlight {
-  0%, 100% { box-shadow: 0 0 0 4px rgba(46, 230, 214, 0.35); }
-  50% { box-shadow: 0 0 0 6px rgba(46, 230, 214, 0.58); }
+  0% {
+    box-shadow: 0 0 0 2px #161616, 0 0 0 4px rgba(255, 238, 0, 0.92), 0 0 10px rgba(255, 238, 0, 0.55);
+    filter: brightness(1);
+  }
+  50% {
+    box-shadow: 0 0 0 2px #161616, 0 0 0 11px rgba(255, 238, 0, 0.4), 0 0 18px rgba(255, 238, 0, 0.75);
+    filter: brightness(1.15);
+  }
+  100% {
+    box-shadow: 0 0 0 2px #161616, 0 0 0 15px rgba(255, 238, 0, 0), 0 0 8px rgba(255, 238, 0, 0.25);
+    filter: brightness(1);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .onboarding-spotlight { animation: none; }
+  .onboarding-spotlight { animation: none; filter: none; }
 }
 @media (min-width: 761px) {
   #closeWorldWorkshop.onboarding-spotlight { order: -1; }

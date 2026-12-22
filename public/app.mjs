@@ -59,7 +59,9 @@ function formatTouchEvent(text){
     .replace(/按 V /g,'点击「秘典」')
     .replace(/点击退出或按 M 返回据点/g,'点击上方「退出靶场」返回据点')
     .replace(/按 M 键/g,'点击「返营」')
-    .replace(/按 M /g,'点击「返营」');
+    .replace(/按 M /g,'点击「返营」')
+    .replace(/按 T 继续战斗/g,'点击继续战斗')
+    .replace(/按 T 继续/g,'点击继续');
 }
 function event(text){$('event').textContent=formatTouchEvent(text);messageAt=performance.now();}
 /** 执行业务请求并刷新快照，工坊内的错误也使用可见的面板提示。 */

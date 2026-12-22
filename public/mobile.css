@@ -479,12 +479,16 @@ html[data-touch-mode="1"] #onboardingTutorial button {
   color: #fff;
 }
 html[data-touch-mode="1"] #onboardingTutorial button:active { background: var(--aw-yellow); color: var(--aw-ink); }
-/* 恢复手机端新手引导高亮轮廓与呼吸动效 */
+/* 恢复手机端新手引导高对比强脉冲高亮轮廓（纯黑隔离描边 + 外扩黄波纹，不对摇杆做 transform 以防偏心） */
 html[data-touch-mode="1"] .onboarding-spotlight {
-  outline: 2.5px solid #ffd400;
+  z-index: 6;
+  outline: 2.5px solid #fffa00;
   outline-offset: 2px;
-  box-shadow: 0 0 0 4px rgba(46, 230, 214, 0.42);
-  animation: ashwood-spotlight 1.3s ease-in-out infinite;
+  box-shadow: 0 0 0 2px #161616, 0 0 0 5px rgba(255, 238, 0, 0.78), 0 0 12px rgba(255, 238, 0, 0.5);
+  animation: ashwood-spotlight 1.05s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-touch-mode="1"] .onboarding-spotlight { animation: none; filter: none; }
 }
 
 /* Camp and dialogue safe areas */
@@ -966,7 +970,7 @@ html[data-touch-mode="1"] #v4QuickBar .v4-mobile-menu-toggle {
   min-inline-size: 34px !important;
   font-weight: 800;
 }
-html[data-touch-mode="1"] #v4QuickBar.is-menu-collapsed > :is(#v4MinimalToggle, #v4QuickWorkshop, #v4QuickHelp, #v4QuickSkipTrials, #toyQuickFullscreenBtn) {
+html[data-touch-mode="1"] #v4QuickBar.is-menu-collapsed > :is(#v4MinimalToggle, #v4QuickWorkshop, #v4QuickHelp, #v4QuickLayout, #v4QuickSkipTrials, #toyQuickFullscreenBtn) {
   display: none !important;
 }
 html[data-touch-mode="1"] #v4QuickBar.is-menu-expanded {
@@ -1479,3 +1483,305 @@ html:is([data-touch-mode="1"], [data-toy-mode="1"]) body:not(.in-world) #event {
   line-height: 1.3;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
 }
+
+/* ===== V5.4 自动挥剑上滑推锁 + 横竖屏独立自定义触屏布局 ===== */
+#mobileControlsRoot {
+  --base-joystick-size: clamp(92px, 25vw, 106px);
+  --base-skill-size: clamp(46px, 12vw, 52px);
+  --base-wheel-radius: clamp(112px, 31vw, 134px);
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  #mobileControlsRoot {
+    --base-joystick-size: clamp(88px, 24vh, 106px);
+    --base-skill-size: clamp(44px, 11.8vh, 51px);
+    --base-wheel-radius: clamp(98px, 27vh, 122px);
+  }
+}
+@media (min-width: 720px) and (min-height: 600px) {
+  #mobileControlsRoot {
+    --base-joystick-size: 116px;
+    --base-skill-size: 54px;
+    --base-wheel-radius: 146px;
+  }
+}
+
+/* 1. 挥剑自动锁定槽与锁定态反馈 */
+#mobileControlsRoot #mobileAttackLockZone {
+  position: absolute;
+  z-index: 8;
+  transform: translateX(-50%);
+  min-width: 88px;
+  height: 36px;
+  padding: 0 10px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--aw-yellow);
+  background: rgba(22, 22, 22, 0.92);
+  color: var(--aw-yellow);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
+  transition: transform 100ms ease, background-color 100ms ease, color 100ms ease;
+}
+#mobileControlsRoot #mobileAttackLockZone.is-hover-lock {
+  background: var(--aw-yellow);
+  color: var(--aw-ink);
+  border-color: var(--aw-ink);
+  transform: translateX(-50%) scale(1.08);
+  box-shadow: 0 0 0 3px rgba(255, 250, 0, 0.52), 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+#mobileControlsRoot #mobileAttackBtn.is-lock-armed {
+  border-color: #fff;
+  box-shadow: 0 0 0 3px var(--aw-yellow), 0 0 18px rgba(255, 250, 0, 0.72);
+}
+#mobileControlsRoot #mobileAttackBtn.is-auto-locked {
+  font-size: 12.5px;
+  line-height: 1.15;
+  padding: 4px;
+}
+#mobileControlsRoot #mobileAttackBtn.is-auto-standby {
+  background: rgba(22, 22, 22, 0.88);
+  color: var(--aw-yellow);
+  border: 2.5px dashed var(--aw-yellow);
+  box-shadow: 0 0 0 2px rgba(22, 22, 22, 0.55);
+}
+#mobileControlsRoot #mobileAttackBtn.is-auto-fighting {
+  background: var(--aw-yellow);
+  color: var(--aw-ink);
+  border: 2.5px solid #161616;
+  box-shadow: 0 0 0 2.5px #161616, 0 0 0 5px rgba(255, 250, 0, 0.65);
+}
+
+/* 2. 自定义触屏控件样式与位置（未自定义时完全沿用原生布局） */
+#mobileControlsRoot #mobileJoystickZone.is-custom-style {
+  opacity: var(--ctl-opacity, 1);
+  --joystick-size: calc(var(--base-joystick-size) * var(--ctl-scale, 1));
+  width: calc(clamp(112px, 32vw, 156px) * var(--ctl-scale, 1));
+  height: calc(clamp(126px, 24dvh, 178px) * var(--ctl-scale, 1));
+}
+#mobileControlsRoot #mobileJoystickZone.is-custom-pos {
+  position: fixed !important;
+  inset: auto !important;
+  left: var(--ctl-x) !important;
+  top: var(--ctl-y) !important;
+  transform: translate(-50%, -50%) !important;
+}
+#mobileControlsRoot #mobileAttackBtn.is-custom-style,
+#mobileControlsRoot #mobileDashBtn.is-custom-style,
+#mobileControlsRoot #mobileInteractBtn.is-custom-style,
+#mobileControlsRoot #mobileBorrowedBtn.is-custom-style {
+  opacity: var(--ctl-opacity, 1);
+}
+#mobileControlsRoot #mobileAttackBtn.is-custom-style:not(.is-custom-pos),
+#mobileControlsRoot #mobileDashBtn.is-custom-style:not(.is-custom-pos),
+#mobileControlsRoot #mobileInteractBtn.is-custom-style:not(.is-custom-pos),
+#mobileControlsRoot #mobileBorrowedBtn.is-custom-style:not(.is-custom-pos) {
+  transform: scale(var(--ctl-scale, 1));
+}
+#mobileControlsRoot #mobileAttackBtn.is-custom-pos {
+  position: fixed !important;
+  inset: auto !important;
+  left: var(--ctl-x) !important;
+  top: var(--ctl-y) !important;
+  width: var(--attack-size) !important;
+  height: var(--attack-size) !important;
+  transform: translate(-50%, -50%) scale(var(--ctl-scale, 1));
+}
+#mobileControlsRoot #mobileAttackBtn.is-custom-pos:is(:active, .is-holding) {
+  transform: translate(-50%, -50%) scale(calc(var(--ctl-scale, 1) * 0.94));
+}
+#mobileControlsRoot #mobileDashBtn.is-custom-pos {
+  position: fixed !important;
+  inset: auto !important;
+  left: var(--ctl-x) !important;
+  top: var(--ctl-y) !important;
+  transform: translate(-50%, -50%) scale(var(--ctl-scale, 1));
+}
+#mobileControlsRoot #mobileDashBtn.is-custom-pos:active {
+  transform: translate(-50%, -50%) scale(calc(var(--ctl-scale, 1) * 0.91));
+}
+#mobileControlsRoot #mobileSkillWheel.is-custom-style {
+  --skill-size: calc(var(--base-skill-size) * var(--ctl-scale, 1));
+  --wheel-radius: calc(var(--base-wheel-radius) * var(--wheel-radius-scale, 1));
+  opacity: var(--ctl-opacity, 1);
+}
+#mobileControlsRoot #mobileSkillWheel.is-custom-pos {
+  position: fixed !important;
+  inset: auto !important;
+  left: var(--ctl-x) !important;
+  top: var(--ctl-y) !important;
+  width: var(--attack-size);
+  height: var(--attack-size);
+  transform: translate(-50%, -50%);
+}
+#mobileControlsRoot #mobileInteractBtn.is-custom-pos {
+  position: fixed !important;
+  inset: auto !important;
+  left: var(--ctl-x) !important;
+  top: var(--ctl-y) !important;
+  transform: translate(-50%, -50%) scale(var(--ctl-scale, 1));
+}
+#mobileControlsRoot #mobileBorrowedBtn.is-custom-pos {
+  position: fixed !important;
+  inset: auto !important;
+  left: var(--ctl-x) !important;
+  top: calc(var(--ctl-y) + var(--ctl-aux-offset, -48px)) !important;
+  transform: translate(-50%, -50%) scale(var(--ctl-scale, 1));
+}
+
+/* 3. 自定义布局编辑模式（实景预览 + 网格 + 悬浮调参条） */
+#mobileControlsRoot.is-layout-editing :is(#mobileInteractBtn, #mobileBorrowedBtn) {
+  display: grid !important;
+  place-items: center;
+  border-style: dashed !important;
+}
+#mobileControlsRoot.is-layout-editing #mobileInteractBtn::before {
+  content: '交互预览';
+}
+#mobileControlsRoot.is-layout-editing #mobileInteractBtn:not(:empty)::before {
+  content: none;
+}
+.mobile-layout-editor-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(12, 16, 20, 0.36);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.mobile-layout-editor-overlay[hidden] { display: none !important; }
+.mobile-layout-editor-overlay .mle-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(255, 250, 0, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 250, 0, 0.14) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+.mobile-layout-editor-overlay .mle-handle {
+  position: fixed;
+  border: 2px dashed rgba(255, 255, 255, 0.85);
+  background: rgba(22, 22, 22, 0.24);
+  display: grid;
+  place-items: start center;
+  padding: 2px;
+  cursor: move;
+  touch-action: none;
+}
+.mobile-layout-editor-overlay .mle-handle span {
+  position: absolute;
+  top: -17px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 5px;
+  background: rgba(22, 22, 22, 0.9);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.mobile-layout-editor-overlay .mle-handle.is-selected {
+  border: 2.5px solid var(--aw-yellow);
+  background: rgba(255, 250, 0, 0.14);
+  box-shadow: 0 0 0 2px #161616;
+  z-index: 2;
+}
+.mobile-layout-editor-overlay .mle-handle.is-selected span {
+  background: var(--aw-yellow);
+  color: var(--aw-ink);
+}
+.mobile-layout-editor-bar {
+  position: fixed;
+  top: max(8px, var(--toy-hud-top, env(safe-area-inset-top, 0px)));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(352px, calc(100vw - 20px));
+  padding: 7px 10px;
+  background: rgba(22, 22, 22, 0.96);
+  color: #f4f4f2;
+  border: 2px solid var(--aw-yellow);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  display: grid;
+  gap: 5px;
+  z-index: 4;
+}
+.mobile-layout-editor-bar .mle-bar-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.2;
+}
+.mobile-layout-editor-bar .mle-ori-badge {
+  padding: 1px 6px;
+  background: var(--aw-yellow);
+  color: var(--aw-ink);
+  font-size: 10.5px;
+  font-weight: 800;
+}
+.mobile-layout-editor-bar .mle-slider-row {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) 38px;
+  align-items: center;
+  gap: 8px;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  min-height: 22px;
+  font-size: 12px;
+  line-height: 1.2;
+}
+.mobile-layout-editor-bar .mle-slider-row input[type="range"] {
+  width: 100%;
+  height: 22px;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  accent-color: var(--aw-yellow);
+}
+.mobile-layout-editor-bar .mle-slider-row b {
+  text-align: right;
+  font-size: 11px;
+  color: var(--aw-yellow);
+}
+.mobile-layout-editor-bar .mle-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 6px;
+  margin-top: 2px;
+}
+.mobile-layout-editor-bar .mle-actions button {
+  min-block-size: 28px !important;
+  min-height: 28px !important;
+  min-inline-size: 0 !important;
+  padding: 3px 8px !important;
+  font-size: 12px !important;
+  line-height: 1.2;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: #2f2f2f;
+  color: #fff;
+  clip-path: none;
+}
+.mobile-layout-editor-bar .mle-actions .mle-save-btn {
+  background: var(--aw-yellow);
+  color: var(--aw-ink);
+  border-color: var(--aw-yellow);
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .mobile-layout-editor-bar {
+    top: max(6px, env(safe-area-inset-top, 0px));
+    width: min(440px, calc(100vw - 180px));
+    padding: 6px 10px;
+    gap: 4px;
+  }
+}
+html:not([data-touch-mode="1"]) .v4-drawer-layout-btn,
+html:not([data-touch-mode="1"]) #v4QuickLayout { display: none !important; }

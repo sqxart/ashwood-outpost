@@ -532,7 +532,7 @@ test('HTTP research.start failure refunds both reservations after a successful p
 
   // 1) 同源融法由 P1-05 前置校验直接拦截：返回 400 且不预留点数、不写 jobs.json、不计日额度
   const rejected = await request('/api/research', { cookie, method: 'POST', data: { request: '同源融法前置拦截', mode: 'fusion', baseId: 'seed-fire', secondaryId: 'same-fire' } });
-  assert.equal(rejected.status, 400); assert.match(rejected.data.error, /两个不同源系/);
+  assert.equal(rejected.status, 400); assert.match(rejected.data.error, /两个不同元素/);
   assert.equal((await request('/api/session/status', { cookie })).data.quotaUsed, 0);
   assert.equal((await request('/api/state', { cookie })).data.profile.researchPoints, 100);
   assert.equal(JSON.parse(readFileSync(join(directory, 'players', sessionKey(code), 'jobs.json'), 'utf8')).jobs.length, 0);

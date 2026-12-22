@@ -118,9 +118,183 @@ function readLlmContent(response) {
   return content;
 }
 
+/** 将底层校验/沙箱报错转为面向玩家的简短中文原因（不含内部代码术语）。 */
+export function formatForgeErrorReason(detail = '', errorCode = '') {
+  const text = String(detail || '');
+  if (/魔力预算|总作用超过/.test(text)) return '威力超出魔力预算';
+  if (/未产生有效伤害|未造成有效/.test(text)) return '未产生有效伤害或效果';
+  if (/ops 数组和 memory 对象|JSON|不是合法/.test(text)) return '脚本格式异常';
+  if (/状态每秒伤害|damage|超出范围|光束长度|速度.*12|不超过12/.test(text)) return '参数超出允许范围';
+  if (/重复|标记必须唯一|同时维持/.test(text)) return '弹体或标记数量超限';
+  if (/需要二阶|当前成长阶段尚不支持|未知原语/.test(text)) return '包含当前阶段不支持的效果';
+  if (/Random|Math\.random|Date\.now|performance\.now|JSON restore|reproduce/i.test(text)) return '回放稳定性未通过';
+  if (/undefined|null|TypeError|ReferenceError|SyntaxError|is not a function|props/i.test(text)) return '生成脚本运行出错';
+  if (errorCode === 'invalid_output') return '自动校验未通过';
+  return '';
+}
+
+const r2 = n => Math.round(n * 100) / 100;
+
+function wrapStepEnsureMemory(source) {
+  const src = String(source || '');
+  if (!src.trim() || src.includes('__awOrig')) return null;
+  if (/\bfunction\s+step\s*\(/.test(src)) {
+    const renamed = src.replace(/\bfunction\s+step\s*\(/, 'function __awOrig(');
+    return `function step(view,event,memory){const _m=memory&&typeof memory==='object'&&!Array.isArray(memory)?memory:{};\n${renamed}\nconst _r=__awOrig(view,event,_m);const _o=_r&&Array.isArray(_r.ops)?_r.ops:[];const _nm=_r&&_r.memory&&typeof _r.memory==='object'&&!Array.isArray(_r.memory)?_r.memory:_m;return {ops:_o,memory:_nm};}`;
+  }
+  return null;
+}
+
+function patchStatusDamage(source) {
+  let changed = false;
+  const patched = String(source || '').replace(/\{[^{}]*\btype\s*:\s*['"]status['"][^{}]*\}/g, obj => {
+    if (/\bconsume\s*:\s*true\b/.test(obj)) return obj;
+    if (/\bdamage\s*:\s*(-?\d+(?:\.\d+)?)/.test(obj)) {
+      return obj.replace(/\bdamage\s*:\s*(-?\d+(?:\.\d+)?)/, (m, val) => {
+        const n = Number(val);
+        if (!Number.isFinite(n) || n < 0.1) { changed = true; return 'damage:0.5'; }
+        if (n > 5) { changed = true; return 'damage:5'; }
+        return m;
+      });
+    }
+    changed = true;
+    return obj.replace(/(\btype\s*:\s*['"]status['"]\s*,?)/, '$1damage:0.5,');
+  });
+  return changed ? patched : null;
+}
+
+function patchNumericBounds(source, errorText, tier) {
+  let next = String(source || '');
+  const maxRange = tier >= 2 ? 15.5 : 7.5;
+  const maxRadius = tier >= 2 ? 5.8 : 2.9;
+  const maxLife = tier >= 2 ? 11.5 : 7.5;
+  if (/光束长度/.test(errorText)) {
+    next = next.replace(/\*\s*(?:1[6-9]|2\d)(?:\.\d+)?\b/g, `*${maxRange}`);
+    if (tier < 2) next = next.replace(/\*\s*(?:[89]|1[0-5])(?:\.\d+)?\b/g, `*${maxRange}`);
+  }
+  if (/速度不超过12|速度.*12|速度无效/.test(errorText)) {
+    next = next.replace(/(\b(?:vx|vy|vz)\s*:\s*[^,}\n]*?\*\s*)(1[2-9](?:\.\d+)?|[2-9]\d(?:\.\d+)?)/g, '$111.5');
+    next = next.replace(/(\b(?:vx|vy|vz)\s*:\s*)(-?)(1[2-9](?:\.\d+)?|[2-9]\d(?:\.\d+)?)/g, '$1$211.5');
+  }
+  if (/弹体伤害超出范围/.test(errorText)) {
+    next = next.replace(/\{[^{}]*\btype\s*:\s*['"]projectile['"][^{}]*\}/g, obj =>
+      obj.replace(/\bdamage\s*:\s*(\d+(?:\.\d+)?)/, (m, v) => Number(v) > 14 ? 'damage:14' : Number(v) < 1 ? 'damage:1' : m));
+  }
+  if (/爆发伤害超出范围/.test(errorText)) {
+    next = next.replace(/\{[^{}]*\btype\s*:\s*['"]burst['"][^{}]*\}/g, obj =>
+      obj.replace(/\bdamage\s*:\s*(\d+(?:\.\d+)?)/, (m, v) => Number(v) > 18 ? 'damage:18' : Number(v) < 1 ? 'damage:1' : m));
+  }
+  if (/区域每秒伤害超出范围/.test(errorText)) {
+    next = next.replace(/\{[^{}]*\btype\s*:\s*['"]field['"][^{}]*\}/g, obj =>
+      obj.replace(/\bdamage\s*:\s*(\d+(?:\.\d+)?)/, (m, v) => Number(v) > 5 ? 'damage:5' : Number(v) < 1 ? 'damage:1' : m));
+  }
+  if (/作用半径超出范围|标记半径超出范围/.test(errorText)) {
+    next = next.replace(/\bradius\s*:\s*(\d+(?:\.\d+)?)/g, (m, v) => Number(v) > maxRadius ? `radius:${maxRadius}` : m);
+  }
+  if (/弹体持续超出范围/.test(errorText)) {
+    next = next.replace(/\blife\s*:\s*(\d+(?:\.\d+)?)/g, (m, v) => Number(v) > maxLife ? `life:${maxLife}` : m);
+  }
+  if (/护盾超出范围/.test(errorText)) {
+    next = next.replace(/\bamount\s*:\s*(\d+(?:\.\d+)?)/g, (m, v) => Number(v) > 30 ? 'amount:30' : Number(v) < 1 ? 'amount:1' : m);
+  }
+  return next !== source ? next : null;
+}
+
+function scaleDownSourcePower(source, factor = 0.78) {
+  let changed = false;
+  const scaleProp = (obj, prop, min, max = Infinity) => obj.replace(
+    new RegExp(`(\\b${prop}\\s*:\\s*)(\\d+(?:\\.\\d+)?)`),
+    (m, prefix, raw) => {
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n <= min) return m;
+      const next = Math.max(min, Math.min(max, r2(n * factor)));
+      if (next === n) return m;
+      changed = true;
+      return `${prefix}${next}`;
+    },
+  );
+  const patched = String(source || '').replace(/\{[^{}]*\btype\s*:\s*['"](field|burst|projectile|beam|shield)['"][^{}]*\}/g, (obj, kind) => {
+    let out = obj;
+    if (kind === 'field') {
+      out = scaleProp(out, 'damage', 1.2, 5);
+      out = scaleProp(out, 'radius', 1.0, 6);
+      out = scaleProp(out, 'duration', 1.2, 4);
+      out = scaleProp(out, 'pull', 0.4, 4);
+    } else if (kind === 'burst') {
+      out = scaleProp(out, 'damage', 3, 18);
+      out = scaleProp(out, 'radius', 1.2, 6);
+      out = scaleProp(out, 'impulse', 0.3, 3);
+    } else if (kind === 'projectile') {
+      out = scaleProp(out, 'damage', 3, 14);
+    } else if (kind === 'beam') {
+      out = scaleProp(out, 'damage', 3, 14);
+    } else if (kind === 'shield') {
+      out = scaleProp(out, 'amount', 6, 30);
+    }
+    return out;
+  });
+  return changed ? patched : null;
+}
+
 /**
- * 执行最多 2 轮 `toy.llmChat` 自由造法（硬上限 2 轮）。
- * 返回：{ ok, entry, spell, rounds, summary } 或 { ok:false, errorCode, errorMessage, canFallbackOffline:true, rounds }
+ * 0 Token 确定性候选自愈器：针对 4 类高频机械错误生成微修候选，零额外大模型调用。
+ * 返回：{ candidate, kind, progress } 或 null。
+ */
+export function healSpellCandidate(candidate, errorText = '', tier = 2) {
+  if (!candidate || typeof candidate !== 'object') return null;
+  const err = String(errorText || '');
+  const maxMana = tier >= 2 ? 60 : 35;
+
+  // 1. 缺 memory 对象或 ops 返回值结构缺失
+  if (/ops 数组和 memory 对象|memory 对象/.test(err)) {
+    const wrapped = wrapStepEnsureMemory(candidate.source);
+    if (wrapped) {
+      return { candidate: { ...candidate, source: wrapped }, kind: 'memory_wrap', progress: '自动补全状态返回结构并重验…' };
+    }
+  }
+
+  // 2. status.damage: 0 或缺省
+  if (/状态每秒伤害|status.*damage|damage.*0\.1/i.test(err)) {
+    const patched = patchStatusDamage(candidate.source);
+    if (patched) {
+      return { candidate: { ...candidate, source: patched }, kind: 'status_damage', progress: '自动修正状态伤害下限并重验…' };
+    }
+  }
+
+  // 3. 轻度数值越界（光束长度/速度/伤害/半径/持续时间/护盾）
+  if (/超出范围|光束长度|速度不超过12|速度.*12|速度无效/.test(err)) {
+    const patched = patchNumericBounds(candidate.source, err, tier);
+    if (patched) {
+      return { candidate: { ...candidate, source: patched }, kind: 'numeric_clamp', progress: '自动收敛越界数值并重验…' };
+    }
+  }
+
+  // 4. 魔力功率预算超支：先直接拉满合法 manaCost，再保守缩放高耗原语参数
+  if (/魔力预算|总作用超过/.test(err)) {
+    const curMana = Number(candidate.manaCost) || 0;
+    if (curMana < maxMana) {
+      return {
+        candidate: { ...candidate, manaCost: maxMana },
+        kind: 'budget_mana',
+        progress: `功率偏高，自动调整魔耗至 ${maxMana} 重验…`,
+      };
+    }
+    const scaled = scaleDownSourcePower(candidate.source, 0.78);
+    if (scaled) {
+      return {
+        candidate: { ...candidate, source: scaled },
+        kind: 'budget_scale',
+        progress: '满额魔耗仍偏高，自动微调威力与范围重验…',
+      };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * 执行最多 2 轮 `toy.llmChat` 自由造法（硬上限 2 轮，每轮失败最多追加 2 次 0 Token 确定性自愈重验）。
+ * 返回：{ ok, entry, spell, rounds, summary } 或 { ok:false, errorCode, errorMessage, detail, reasonHint, canFallbackOffline:true, rounds }
  */
 export async function forgeToyAiSpell({
   request,
@@ -208,36 +382,44 @@ export async function forgeToyAiSpell({
       };
     }
     lastError = trialRes?.errorSummary || (trialRes?.errors || []).join('；') || trialRes?.error || '自动校验未通过';
-    // 0 Token 预算自愈：仅因 manaCost 估低导致功率超支时，在合法上限内上调魔耗重演一次。
-    const maxMana = tier >= 2 ? 60 : 35;
-    if (/魔力预算|总作用超过/.test(lastError) && (candidate.manaCost ?? 0) < maxMana) {
-      const bumpedMana = Math.min(maxMana, Math.max((candidate.manaCost ?? 24) + 16, tier >= 2 ? 48 : 35));
-      if (bumpedMana > (candidate.manaCost ?? 0)) {
-        const bumpedCandidate = { ...candidate, manaCost: bumpedMana };
-        onProgress(`功率偏高，自动调整魔耗至 ${bumpedMana} 重验…`);
-        trialRes = await trialSpell(bumpedCandidate, { tier, commit: true, equipSlot });
-        if (trialRes?.ok && trialRes?.passed !== false) {
-          return {
-            ok: true,
-            rounds: round,
-            budgetHealed: true,
-            spell: trialRes.entry || bumpedCandidate,
-            entry: trialRes.entry || bumpedCandidate,
-            duplicate: Boolean(trialRes.duplicate),
-            summary: trialRes.summary || {},
-          };
-        }
-        lastError = trialRes?.errorSummary || (trialRes?.errors || []).join('；') || trialRes?.error || lastError;
+
+    // 0 Token 确定性自愈闭环（每轮最多 2 次不同微修，不额外消耗模型轮次）
+    let current = candidate;
+    const seen = new Set([`${current.manaCost}|${current.source}`]);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const healed = healSpellCandidate(current, lastError, tier);
+      if (!healed) break;
+      const sig = `${healed.candidate.manaCost}|${healed.candidate.source}`;
+      if (seen.has(sig)) break;
+      seen.add(sig);
+      current = healed.candidate;
+      onProgress(healed.progress);
+      trialRes = await trialSpell(current, { tier, commit: true, equipSlot });
+      if (trialRes?.ok && trialRes?.passed !== false) {
+        return {
+          ok: true,
+          rounds: round,
+          budgetHealed: healed.kind === 'budget_mana' || healed.kind === 'budget_scale',
+          autoHealed: true,
+          healKind: healed.kind,
+          spell: trialRes.entry || current,
+          entry: trialRes.entry || current,
+          duplicate: Boolean(trialRes.duplicate),
+          summary: trialRes.summary || {},
+        };
       }
+      lastError = trialRes?.errorSummary || (trialRes?.errors || []).join('；') || trialRes?.error || lastError;
     }
   }
 
   const mapped = mapToyLlmError({ code: 'invalid_output' });
+  const reasonHint = formatForgeErrorReason(lastError, mapped.code);
   return {
     ok: false,
     errorCode: mapped.code,
     errorMessage: mapped.message,
     detail: lastError,
+    reasonHint,
     canFallbackOffline: true,
     rounds: 2,
   };
