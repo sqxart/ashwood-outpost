@@ -1049,6 +1049,9 @@ html[data-touch-mode="1"] .world-hud .map-panel.is-map-collapsed {
 html[data-touch-mode="1"] .world-hud .map-panel.is-map-collapsed > :not(.map-heading):not(.v4-map-drawer) {
   display: none !important;
 }
+html[data-touch-mode="1"] .world-hud .map-panel .tactical-controls #v4MapToolsToggle {
+  width: 100%;
+}
 html[data-touch-mode="1"] .world-hud .map-panel .tactical-controls button {
   min-block-size: 24px;
   padding: 1px 4px;
@@ -1782,6 +1785,65 @@ html:is([data-touch-mode="1"], [data-toy-mode="1"]) body:not(.in-world) #event {
     padding: 6px 10px;
     gap: 4px;
   }
+}
+html[data-touch-mode="1"] .world-hud .map-panel .tactical-controls #pauseButton { display: none !important; }
+html[data-touch-mode="1"] .world-hud .map-panel:has(.v4-map-drawer:not([hidden])) {
+  z-index: 32 !important;
+}
+html[data-touch-mode="1"] .v4-map-drawer {
+  max-height: calc(100dvh - 180px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#mobileControlsRoot #mobilePauseBtn {
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right, 0px));
+  top: calc(max(var(--hud-map-top, 10px), env(safe-area-inset-top, 0px)) + 190px);
+  z-index: 9;
+  min-block-size: 30px;
+  min-inline-size: 68px;
+  padding: 4px 10px;
+  border-radius: 0 !important;
+  border: 2px solid var(--aw-ink);
+  background: rgba(244, 244, 242, 0.94);
+  color: var(--aw-ink);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+  pointer-events: auto;
+  touch-action: manipulation;
+  clip-path: none;
+}
+#mobileControlsRoot #mobilePauseBtn.is-paused {
+  background: var(--aw-yellow);
+  color: var(--aw-ink);
+  box-shadow: 0 0 0 2px #161616, 0 0 14px rgba(255, 250, 0, 0.55);
+}
+#mobileControlsRoot #mobilePauseBtn:disabled { opacity: 0.45; }
+@media (orientation: landscape) {
+  html[data-touch-mode="1"] .v4-map-drawer {
+    max-height: calc(100dvh - 196px);
+  }
+  #mobileControlsRoot #mobilePauseBtn {
+    top: max(48px, calc(var(--hud-map-top, 6px) + 4px));
+    right: calc(max(var(--hud-map-width, 84px), 96px) + max(28px, env(safe-area-inset-right, 0px) + 18px));
+  }
+}
+#mobileControlsRoot #mobilePauseBtn.is-custom-style {
+  opacity: var(--ctl-opacity, 1);
+}
+#mobileControlsRoot #mobilePauseBtn.is-custom-style:not(.is-custom-pos) {
+  transform: scale(var(--ctl-scale, 1));
+}
+#mobileControlsRoot #mobilePauseBtn.is-custom-pos {
+  position: fixed !important;
+  inset: auto !important;
+  left: var(--ctl-x) !important;
+  top: var(--ctl-y) !important;
+  transform: translate(-50%, -50%) scale(var(--ctl-scale, 1));
 }
 html:not([data-touch-mode="1"]) .v4-drawer-layout-btn,
 html:not([data-touch-mode="1"]) #v4QuickLayout { display: none !important; }

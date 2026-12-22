@@ -9,8 +9,15 @@ export const PLAZA_SHARE_POLICIES = Object.freeze(['ask', 'auto_public', 'privat
 const DEFAULT_PREFS = () => ({
   defaultSharePolicy: 'ask',
   defaultAnonymous: false,
+  creatorLabel: '',
+  creatorSource: '',
   spellVisibility: {},
 });
+
+const CREATOR_SOURCES = new Set(['', 'custom', 'bilibili']);
+export function sanitizeCreatorLabel(raw) {
+  return String(raw ?? '').replace(/\p{Cc}/gu, '').trim().slice(0, 16);
+}
 
 let memState = { storageRef: undefined, value: DEFAULT_PREFS() };
 
@@ -43,9 +50,15 @@ export function normalizePlazaPrefs(raw) {
   const defaultSharePolicy = PLAZA_SHARE_POLICIES.includes(raw.defaultSharePolicy)
     ? raw.defaultSharePolicy
     : 'ask';
+  const creatorLabel = sanitizeCreatorLabel(raw.creatorLabel);
+  const creatorSource = CREATOR_SOURCES.has(raw.creatorSource)
+    ? (creatorLabel ? raw.creatorSource : '')
+    : (creatorLabel ? 'custom' : '');
   return {
     defaultSharePolicy,
     defaultAnonymous: Boolean(raw.defaultAnonymous),
+    creatorLabel,
+    creatorSource,
     spellVisibility: normalizeVisibility(raw.spellVisibility),
   };
 }

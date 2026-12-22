@@ -1749,6 +1749,14 @@ body.v4-minimal-hud .v4-quick-secondary,
 .spell-share-head h3 { margin: 0; font-size: 16px; }
 .spell-share-head .close { position: static; flex: none; width: 32px; min-width: 32px; min-height: 32px; padding: 0; font-size: 20px; line-height: 1; }
 .spell-share-canvas { width: 100%; height: auto; display: block; border: 1px solid var(--aw-ink); background: #121417; }
+.spell-share-author-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 6px; font-size: 12px; }
+.spell-share-author-row[hidden] { display: none !important; }
+.spell-share-author-label { font-weight: 700; white-space: nowrap; }
+.spell-share-author-row input[type="text"] { flex: 1 1 110px; min-width: 96px; min-height: 30px; padding: 3px 7px; border: 1px solid var(--aw-ink); font-size: 13px; box-sizing: border-box; }
+.spell-share-author-row .small-btn { min-height: 30px; padding: 3px 9px; font-size: 12px; line-height: 1.2; font-weight: 700; border: 1px solid var(--aw-ink); background: #fff; color: var(--aw-ink); cursor: pointer; clip-path: none; white-space: nowrap; }
+.spell-share-author-row .small-btn:disabled { opacity: 0.55; cursor: wait; }
+.spell-share-anon-wrap { display: inline-flex; align-items: center; gap: 4px; margin: 0; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.spell-share-anon-wrap input[type="checkbox"] { width: 15px; height: 15px; margin: 0; accent-color: var(--aw-ink); }
 .spell-share-code-wrap { display: grid; gap: 4px; margin: 10px 0; font-size: 12px; font-weight: 700; }
 .spell-share-code-wrap input { width: 100%; min-height: 36px; padding: 4px 8px; border: 1px solid var(--aw-ink); font: 12px var(--aw-font-mono); box-sizing: border-box; }
 .spell-share-ops { display: flex; flex-wrap: wrap; gap: 6px; }

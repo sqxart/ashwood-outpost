@@ -262,4 +262,75 @@ test('V5.4 样式守门：新手指引黑边强脉冲、无 position:relative �
   assert.match(mobileCss, /#mobileAttackLockZone/);
   assert.match(mobileCss, /\.mobile-layout-editor-overlay/);
   assert.match(mobileCss, /#v4QuickLayout/);
+  assert.match(mobileCss, /#mobilePauseBtn/);
+});
+
+test('V5.5 触屏暂停键支持独立切换与自定义布局、木毒清零、B站昵称仅按需拉取与环境抽屉防闪关', async t => {
+  const { get, controls, state } = mountFixture(t);
+  const pauseBtn = get('mobilePauseBtn');
+  assert.ok(pauseBtn, '应挂载独立触屏暂停键');
+  assert.equal(pauseBtn.textContent, '⏸ 暂停');
+  pauseBtn.emit('click', { stopPropagation() {} });
+  assert.equal(state.world.tacticalPaused, true);
+  assert.equal(pauseBtn.textContent, '▶ 继续');
+  pauseBtn.emit('click', { stopPropagation() {} });
+  assert.equal(state.world.tacticalPaused, false);
+  assert.equal(pauseBtn.textContent, '⏸ 暂停');
+
+  // 自定义布局包含暂停键并支持独立定位与重置
+  const { TOUCH_CONTROL_IDS, applyTouchOrientationLayout, createDefaultTouchLayout } = await import('../public/mobile-layout-editor.mjs');
+  assert.ok(TOUCH_CONTROL_IDS.includes('pause'));
+  const layout = createDefaultTouchLayout();
+  layout.portrait.pause = { xPct: 82, yPct: 30, scale: 1.1, opacity: 0.8 };
+  applyTouchOrientationLayout({ pause: pauseBtn }, layout.portrait);
+  assert.equal(pauseBtn.classList.contains('is-custom-pos'), true);
+  assert.equal(pauseBtn.style['--ctl-x'], '82%');
+  applyTouchOrientationLayout({ pause: pauseBtn }, createDefaultTouchLayout().portrait);
+  assert.equal(pauseBtn.classList.contains('is-custom-pos'), false);
+
+  // 清除「木毒」误写，统一显示「植物」
+  const workshopSrc = readFileSync(new URL('../public/workshop-ui.mjs', import.meta.url), 'utf8');
+  const indexHtml = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(workshopSrc, /plant:\s*'木毒'/);
+  assert.match(workshopSrc, /plant:\s*'植物'/);
+  assert.doesNotMatch(indexHtml, /木毒（缠绕定身）/);
+  assert.match(indexHtml, /植物（缠绕定身）/);
+
+  // 分享偏好支持自定义作者署名与来源持久化
+  const { savePlazaPrefs, readPlazaPrefs, sanitizeCreatorLabel } = await import('../public/plaza-prefs.mjs');
+  const origDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const mem = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) },
+  });
+  t.after(() => {
+    if (origDesc) Object.defineProperty(globalThis, 'localStorage', origDesc);
+    else delete globalThis.localStorage;
+  });
+  assert.equal(sanitizeCreatorLabel('  测试作者\u0007\u001b123456789012345  '), '测试作者123456789012');
+  savePlazaPrefs({ creatorLabel: '灰林旅人', creatorSource: 'custom' });
+  const prefs = readPlazaPrefs();
+  assert.equal(prefs.creatorLabel, '灰林旅人');
+  assert.equal(prefs.creatorSource, 'custom');
+
+  // fetchToyUserNickname：支持同步昵称及异常降级中文提示
+  const { fetchToyUserNickname } = await import('../public/toy-bridge.mjs');
+  const okNick = await fetchToyUserNickname({
+    toy: { isSupport: async () => true, getUserProfile: async () => ({ nickname: '星尘UP主' }) },
+  });
+  assert.deepEqual(okNick, { ok: true, nickname: '星尘UP主' });
+  const noSup = await fetchToyUserNickname({
+    toy: { isSupport: async () => false, getUserProfile: async () => ({ nickname: 'x' }) },
+  });
+  assert.equal(noSup.ok, false);
+  const denied = await fetchToyUserNickname({
+    toy: { isSupport: async () => true, getUserProfile: async () => { throw { code: 'user_denied' }; } },
+  });
+  assert.equal(denied.ok, false);
+  assert.match(denied.message, /授权/);
+
+  // hud-layout 源码守门：applyMenuState 不再在 menuExpanded=false 时强行关闭 mapDrawerOpen
+  const hudSrc = readFileSync(new URL('../public/hud-layout.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(hudSrc, /if\s*\(!menuExpanded\s*&&\s*touch\s*&&\s*mapDrawerOpen\)\s*\{\s*mapDrawerOpen\s*=\s*false/);
 });

@@ -11,16 +11,28 @@ const ELEMENT_THEMES = Object.freeze({
 });
 const PLAZA_PREFS_KEY = 'ashwood.plaza.prefs.v1';
 const PLAZA_POLICIES = new Set(['ask', 'auto_public', 'private']);
-let plazaPrefsMem = { defaultSharePolicy: 'ask', defaultAnonymous: false, spellVisibility: {} };
+const CREATOR_SOURCES = new Set(['', 'custom', 'bilibili']);
+let plazaPrefsMem = { defaultSharePolicy: 'ask', defaultAnonymous: false, creatorLabel: '', creatorSource: '', spellVisibility: {} };
 let plazaPrefsModulePromise = null;
 let spellCardModulePromise = null;
+let contentGuardModulePromise = null;
+let toyBridgeModulePromise = null;
+function cleanCreatorLabel(raw) {
+  return String(raw ?? '').replace(/\p{Cc}/gu, '').trim().slice(0, 16);
+}
 function readLocalPlazaPrefsSync() {
   try {
     const raw = JSON.parse(globalThis.localStorage?.getItem(PLAZA_PREFS_KEY) || 'null');
     if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const creatorLabel = cleanCreatorLabel(raw.creatorLabel);
+      const creatorSource = CREATOR_SOURCES.has(raw.creatorSource)
+        ? (creatorLabel ? raw.creatorSource : '')
+        : (creatorLabel ? 'custom' : '');
       plazaPrefsMem = {
         defaultSharePolicy: PLAZA_POLICIES.has(raw.defaultSharePolicy) ? raw.defaultSharePolicy : 'ask',
         defaultAnonymous: Boolean(raw.defaultAnonymous),
+        creatorLabel,
+        creatorSource,
         spellVisibility: raw.spellVisibility && typeof raw.spellVisibility === 'object' ? { ...raw.spellVisibility } : {},
       };
     }
@@ -38,11 +50,28 @@ async function loadSpellCardModule() {
   spellCardModulePromise ??= import('./spell-codex-card.mjs');
   return spellCardModulePromise;
 }
+async function loadContentGuard() {
+  contentGuardModulePromise ??= import(import.meta.url.startsWith('file:') ? '../src/content-guard.mjs' : '/shared/content-guard.mjs');
+  return contentGuardModulePromise;
+}
+async function loadToyBridgeModule() {
+  toyBridgeModulePromise ??= import('./toy-bridge.mjs');
+  return toyBridgeModulePromise;
+}
+function resolveCardCreatorLabel(spell, prefs = readLocalPlazaPrefsSync()) {
+  const inherent = cleanCreatorLabel(spell?.creator?.label);
+  if (inherent && inherent !== '前哨构筑师') return inherent;
+  return cleanCreatorLabel(prefs?.creatorLabel) || '前哨构筑师';
+}
 function writeLocalPlazaPrefsFallback(patch = {}) {
   const cur = readLocalPlazaPrefsSync();
+  const creatorLabel = patch.creatorLabel === undefined ? cur.creatorLabel : cleanCreatorLabel(patch.creatorLabel);
+  const nextSource = patch.creatorSource === undefined ? cur.creatorSource : (CREATOR_SOURCES.has(patch.creatorSource) ? patch.creatorSource : 'custom');
   plazaPrefsMem = {
     defaultSharePolicy: PLAZA_POLICIES.has(patch.defaultSharePolicy) ? patch.defaultSharePolicy : cur.defaultSharePolicy,
     defaultAnonymous: patch.defaultAnonymous === undefined ? cur.defaultAnonymous : Boolean(patch.defaultAnonymous),
+    creatorLabel,
+    creatorSource: creatorLabel ? (nextSource || 'custom') : '',
     spellVisibility: { ...cur.spellVisibility, ...(patch.spellVisibility || {}) },
   };
   try { globalThis.localStorage?.setItem(PLAZA_PREFS_KEY, JSON.stringify(plazaPrefsMem)); } catch {}
@@ -417,6 +446,38 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       canvas.id = 'spellShareCanvas';
       canvas.className = 'spell-share-canvas';
 
+      const authorRow = doc.createElement('div');
+      authorRow.className = 'spell-share-author-row';
+      const authorLabel = doc.createElement('label');
+      authorLabel.className = 'spell-share-author-label';
+      authorLabel.setAttribute('for', 'spellShareAuthorInput');
+      authorLabel.textContent = '署名';
+      const authorInput = doc.createElement('input');
+      authorInput.id = 'spellShareAuthorInput';
+      authorInput.type = 'text';
+      authorInput.maxLength = 16;
+      authorInput.placeholder = '前哨构筑师';
+      const authorApplyBtn = doc.createElement('button');
+      authorApplyBtn.id = 'spellShareAuthorApplyBtn';
+      authorApplyBtn.type = 'button';
+      authorApplyBtn.className = 'small-btn';
+      authorApplyBtn.textContent = '应用';
+      const syncBiliBtn = doc.createElement('button');
+      syncBiliBtn.id = 'spellShareSyncBiliBtn';
+      syncBiliBtn.type = 'button';
+      syncBiliBtn.className = 'small-btn';
+      syncBiliBtn.textContent = '同步 B 站昵称';
+      syncBiliBtn.hidden = true;
+      const anonWrap = doc.createElement('label');
+      anonWrap.className = 'spell-share-anon-wrap';
+      const anonCheck = doc.createElement('input');
+      anonCheck.id = 'spellShareAnonCheck';
+      anonCheck.type = 'checkbox';
+      const anonText = doc.createElement('span');
+      anonText.textContent = '匿名';
+      anonWrap.append(anonCheck, anonText);
+      authorRow.append(authorLabel, authorInput, authorApplyBtn, syncBiliBtn, anonWrap);
+
       const codeWrap = doc.createElement('label');
       codeWrap.className = 'spell-share-code-wrap';
       codeWrap.textContent = '法术口令（粘贴到工坊即可导入）';
@@ -466,9 +527,103 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       note.className = 'spell-share-note';
       note.textContent = '支持图片保存与法术口令复制，不含站外链接。';
 
-      dialog.append(head, canvas, codeWrap, ops, status, note);
+      dialog.append(head, canvas, authorRow, codeWrap, ops, status, note);
       (doc.body ?? doc.getElementById('hubWorkshop'))?.append?.(dialog);
-      shareDialogState = { dialog, canvas, codeInput, status, saveBtn, shareBtn, spell: null, shareCode: '' };
+      shareDialogState = { dialog, canvas, authorRow, authorInput, authorApplyBtn, syncBiliBtn, anonCheck, codeInput, status, saveBtn, shareBtn, spell: null, shareCode: '' };
+    }
+    const redrawShareCard = (overridePrefs = null) => {
+      const activePrefs = overridePrefs ?? readLocalPlazaPrefsSync();
+      cardMod?.renderSpellCardCanvas?.(shareDialogState.canvas, shareDialogState.spell, {
+        shareCode: shareDialogState.shareCode,
+        anonymous: activePrefs.defaultAnonymous,
+        creatorLabel: resolveCardCreatorLabel(shareDialogState.spell, activePrefs),
+      });
+    };
+    const commitAuthorLabel = async (rawValue, source = 'custom') => {
+      const cleaned = cleanCreatorLabel(rawValue);
+      if (cleaned) {
+        try {
+          const { checkContentGuard } = await loadContentGuard();
+          const guard = checkContentGuard(cleaned, { field: '作者署名' });
+          if (!guard.ok) {
+            shareDialogState.status.textContent = guard.message;
+            return false;
+          }
+        } catch { /* 无共享模块时保留基本清洗。 */ }
+        if (isToyPhaseA()) {
+          try {
+            const { checkToyInputSafety } = await loadToyBridgeModule();
+            await checkToyInputSafety(cleaned, { scene: 'share_author' });
+          } catch (error) {
+            shareDialogState.status.textContent = error?.message || '署名未通过安全检测，请更换后再试。';
+            return false;
+          }
+        }
+      }
+      const next = writeLocalPlazaPrefsFallback({ creatorLabel: cleaned, creatorSource: cleaned ? source : '' });
+      void loadPlazaPrefs().then(m => m.savePlazaPrefs({ creatorLabel: next.creatorLabel, creatorSource: next.creatorSource })).catch(() => {});
+      if (shareDialogState.authorInput) shareDialogState.authorInput.value = next.creatorLabel;
+      const hallAnon = $('plazaPrefAnon');
+      if (hallAnon) hallAnon.checked = next.defaultAnonymous;
+      redrawShareCard(next);
+      shareDialogState.status.textContent = cleaned
+        ? (source === 'bilibili' ? `已同步 B 站昵称「${cleaned}」` : `已更新署名为「${cleaned}」`)
+        : '已恢复默认署名「前哨构筑师」';
+      return true;
+    };
+    const inherentAuthor = cleanCreatorLabel(skill?.creator?.label);
+    const lockPresetAuthor = Boolean(inherentAuthor && inherentAuthor !== '前哨构筑师');
+    if (shareDialogState.authorRow) shareDialogState.authorRow.hidden = lockPresetAuthor;
+    if (shareDialogState.authorInput) {
+      shareDialogState.authorInput.value = readLocalPlazaPrefsSync().creatorLabel;
+      shareDialogState.authorInput.onkeydown = e => {
+        if (e.key === 'Enter') {
+          e.preventDefault?.();
+          void commitAuthorLabel(shareDialogState.authorInput.value, 'custom');
+        }
+      };
+    }
+    if (shareDialogState.authorApplyBtn) {
+      shareDialogState.authorApplyBtn.onclick = () => void commitAuthorLabel(shareDialogState.authorInput?.value || '', 'custom');
+    }
+    if (shareDialogState.anonCheck) {
+      shareDialogState.anonCheck.checked = readLocalPlazaPrefsSync().defaultAnonymous;
+      shareDialogState.anonCheck.onchange = () => {
+        const next = writeLocalPlazaPrefsFallback({ defaultAnonymous: shareDialogState.anonCheck.checked });
+        void loadPlazaPrefs().then(m => m.savePlazaPrefs({ defaultAnonymous: next.defaultAnonymous })).catch(() => {});
+        const hallAnon = $('plazaPrefAnon');
+        if (hallAnon) hallAnon.checked = next.defaultAnonymous;
+        redrawShareCard(next);
+      };
+    }
+    let canSyncBili = false;
+    if (!lockPresetAuthor) {
+      const toy = globalThis.window?.toy;
+      if (typeof toy?.getUserProfile === 'function') {
+        if (typeof toy?.isSupport !== 'function') canSyncBili = true;
+        else {
+          try { canSyncBili = Boolean(await toy.isSupport('getUserProfile')); } catch { canSyncBili = false; }
+        }
+      }
+    }
+    if (shareDialogState.syncBiliBtn) {
+      shareDialogState.syncBiliBtn.hidden = !canSyncBili;
+      shareDialogState.syncBiliBtn.disabled = false;
+      shareDialogState.syncBiliBtn.onclick = async () => {
+        try {
+          shareDialogState.syncBiliBtn.disabled = true;
+          shareDialogState.status.textContent = '正在获取 B 站昵称…';
+          const { fetchToyUserNickname } = await loadToyBridgeModule();
+          const result = await fetchToyUserNickname();
+          if (!result.ok) {
+            shareDialogState.status.textContent = result.message;
+            return;
+          }
+          await commitAuthorLabel(result.nickname, 'bilibili');
+        } finally {
+          shareDialogState.syncBiliBtn.disabled = false;
+        }
+      };
     }
     const caps = cardMod?.resolveToyCardCapabilities
       ? await cardMod.resolveToyCardCapabilities()
@@ -510,11 +665,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     shareDialogState.shareCode = code;
     shareDialogState.codeInput.value = code;
     shareDialogState.status.textContent = '';
-    cardMod?.renderSpellCardCanvas?.(shareDialogState.canvas, skill, {
-      shareCode: code,
-      anonymous: prefs.defaultAnonymous,
-      creatorLabel: skill?.creator?.label,
-    });
+    redrawShareCard(prefs);
     if (typeof shareDialogState.dialog.showModal === 'function') shareDialogState.dialog.showModal();
     else shareDialogState.dialog.hidden = false;
   }
@@ -1062,7 +1213,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     const PLAIN_LABELS = {
       projectile: '飞弹', beam: '激光', orbit: '环绕飞剑', meteor: '范围轰炸',
       vortex: '旋涡', totem: '图腾', shield: '护盾', dash: '闪现',
-      fire: '火', ice: '冰', lightning: '雷', wind: '风', plant: '木毒', space: '空间', shadow: '暗影',
+      fire: '火', ice: '冰', lightning: '雷', wind: '风', plant: '植物', space: '空间', shadow: '暗影',
       burst: '命中爆炸', homing: '自动追踪', dot: '持续掉血', pull: '聚怪拉扯', shieldTrig: '附带护盾', pierce: '穿透击退',
       fast: '低耗快CD', balanced: '均衡', heavy: '高伤大招',
     };

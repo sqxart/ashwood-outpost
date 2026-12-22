@@ -40,8 +40,9 @@ JSON 格式（字符串内禁裸换行，用 \\n）：
 (位移) shift: {type:'shift',x,y,mode?:'blink'|'dash',surfaceId?} — 0.5..6m,最多2次;成本 4+dist*0.8。
 
 高频防错红线：
-- 冰霜减速只需 element:'ice' 的 beam/projectile/field，火灼烧/木缠绕/雷连锁同理原生自带；禁为减速另加 status({damage:0})！
-- 图腾/持续发射：tick 必用 memory.nextAt 节流(>=0.8s)，总发<=4，唯一 tag:'t'+n，坐标取 memory.tx/ty(勿读 view.props)，并留足 manaCost。
+- 冰霜减速只用 element:'ice'，火灼/木缠/雷连同理原生自带；禁另加 status({damage:0})！
+- 图腾/循环发弹：tick 用 memory.nextAt(>=0.8s) 节流，总发<=4，tag 必为唯一字符串(如 'p'+i 或 't'+(memory.n++)，禁数字/复用活弹tag)，坐标存 memory.tx/ty(无 view.props)。
+- 位移 shift 距 0.5..6m，先记原点再闪现，优先 mode:'dash' 防嵌墙；控 projectile radius(0.1..0.4)、dx/dy<=2.5、field dur(0.5..4)。
 
 7 元素：fire灼烧引爆油桶;ice减速2.5s(二击冻结0.9s);lightning连锁2.8m 30%;wind轻击退打断;plant缠绕1.5s;space微拉扯;shadow易伤4s(+25%)。
 立体规则：同层比 z/surfaceId;impact点/友方decoy(<0.5m)可免视线作锚点。保证 cast 对前方4m有效，无敌安全返回 {ops:[],memory}。

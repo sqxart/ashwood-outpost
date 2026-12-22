@@ -144,6 +144,44 @@ export async function checkToyInputSafety(text, { scene = 'world_create', toy = 
   throw Object.assign(new Error('当前暂时无法完成输入安全检测，请稍后重试。'), { code: 'safety_unavailable' });
 }
 
+/** 仅在玩家主动点击时读取 B 站昵称；启动阶段绝不自动调用。 */
+export async function fetchToyUserNickname({ toy = globalThis.window?.toy } = {}) {
+  if (!toy || typeof toy.getUserProfile !== 'function') {
+    return { ok: false, code: 'unsupported', message: '当前环境不支持同步 B 站昵称，可直接输入自定义署名。' };
+  }
+  if (typeof toy.isSupport === 'function') {
+    try {
+      const supported = await toy.isSupport('getUserProfile');
+      if (!supported) {
+        return { ok: false, code: 'unsupported', message: '当前环境不支持同步 B 站昵称，可直接输入自定义署名。' };
+      }
+    } catch {
+      return { ok: false, code: 'unsupported', message: '当前环境暂无法读取 B 站昵称，可直接输入自定义署名。' };
+    }
+  }
+  try {
+    const profile = await toy.getUserProfile();
+    const rawName = profile?.nickname ?? profile?.uname ?? profile?.data?.nickname ?? profile?.data?.uname ?? '';
+    const nickname = String(rawName).replace(/\p{Cc}/gu, '').trim().slice(0, 16);
+    if (!nickname) {
+      return { ok: false, code: 'empty', message: '未获取到可用 B 站昵称，可直接输入自定义署名。' };
+    }
+    return { ok: true, nickname };
+  } catch (error) {
+    const code = String(error?.code ?? error?.errCode ?? error?.status ?? error?.message ?? '').toLowerCase();
+    if (code.includes('not_log') || code.includes('unauth') || code.includes('login')) {
+      return { ok: false, code: 'not_logged_in', message: '请先登录 B 站账号后再同步昵称，或直接自定义署名。' };
+    }
+    if (code.includes('denied') || code.includes('reject') || code.includes('cancel')) {
+      return { ok: false, code: 'user_denied', message: '已取消 B 站昵称授权，可直接输入自定义署名。' };
+    }
+    if (code.includes('unsupport')) {
+      return { ok: false, code: 'unsupported', message: '当前浏览器不支持同步 B 站昵称，可直接输入自定义署名。' };
+    }
+    return { ok: false, code: 'failed', message: '暂时无法获取 B 站昵称，可直接输入自定义署名。' };
+  }
+}
+
 function backupSignature(bundle) {
   // 每次导出都会刷新时间戳，仅按实际存档内容去重。
   const { exportedAt, ...content } = bundle;

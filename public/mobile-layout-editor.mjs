@@ -4,13 +4,14 @@
  */
 
 export const TOUCH_LAYOUT_STORAGE_KEY = 'ashwood.touchLayout.v1';
-export const TOUCH_CONTROL_IDS = Object.freeze(['joystick', 'attack', 'dash', 'wheel', 'aux']);
+export const TOUCH_CONTROL_IDS = Object.freeze(['joystick', 'attack', 'dash', 'wheel', 'aux', 'pause']);
 export const TOUCH_CONTROL_LABELS = Object.freeze({
   joystick: '移动摇杆',
   attack: '挥剑',
   dash: '闪避',
   wheel: '法术轮盘',
   aux: '交互与秘典',
+  pause: '暂停键',
 });
 
 const SCALE_MIN = 0.7;
@@ -163,7 +164,7 @@ function clearControlStyles(el) {
 
 /** 将某方向的触屏布局参数无副作用地应用到控件 DOM；未自定义项完全恢复原生 CSS。 */
 export function applyTouchOrientationLayout(elements = {}, orientationLayout = {}, { viewportHeight = 800 } = {}) {
-  const { zone, attack, dash, wheel, interact, borrowed } = elements;
+  const { zone, attack, dash, wheel, interact, borrowed, pause } = elements;
   const apply = (id, node, extra) => {
     if (!node) return;
     const cfg = clampTouchControl(orientationLayout?.[id], id);
@@ -194,6 +195,7 @@ export function applyTouchOrientationLayout(elements = {}, orientationLayout = {
     else delete attack.dataset.lockDir;
   });
   apply('dash', dash);
+  apply('pause', pause);
   apply('wheel', wheel, cfg => {
     if (cfg) setVar(wheel, '--wheel-radius-scale', String(cfg.radiusScale ?? 1));
     else clearVar(wheel, '--wheel-radius-scale');
@@ -299,7 +301,10 @@ export function createTouchLayoutController({ doc, win, root, elements, onEditMo
       }
       return { left: vw - 110, top: vh * 0.42, width: 96, height: 92 };
     }
-    const target = id === 'joystick' ? elements.zone : id === 'attack' ? elements.attack : elements.dash;
+    const target = id === 'joystick' ? elements.zone
+      : id === 'attack' ? elements.attack
+        : id === 'dash' ? elements.dash
+          : elements.pause;
     const r = target?.getBoundingClientRect?.();
     if (r && r.width > 0 && r.height > 0) return r;
     return { left: vw * 0.5 - 32, top: vh * 0.5 - 32, width: 64, height: 64 };
@@ -375,7 +380,8 @@ export function createTouchLayoutController({ doc, win, root, elements, onEditMo
           : id === 'attack' ? elements.attack
             : id === 'dash' ? elements.dash
               : id === 'wheel' ? elements.wheel
-                : elements.interact;
+                : id === 'pause' ? elements.pause
+                  : elements.interact;
         const ar = anchorEl?.getBoundingClientRect?.();
         const ax = ar && ar.width > 0 ? ar.left + ar.width / 2 : r.left + r.width / 2;
         const ay = ar && ar.height > 0 ? ar.top + ar.height / 2 : r.top + r.height / 2;

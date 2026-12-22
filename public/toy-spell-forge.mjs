@@ -123,11 +123,14 @@ export function formatForgeErrorReason(detail = '', errorCode = '') {
   const text = String(detail || '');
   if (/魔力预算|总作用超过/.test(text)) return '威力超出魔力预算';
   if (/未产生有效伤害|未造成有效/.test(text)) return '未产生有效伤害或效果';
-  if (/ops 数组和 memory 对象|JSON|不是合法/.test(text)) return '脚本格式异常';
-  if (/状态每秒伤害|damage|超出范围|光束长度|速度.*12|不超过12/.test(text)) return '参数超出允许范围';
-  if (/重复|标记必须唯一|同时维持/.test(text)) return '弹体或标记数量超限';
-  if (/需要二阶|当前成长阶段尚不支持|未知原语/.test(text)) return '包含当前阶段不支持的效果';
-  if (/Random|Math\.random|Date\.now|performance\.now|JSON restore|reproduce/i.test(text)) return '回放稳定性未通过';
+  if (/ops 数组和 memory 对象|JSON|不是合法|缺少 step/.test(text)) return '脚本格式异常';
+  if (/位移目标位置不可达|位移坐标无效|位移距离|最多位移/.test(text)) return '位移落点被挡或超距';
+  if (/作用中心须在|位置超出范围|起点须在身边|光束起点超出|诱饵位置超出/.test(text)) return '施法位置超出射程';
+  if (/状态每秒伤害|damage|超出范围|光束长度|速度.*12|不超过12|领域速度/.test(text)) return '参数超出允许范围';
+  if (/重复|标记必须唯一|同时维持|同时最多/.test(text)) return '弹体或标记数量超限';
+  if (/需要二阶|当前成长阶段尚不支持|未知原语|禁用标识符/.test(text)) return '包含当前阶段不支持的效果';
+  if (/Random|Math\.random|Date\.now|performance\.now|JSON restore|reproduce|回放/i.test(text)) return '回放稳定性未通过';
+  if (/timeout|timed out|interrupt|超时/i.test(text)) return '脚本执行超时';
   if (/undefined|null|TypeError|ReferenceError|SyntaxError|is not a function|props/i.test(text)) return '生成脚本运行出错';
   if (errorCode === 'invalid_output') return '自动校验未通过';
   return '';
@@ -143,6 +146,222 @@ function wrapStepEnsureMemory(source) {
     return `function step(view,event,memory){const _m=memory&&typeof memory==='object'&&!Array.isArray(memory)?memory:{};\n${renamed}\nconst _r=__awOrig(view,event,_m);const _o=_r&&Array.isArray(_r.ops)?_r.ops:[];const _nm=_r&&_r.memory&&typeof _r.memory==='object'&&!Array.isArray(_r.memory)?_r.memory:_m;return {ops:_o,memory:_nm};}`;
   }
   return null;
+}
+
+/**
+ * 确定性 0 Token 运行时安全规整壳：
+ * - 零随机、零全局副作用，计数器全部写入 memory，保证 JSON restore 回放 100% 一致；
+ * - 绝不包含禁用标识符，绝不在非 ops 对象字面量写 `type:` 键名，100% 通过 spell-share 静态校验。
+ */
+export function wrapStepWithSafeClamps(source, { tier = 2, preferDashShift = false, powerScale = 1 } = {}) {
+  const src = String(source || '');
+  if (!src.trim() || src.includes('__awSafeOrig') || !/\bfunction\s+step\s*\(/.test(src)) return null;
+  const baseBody = src.includes('__awOrig') ? src : src.replace(/\bfunction\s+step\s*\(/, 'function __awSafeOrig(');
+  const callOrig = src.includes('__awOrig') ? 'step' : '__awSafeOrig';
+  if (callOrig === 'step') return null;
+  const safeTier = Math.max(1, Math.min(5, Math.floor(Number(tier) || 2)));
+  const maxRange = safeTier >= 2 ? 15.2 : 7.6;
+  const maxRadius = safeTier >= 2 ? 5.6 : 2.8;
+  const maxLife = safeTier >= 2 ? 11.5 : 7.5;
+  const maxBolts = safeTier >= 2 ? 30 : 11;
+  const maxDur = safeTier >= 2 ? 4 : 3.8;
+  const ps = Math.max(0.45, Math.min(1, Number(powerScale) || 1));
+  const dashFlag = preferDashShift ? 'true' : 'false';
+  const tier2Ok = safeTier >= 2 ? 'true' : 'false';
+  return `function step(view,event,memory){
+${baseBody}
+const _cl=(v,a,b,d)=>{const n=Number(v);return Number.isFinite(n)?Math.min(b,Math.max(a,n)):d;};
+const _fin=v=>typeof v==='number'&&Number.isFinite(v);
+const _els=['fire','wind','lightning','ice','plant','space','shadow'];
+const _okEl=e=>_els.indexOf(e)>=0?e:'fire';
+const _mIn=memory&&typeof memory==='object'&&!Array.isArray(memory)?memory:{};
+const _raw=__awSafeOrig(view,event,_mIn);
+const _mOut=_raw&&_raw.memory&&typeof _raw.memory==='object'&&!Array.isArray(_raw.memory)?Object.assign({},_mIn,_raw.memory):Object.assign({},_mIn);
+const _inOps=_raw&&Array.isArray(_raw.ops)?_raw.ops:[];
+const _hero=view&&view.hero||{x:0,y:0};
+const _hx=_fin(_hero.x)?_hero.x:0,_hy=_fin(_hero.y)?_hero.y:0;
+const _aim=view&&view.aim||{x:1,y:0};
+const _amx=_fin(_aim.x)?_aim.x:1,_amy=_fin(_aim.y)?_aim.y:0;
+const _ad=Math.hypot(_amx,_amy)||1;
+const _ux=_amx/_ad,_uy=_amy/_ad;
+const _maxR=${maxRange},_maxRad=${maxRadius},_maxLife=${maxLife},_maxBolts=${maxBolts},_maxDur=${maxDur},_ps=${ps},_dashOnly=${dashFlag},_t2=${tier2Ok};
+const _usedTags=Object.create(null);
+const _bolts=view&&Array.isArray(view.bolts)?view.bolts:[];
+let _live=_bolts.length;
+for(let i=0;i<_bolts.length;i++){const bt=_bolts[i]&&_bolts[i].tag;if(typeof bt==='string'&&bt)_usedTags[bt]=1;}
+let _seq=Number.isInteger(_mOut._awS)?_mOut._awS:0;
+let _shifts=Number.isInteger(_mOut._awSh)?_mOut._awSh:0;
+let _mk=Number.isInteger(_mOut._awMk)?_mOut._awMk:0;
+let _rem=_fin(view&&view.remainingPower)?Math.max(0,view.remainingPower):999;
+const _nextTag=p=>{let t;do{_seq++;t=p+_seq;}while(_usedTags[t]);_usedTags[t]=1;return t;};
+const _pullPt=(tx,ty,cap)=>{const dx=tx-_hx,dy=ty-_hy,d=Math.hypot(dx,dy);if(d<=cap)return {x:tx,y:ty};return {x:_hx+dx/d*cap,y:_hy+dy/d*cap};};
+const _isHitPt=(tx,ty)=>{if(!event||event.type!=='impact'||!Array.isArray(event.hits))return false;for(let k=0;k<event.hits.length;k++){const h=event.hits[k];if(h&&Math.hypot((h.x||0)-tx,(h.y||0)-ty)<0.15)return true;}return false;};
+const _out=[];
+const _t2Set={field:1,status:1,push:1,decoy:1,shield:1,shift:1};
+const _cost=(kind,o)=>{
+  if(kind==='projectile')return (o.damage||1)*(o.pierce?1.6:1);
+  if(kind==='burst')return (o.damage||1)*(1+(o.radius||1)*0.6)+Math.abs(o.impulse||0)*(1+(o.radius||1)*0.4)*2.5;
+  if(kind==='beam'){const x1=o.x1!==undefined?o.x1:_hx,y1=o.y1!==undefined?o.y1:_hy;const len=Math.max(0.2,Math.hypot((o.x2||_hx)-x1,(o.y2||_hy)-y1));return (o.damage||1)*(1+len*0.06+(o.width||0.25)*0.6)+Math.abs(o.push||0)*1.5;}
+  if(kind==='field')return (o.damage||1)*(o.duration||1)*(1+(o.radius||1)*0.5)*(1+(o.pull||0)*0.25);
+  if(kind==='status')return o.consume===true?1:(o.damage||0.5)*(o.duration||1);
+  if(kind==='push')return (o.force||0.2)<=0.6?(o.force||0.2)*0.8:(o.force||0.2)*2;
+  if(kind==='shield')return (o.amount||1)*0.8;
+  if(kind==='decoy')return 6+Math.max(0,(o.radius||0.3)-0.3)*6;
+  if(kind==='shift')return 4+Math.hypot((o.x||_hx)-_hx,(o.y||_hy)-_hy)*0.8;
+  return 0;
+};
+const _fitCost=(kind,o,budget)=>{
+  let c=_cost(kind,o);
+  if(c<=budget+0.001)return o;
+  if(c<=0||budget<1.2)return null;
+  const f=Math.max(0.3,Math.min(0.95,(budget/c)*0.94));
+  if(kind==='projectile'||kind==='beam'){o.damage=_cl(Math.round(o.damage*f*10)/10,1,14,1);if(kind==='beam'&&Math.abs(o.push||0)>0)o.push=_cl(Math.round(o.push*f*10)/10,-2,2,0);}
+  else if(kind==='burst'){o.damage=_cl(Math.round(o.damage*f*10)/10,1,18,1);if(o.radius>1.2)o.radius=_cl(Math.round(o.radius*0.85*10)/10,0.3,_maxRad,1.2);if(Math.abs(o.impulse||0)>0)o.impulse=_cl(Math.round(o.impulse*f*10)/10,-3,3,0);}
+  else if(kind==='field'){o.damage=_cl(Math.round(o.damage*f*10)/10,1,5,1);if(o.duration>1.2)o.duration=_cl(Math.round(o.duration*0.85*10)/10,0.5,_maxDur,1.2);if(o.radius>1.2)o.radius=_cl(Math.round(o.radius*0.85*10)/10,0.3,_maxRad,1.2);if(o.pull>0.5)o.pull=_cl(Math.round(o.pull*0.75*10)/10,0,4,0);}
+  else if(kind==='shield'){o.amount=_cl(Math.round(o.amount*f*10)/10,1,30,1);}
+  else if(kind==='status'&&o.consume!==true){o.damage=_cl(Math.round(o.damage*f*10)/10,0.1,5,0.5);}
+  else if(kind==='push'){o.force=_cl(Math.round(o.force*f*10)/10,0.2,3,0.4);}
+  else if(kind==='decoy'){o.radius=0.3;}
+  return _cost(kind,o)<=budget+0.001?o:null;
+};
+for(let i=0;i<_inOps.length&&_out.length<20;i++){
+  const srcOp=_inOps[i];
+  if(!srcOp||typeof srcOp!=='object')continue;
+  const k=srcOp['type'];
+  if(typeof k!=='string')continue;
+  if(!_t2&&_t2Set[k])continue;
+  const o=Object.assign({},srcOp);
+  if(k==='projectile'){
+    if(_live>=_maxBolts)continue;
+    let tg=o.tag;
+    if(typeof tg==='number')tg='p'+tg;
+    if(typeof tg!=='string'||!tg||tg.length>32||_usedTags[tg])tg=_nextTag('ap');
+    else _usedTags[tg]=1;
+    o.tag=tg;
+    if(o.x!==undefined||o.y!==undefined){
+      const px=_fin(o.x)?o.x:_hx,py=_fin(o.y)?o.y:_hy;
+      if(!_isHitPt(px,py)){const q=_pullPt(px,py,_maxR-0.4);o.x=q.x;o.y=q.y;}
+    }else{
+      let dx=_fin(o.dx)?o.dx:0,dy=_fin(o.dy)?o.dy:0;
+      const hd=Math.hypot(dx,dy);if(hd>2.35){dx=dx/hd*2.35;dy=dy/hd*2.35;}
+      o.dx=dx;o.dy=dy;
+    }
+    let vx=_fin(o.vx)?o.vx:_ux*9,vy=_fin(o.vy)?o.vy:_uy*9;
+    const sp=Math.hypot(vx,vy);if(sp>11.6){vx=vx/sp*11.6;vy=vy/sp*11.6;}
+    o.vx=vx;o.vy=vy;
+    if(o.vz!==undefined)o.vz=_cl(o.vz,-11.5,11.5,0);
+    if(o.z!==undefined)o.z=_cl(o.z,0,11.5,0.6);
+    if(o.worldZ!==undefined)o.worldZ=_cl(o.worldZ,-19,31,0);
+    if(o.gravity!==undefined)o.gravity=_cl(o.gravity,0,19.5,0);
+    o.damage=_cl(o.damage*_ps,1,14,6);
+    o.life=_cl(o.life,0.25,_maxLife,2);
+    o.radius=_cl(o.radius,0.1,0.4,0.2);
+    o.element=_okEl(o.element);
+    if(o.collision!==undefined&&o.collision!=='targets'&&o.collision!=='ground')o.collision='targets';
+    const fitted=_fitCost(k,o,_rem);if(!fitted)continue;
+    _rem-=_cost(k,fitted);_live++;_out.push(fitted);
+  }else if(k==='steer'){
+    if(typeof o.tag==='number')o.tag='p'+o.tag;
+    if(typeof o.tag!=='string'||!o.tag)continue;
+    let vx=_fin(o.vx)?o.vx:0,vy=_fin(o.vy)?o.vy:0;
+    const sp=Math.hypot(vx,vy);if(sp>11.6){vx=vx/sp*11.6;vy=vy/sp*11.6;}
+    o.vx=vx;o.vy=vy;if(o.vz!==undefined)o.vz=_cl(o.vz,-11.5,11.5,0);
+    _out.push(o);
+  }else if(k==='despawn'){
+    if(typeof o.tag==='number')o.tag='p'+o.tag;
+    if(typeof o.tag!=='string'||!o.tag)continue;
+    _out.push(o);
+  }else if(k==='marker'){
+    if(_mk>=11)continue;
+    let tg=o.tag;if(typeof tg==='number')tg='m'+tg;
+    if(typeof tg!=='string'||!tg||tg.length>32)tg=_nextTag('am');
+    o.tag=tg;
+    const q=_pullPt(_fin(o.x)?o.x:_hx,_fin(o.y)?o.y:_hy,_maxR-0.4);
+    o.x=q.x;o.y=q.y;o.radius=_cl(o.radius,0.1,_maxRad,0.5);o.duration=_cl(o.duration,0.1,15.5,1);o.element=_okEl(o.element);
+    _mk++;_out.push(o);
+  }else if(k==='burst'){
+    const bx=_fin(o.x)?o.x:_hx+_ux*2,by=_fin(o.y)?o.y:_hy+_uy*2;
+    if(!_isHitPt(bx,by)){const q=_pullPt(bx,by,_maxR-0.4);o.x=q.x;o.y=q.y;}
+    o.radius=_cl(o.radius,0.3,_maxRad,1.6);
+    o.damage=_cl(o.damage*_ps,1,18,8);
+    if(o.impulse!==undefined)o.impulse=_cl(o.impulse,-3,3,0);
+    o.element=_okEl(o.element);
+    const fitted=_fitCost(k,o,_rem);if(!fitted)continue;
+    _rem-=_cost(k,fitted);_out.push(fitted);
+  }else if(k==='field'){
+    const hasTag=typeof o.tag==='string'&&o.tag.length>0&&o.tag.length<=32;
+    const isUpd=hasTag&&_mOut['_awF_'+o.tag]===1;
+    const fx=_fin(o.x)?o.x:_hx+_ux*3,fy=_fin(o.y)?o.y:_hy+_uy*3;
+    if(!_isHitPt(fx,fy)){const q=_pullPt(fx,fy,_maxR-0.4);o.x=q.x;o.y=q.y;}
+    if(o.vx!==undefined||o.vy!==undefined){
+      let vx=_fin(o.vx)?o.vx:0,vy=_fin(o.vy)?o.vy:0;
+      const sp=Math.hypot(vx,vy);if(sp>9.5){vx=vx/sp*9.5;vy=vy/sp*9.5;}
+      o.vx=vx;o.vy=vy;
+    }
+    if(o.pull!==undefined)o.pull=_cl(o.pull,0,4,0);
+    if(isUpd){_out.push(o);continue;}
+    o.radius=_cl(o.radius,0.3,_maxRad,2);
+    o.damage=_cl(o.damage*_ps,1,5,2.5);
+    o.duration=_cl(o.duration,0.5,_maxDur,2.5);
+    o.element=_okEl(o.element);
+    const fitted=_fitCost(k,o,_rem);if(!fitted)continue;
+    _rem-=_cost(k,fitted);if(hasTag)_mOut['_awF_'+o.tag]=1;_out.push(fitted);
+  }else if(k==='beam'){
+    let x1=_fin(o.x1)?o.x1:_hx,y1=_fin(o.y1)?o.y1:_hy;
+    const d1=Math.hypot(x1-_hx,y1-_hy);if(d1>2.3){x1=_hx+(x1-_hx)/d1*2.3;y1=_hy+(y1-_hy)/d1*2.3;o.x1=x1;o.y1=y1;}
+    let x2=_fin(o.x2)?o.x2:x1+_ux*8,y2=_fin(o.y2)?o.y2:y1+_uy*8;
+    let dx=x2-x1,dy=y2-y1,len=Math.hypot(dx,dy);
+    if(len<0.25){x2=x1+_ux*3;y2=y1+_uy*3;}
+    else if(len>_maxR-0.4){const s=(_maxR-0.4)/len;x2=x1+dx*s;y2=y1+dy*s;}
+    o.x2=x2;o.y2=y2;
+    o.width=_cl(o.width,0.15,0.8,0.25);
+    o.damage=_cl(o.damage*_ps,1,14,8);
+    if(o.push!==undefined)o.push=_cl(o.push,-2,2,0);
+    o.element=_okEl(o.element);
+    const fitted=_fitCost(k,o,_rem);if(!fitted)continue;
+    _rem-=_cost(k,fitted);_out.push(fitted);
+  }else if(k==='shift'){
+    if(_shifts>=2)continue;
+    const sx=_fin(o.x)?o.x:_hx+_ux*3,sy=_fin(o.y)?o.y:_hy+_uy*3;
+    let dx=sx-_hx,dy=sy-_hy,d=Math.hypot(dx,dy);
+    if(d<0.05){dx=_ux;dy=_uy;d=1;}
+    const td=_cl(d,0.6,5.6,3);
+    o.x=_hx+dx/d*td;o.y=_hy+dy/d*td;
+    if(_dashOnly||o.mode==='dash')o.mode='dash';
+    const fitted=_fitCost(k,o,_rem);if(!fitted)continue;
+    _rem-=_cost(k,fitted);_shifts++;_out.push(fitted);
+  }else if(k==='status'){
+    if(typeof o.targetId!=='string'||!o.targetId)continue;
+    if(typeof o.key!=='string'||!o.key.trim())o.key='st1';
+    o.key=o.key.trim().slice(0,32);
+    if(o.label!==undefined){if(typeof o.label!=='string'||!o.label.trim())delete o.label;else o.label=o.label.trim().slice(0,32);}
+    o.element=_okEl(o.element);
+    if(o.consume!==true){o.damage=_cl(o.damage*_ps,0.1,5,0.5);o.duration=_cl(o.duration,0.1,8,2.5);}
+    const fitted=_fitCost(k,o,_rem);if(!fitted)continue;
+    _rem-=_cost(k,fitted);_out.push(fitted);
+  }else if(k==='push'){
+    if(typeof o.targetId!=='string'||!o.targetId)continue;
+    let dx=_fin(o.dx)?o.dx:_ux,dy=_fin(o.dy)?o.dy:_uy;
+    if(Math.hypot(dx,dy)<0.05){dx=_ux;dy=_uy;}
+    o.dx=dx;o.dy=dy;o.force=_cl(o.force,0.2,3,0.8);
+    const fitted=_fitCost(k,o,_rem);if(!fitted)continue;
+    _rem-=_cost(k,fitted);_out.push(fitted);
+  }else if(k==='decoy'){
+    const q=_pullPt(_fin(o.x)?o.x:_hx+_ux*2,_fin(o.y)?o.y:_hy+_uy*2,_maxR-0.4);
+    o.x=q.x;o.y=q.y;o.duration=_cl(o.duration,2,8,5);o.radius=_cl(o.radius,0.3,1.2,0.5);o.element=_okEl(o.element);
+    const fitted=_fitCost(k,o,_rem);if(!fitted)continue;
+    _rem-=_cost(k,fitted);_out.push(fitted);
+  }else if(k==='shield'){
+    o.amount=_cl(o.amount*_ps,1,30,12);o.duration=_cl(o.duration,0.5,6,3);
+    const fitted=_fitCost(k,o,_rem);if(!fitted)continue;
+    _rem-=_cost(k,fitted);_out.push(fitted);
+  }else if(k==='end'){
+    _out.push(o);
+  }
+}
+_mOut._awS=_seq;_mOut._awSh=_shifts;_mOut._awMk=_mk;
+return {ops:_out,memory:_mOut};
+}`;
 }
 
 function patchStatusDamage(source) {
@@ -269,7 +488,7 @@ export function healSpellCandidate(candidate, errorText = '', tier = 2) {
     }
   }
 
-  // 4. 魔力功率预算超支：先直接拉满合法 manaCost，再保守缩放高耗原语参数
+  // 4. 魔力功率预算超支：先直接拉满合法 manaCost，再套安全规整壳（预算感知）或缩放参数
   if (/魔力预算|总作用超过/.test(err)) {
     const curMana = Number(candidate.manaCost) || 0;
     if (curMana < maxMana) {
@@ -279,12 +498,38 @@ export function healSpellCandidate(candidate, errorText = '', tier = 2) {
         progress: `功率偏高，自动调整魔耗至 ${maxMana} 重验…`,
       };
     }
+    const wrapped = wrapStepWithSafeClamps(candidate.source, { tier, powerScale: 0.9 });
+    if (wrapped) {
+      return {
+        candidate: { ...candidate, source: wrapped },
+        kind: 'safe_wrap_budget',
+        progress: '满额魔耗仍偏高，自动启用安全规整壳重验…',
+      };
+    }
     const scaled = scaleDownSourcePower(candidate.source, 0.78);
     if (scaled) {
       return {
         candidate: { ...candidate, source: scaled },
         kind: 'budget_scale',
         progress: '满额魔耗仍偏高，自动微调威力与范围重验…',
+      };
+    }
+  }
+
+  // 5. 兜底 0 Token 运行时安全规整壳（重复/数字 tag、弹量超限、偏移/半径/射程/位移撞墙等）
+  const isAlreadyWrapped = String(candidate.source || '').includes('__awSafeOrig');
+  if (!isAlreadyWrapped && /超出范围|光束长度|速度|重复|标记必须唯一|同时维持|同时最多|位移|作用中心|起点须在身边|位置超出|ops 数组和 memory 对象|需要二阶|类型|invalid|未通过/i.test(err)) {
+    const preferDash = /位移目标位置不可达/.test(err);
+    const wrapped = wrapStepWithSafeClamps(candidate.source, {
+      tier,
+      preferDashShift: preferDash,
+      powerScale: 1,
+    });
+    if (wrapped) {
+      return {
+        candidate: { ...candidate, source: wrapped },
+        kind: preferDash ? 'safe_wrap_dash' : 'safe_wrap',
+        progress: preferDash ? '自动调整位移模式并安全规整重验…' : '自动规整弹体与参数范围并重验…',
       };
     }
   }
@@ -385,9 +630,10 @@ export async function forgeToyAiSpell({
 
     // 0 Token 确定性自愈闭环（每轮最多 2 次不同微修，不额外消耗模型轮次）
     let current = candidate;
+    let roundError = lastError;
     const seen = new Set([`${current.manaCost}|${current.source}`]);
     for (let attempt = 0; attempt < 2; attempt++) {
-      const healed = healSpellCandidate(current, lastError, tier);
+      const healed = healSpellCandidate(current, roundError, tier);
       if (!healed) break;
       const sig = `${healed.candidate.manaCost}|${healed.candidate.source}`;
       if (seen.has(sig)) break;
@@ -399,7 +645,7 @@ export async function forgeToyAiSpell({
         return {
           ok: true,
           rounds: round,
-          budgetHealed: healed.kind === 'budget_mana' || healed.kind === 'budget_scale',
+          budgetHealed: healed.kind === 'budget_mana' || healed.kind === 'budget_scale' || healed.kind === 'safe_wrap_budget',
           autoHealed: true,
           healKind: healed.kind,
           spell: trialRes.entry || current,
@@ -408,8 +654,11 @@ export async function forgeToyAiSpell({
           summary: trialRes.summary || {},
         };
       }
-      lastError = trialRes?.errorSummary || (trialRes?.errors || []).join('；') || trialRes?.error || lastError;
+      roundError = trialRes?.errorSummary || (trialRes?.errors || []).join('；') || trialRes?.error || roundError;
+      lastError = roundError;
     }
+    // 保持给 Round 2 模型的上轮输出与报错精确对齐（避免传回原始稿却配规整后报错或反之）
+    previousOutput = JSON.stringify(current);
   }
 
   const mapped = mapToyLlmError({ code: 'invalid_output' });

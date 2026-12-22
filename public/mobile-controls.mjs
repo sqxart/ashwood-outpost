@@ -134,6 +134,9 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
   const lockZone = element('div', root, 'mobileAttackLockZone', '🔒 上滑锁定');
   lockZone.setAttribute('aria-hidden', 'true');
   lockZone.hidden = true;
+  const pauseBtn = element('button', root, 'mobilePauseBtn', '⏸ 暂停');
+  pauseBtn.setAttribute('aria-label', '战术暂停或继续');
+  pauseBtn.setAttribute('aria-pressed', 'false');
 
   const removers = [], fingers = new Map(), buttons = new Map(), cdStates = new Map();
   let touchMode = false, joystick = null, attacker = null, attackerStart = null, lockRevealTimer = null, lockArmed = false;
@@ -515,6 +518,15 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
     emitDoc('ashwood:mobile-dash', { holding: holdingAny });
     if (!holdingAny) input.setVirtualTarget(null);
   });
+  on(pauseBtn, 'click', e => {
+    e?.stopPropagation?.();
+    if (layoutCtrl?.isEditing()) return;
+    const st = getState();
+    if (st?.combat?.defeated) return;
+    get('pauseButton')?.click?.();
+    onTone?.('tab');
+    sync();
+  });
   on(interact, 'click', () => {
     if (playable() && !get('interaction').hidden) {
       triggerBtnPulse(interact, 'is-touch-pulse', 240);
@@ -687,6 +699,11 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
     arc.style.strokeDashoffset = String(100 * (1 - fill)); count.textContent = String(charges);
     interact.hidden = !get('interaction') || get('interaction').hidden;
     if (!interact.hidden) interact.textContent = get('activateButton').textContent.trim();
+    const paused = Boolean(state.world?.tacticalPaused);
+    pauseBtn.textContent = paused ? '▶ 继续' : '⏸ 暂停';
+    pauseBtn.classList?.toggle?.('is-paused', paused);
+    pauseBtn.setAttribute('aria-pressed', String(paused));
+    pauseBtn.disabled = Boolean(state.combat?.defeated);
     const borrowed = state.combat?.player?.borrowed;
     const hasBorrowed = Boolean(borrowed?.skill && (borrowed.until == null || borrowed.until > state.time));
     borrowedButton.hidden = !hasBorrowed;
@@ -740,7 +757,7 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
     doc,
     win,
     root,
-    elements: { zone, attack, dash, wheel, interact, borrowed: borrowedButton },
+    elements: { zone, attack, dash, wheel, interact, borrowed: borrowedButton, pause: pauseBtn },
     onEditModeChange(editing) {
       if (editing) {
         reset();

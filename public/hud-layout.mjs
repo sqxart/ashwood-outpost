@@ -176,8 +176,11 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
   }
   function applyMenuState() {
     const touch = doc?.documentElement?.dataset?.touchMode === '1';
+    const nextCollapsed = touch && !menuExpanded;
+    const prevCollapsed = Boolean(quickBar?.classList?.contains?.('is-menu-collapsed'));
+    const changed = nextCollapsed !== prevCollapsed || Boolean(quickBar?.classList?.contains?.('is-menu-expanded')) !== (touch && menuExpanded);
     if (quickBar) {
-      quickBar.classList?.toggle?.('is-menu-collapsed', touch && !menuExpanded);
+      quickBar.classList?.toggle?.('is-menu-collapsed', nextCollapsed);
       quickBar.classList?.toggle?.('is-menu-expanded', touch && menuExpanded);
     }
     if (menuToggleBtn) {
@@ -194,11 +197,9 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
     if (drawerLayoutBtn) {
       drawerLayoutBtn.hidden = !touch;
     }
-    if (!menuExpanded && touch && mapDrawerOpen) {
-      mapDrawerOpen = false;
-      applyMapDrawer();
+    if (changed) {
+      doc?.dispatchEvent?.(new CustomEvent('ashwood:hud-menu-toggle', { detail: { expanded: menuExpanded } }));
     }
-    doc?.dispatchEvent?.(new CustomEvent('ashwood:hud-menu-toggle', { detail: { expanded: menuExpanded } }));
   }
   function collapseTransientUi() {
     const touch = doc?.documentElement?.dataset?.touchMode === '1';

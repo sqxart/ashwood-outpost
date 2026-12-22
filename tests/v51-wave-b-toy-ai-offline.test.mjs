@@ -482,8 +482,8 @@ test('V5.4 AI 造法成功率强化：宽松 JSON 提取、辅助变量放行与
     spaceVersion: 2, name: '大旋涡', description: '超预算大招', element: 'wind', manaCost: 60, cooldown: 10, duration: 4,
     source: "function step(v,e,m){return {ops:[{type:'field',tag:'v1',x:v.target.x,y:v.target.y,radius:5,damage:5,duration:4,pull:3.5,element:'wind'}],memory:m};}",
   }, '本次能力的总作用超过已约定的魔力预算', 2);
-  assert.equal(overAtMax?.kind, 'budget_scale');
-  assert.doesNotMatch(overAtMax.candidate.source, /radius:5\b/);
+  assert.equal(overAtMax?.kind, 'safe_wrap_budget');
+  assert.match(overAtMax.candidate.source, /__awSafeOrig/);
 
   // 4. forgeToyAiSpell 串起“先拉满 60 -> 再缩参数”，全程仅 1 次 LLM 调用
   let llmCalls = 0;
@@ -505,7 +505,7 @@ test('V5.4 AI 造法成功率强化：宽松 JSON 提取、辅助变量放行与
     },
     trialSpell: async spell => {
       seenTrials.push({ manaCost: spell.manaCost, source: spell.source });
-      if (spell.manaCost < 60 || /radius:5\b/.test(spell.source)) {
+      if (spell.manaCost < 60 || (/radius:5\b/.test(spell.source) && !spell.source.includes('__awSafeOrig'))) {
         return { ok: false, errorSummary: '本次能力的总作用超过已约定的魔力预算' };
       }
       return { ok: true, passed: true, entry: { ...spell, id: 'healed-vortex' } };
@@ -522,4 +522,111 @@ test('V5.4 AI 造法成功率强化：宽松 JSON 提取、辅助变量放行与
   assert.equal(formatForgeErrorReason('能力须返回 ops 数组和 memory 对象', 'invalid_output'), '脚本格式异常');
   assert.equal(formatForgeErrorReason('光束长度超出范围0.2—16', 'invalid_output'), '参数超出允许范围');
   assert.equal(formatForgeErrorReason('法术试演未产生有效伤害、护盾、位移或弹体', 'invalid_output'), '未产生有效伤害或效果');
+  assert.equal(formatForgeErrorReason('位移目标位置不可达', 'invalid_output'), '位移落点被挡或超距');
+  assert.equal(formatForgeErrorReason('作用中心须在身边16格内', 'invalid_output'), '施法位置超出射程');
+  assert.equal(formatForgeErrorReason('script timed out', 'invalid_output'), '脚本执行超时');
+});
+
+test('V5.5 确定性安全规整壳救活 8 类高频真机失败并通过分享校验、靶场试演与回放恢复', async () => {
+  const { wrapStepWithSafeClamps } = await import('../public/toy-spell-forge.mjs');
+  const { runWorkshopRangeTrial, trialAbility } = await import('../trial.mjs');
+  const { encodeSpellShareCode } = await import('../src/spell-share.mjs');
+
+  const brokenCases = [
+    {
+      name: '重复火弹标',
+      element: 'fire',
+      manaCost: 40,
+      cooldown: 6,
+      duration: 3,
+      source: "function step(v,e,m){const ops=[];if(e.type==='cast'){for(let i=0;i<6;i++){const a=i*Math.PI/3;ops.push({type:'projectile',tag:'fire',dx:Math.cos(a)*0.6,dy:Math.sin(a)*0.6,vx:Math.cos(a)*10,vy:Math.sin(a)*10,damage:7,life:2,radius:0.25,element:'fire'});}}return {ops,memory:m};}",
+    },
+    {
+      name: '数字弹标',
+      element: 'ice',
+      manaCost: 30,
+      cooldown: 5,
+      duration: 3,
+      source: "function step(v,e,m){const ops=[];if(e.type==='cast'){for(let i=0;i<3;i++){ops.push({type:'projectile',tag:i,dx:v.aim.x*0.5,dy:v.aim.y*0.5,vx:v.aim.x*9+(i-1)*2,vy:v.aim.y*9,damage:6,life:2,radius:0.2,element:'ice'});}}return {ops,memory:m};}",
+    },
+    {
+      name: '超距火环',
+      element: 'fire',
+      manaCost: 44,
+      cooldown: 6,
+      duration: 3,
+      source: "function step(v,e,m){const ops=[];if(e.type==='cast'){for(let i=0;i<4;i++){const a=i*Math.PI/2;ops.push({type:'projectile',tag:'r'+i,dx:Math.cos(a)*3.5,dy:Math.sin(a)*3.5,vx:v.aim.x*14,vy:v.aim.y*14,damage:7,life:2,radius:0.75,element:'fire'});}}return {ops,memory:m};}",
+    },
+    {
+      name: '超远闪现',
+      element: 'shadow',
+      manaCost: 38,
+      cooldown: 7,
+      duration: 3,
+      source: "function step(v,e,m){const ops=[];if(e.type==='cast'){const hx=v.hero.x,hy=v.hero.y;ops.push({type:'shift',x:hx+v.aim.x*8,y:hy+v.aim.y*8,mode:'blink'});ops.push({type:'burst',x:hx,y:hy,radius:2.2,damage:10,element:'shadow'});}return {ops,memory:m};}",
+    },
+    {
+      name: '高频率图腾',
+      element: 'plant',
+      manaCost: 52,
+      cooldown: 9,
+      duration: 5,
+      source: "function step(v,e,m){const ops=[];if(e.type==='cast'){ops.push({type:'decoy',x:v.target.x,y:v.target.y,duration:5,radius:0.5,element:'plant'});m={tx:v.target.x,ty:v.target.y};}else if(e.type==='tick'){ops.push({type:'projectile',tag:'bolt',x:m.tx||v.hero.x,y:m.ty||v.hero.y,vx:v.aim.x*9,vy:v.aim.y*9,damage:4,life:3,element:'lightning'});}return {ops,memory:m};}",
+    },
+    {
+      name: '超预算大涡',
+      element: 'wind',
+      manaCost: 60,
+      cooldown: 10,
+      duration: 4,
+      source: "function step(v,e,m){const ops=[];if(e.type==='cast'){ops.push({type:'field',tag:'v1',x:v.target.x,y:v.target.y,radius:5.5,damage:5,duration:4,pull:3.8,element:'wind'});ops.push({type:'burst',x:v.target.x,y:v.target.y,radius:4.5,damage:18,impulse:-3,element:'wind'});}return {ops,memory:m};}",
+    },
+    {
+      name: '漏返回结构',
+      element: 'lightning',
+      manaCost: 28,
+      cooldown: 5,
+      duration: 2,
+      source: "function step(v,e,m){if(e.type==='cast'){return {ops:[{type:'beam',x2:v.hero.x+v.aim.x*8,y2:v.hero.y+v.aim.y*8,damage:9,element:'lightning'}]};}}",
+    },
+    {
+      name: '零伤冰状态',
+      element: 'ice',
+      manaCost: 34,
+      cooldown: 6,
+      duration: 3,
+      source: "function step(v,e,m){const ops=[];if(e.type==='cast'){ops.push({type:'beam',x2:v.hero.x+v.aim.x*9,y2:v.hero.y+v.aim.y*9,damage:8,element:'ice'});if(v.target.id)ops.push({type:'status',targetId:v.target.id,key:'slow',element:'ice',damage:0,duration:3});}return {ops,memory:m};}",
+    },
+  ];
+
+  for (const item of brokenCases) {
+    const wrapped = wrapStepWithSafeClamps(item.source, { tier: 2, powerScale: 1 });
+    assert.ok(wrapped, `${item.name} 应生成安全规整壳`);
+    const spell = {
+      spaceVersion: 2,
+      tier: 2,
+      name: item.name,
+      description: `验证安全规整壳救活：${item.name}`,
+      element: item.element,
+      manaCost: item.manaCost,
+      cooldown: item.cooldown,
+      duration: item.duration,
+      source: wrapped,
+    };
+    const normalized = normalizeSharedSpell(spell);
+    const code = encodeSpellShareCode(normalized);
+    assert.ok(code.startsWith('AW1:'), `${item.name} 应通过分享码编码`);
+    const range = runWorkshopRangeTrial(normalized, { tier: 2 });
+    assert.equal(range.ok, true, `${item.name} 靶场试演应通过，实际报错：${(range.errors || []).join('；')}`);
+    const restore = trialAbility({ ...normalized, tier: 2 }, 2, {
+      scene: 'outpost',
+      hero: { x: 16, y: 16, z: 0 },
+      target: { id: 'restore-a', x: 16, y: 12, z: 0 },
+      aim: { x: 0, y: -1 },
+      enemies: [{ id: 'restore-a', x: 16, y: 12, z: 0, hp: 300 }],
+      duration: 3.5,
+      restoreAt: 0.5,
+    });
+    assert.equal(restore.passed, true, `${item.name} 回放恢复应 100% 一致，实际报错：${(restore.errors || []).join('；')}`);
+  }
 });
