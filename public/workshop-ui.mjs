@@ -50,7 +50,13 @@ function writeLocalPlazaPrefsFallback(patch = {}) {
 }
 function getCardCapsFallback() {
   const toy = globalThis.window?.toy;
-  const sup = name => typeof toy?.[name] === 'function' && (typeof toy?.isSupport !== 'function' || Boolean(toy.isSupport(name)));
+  const sup = name => {
+    if (typeof toy?.[name] !== 'function') return false;
+    if (typeof toy?.isSupport !== 'function') return true;
+    const res = toy.isSupport(name);
+    // 真 SDK 的 isSupport 返回 Promise，同步兜底路径不能把 Promise 当 true。
+    return res === true;
+  };
   return { canSaveAlbum: sup('saveImageToAlbum'), canSharePicture: sup('sharePicture') };
 }
 
@@ -112,7 +118,7 @@ async function loadSpellShare() {
 }
 /** 在无 DOM 的纯函数测试环境中安全查询控件。 */
 const $=id=>globalThis.document?.getElementById(id)??null;
-const MODE_LABELS={create:'新建',revise:'修订',reforge:'重铸',fusion:'融合魔法'},STATUS_LABELS={running:'研发中',ready:'试演通过',failed:'失败',cancelled:'已取消',interrupted:'已中断'};
+const MODE_LABELS={create:'新建',revise:'修改',reforge:'加强',fusion:'双系融合'},STATUS_LABELS={running:'研发中',ready:'已通过',failed:'失败',cancelled:'已取消',interrupted:'已中断'};
 const COMPANION_CHIP_NAMES=Object.freeze({companion:'巡修员',golem:'铁卫魔像',raven:'星盘鸦'});
 let toastTimer,lastCompanionKind='companion';
 
@@ -445,46 +451,59 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       const saveBtn = doc.createElement('button');
       saveBtn.type = 'button';
       saveBtn.dataset.cardAction = 'save';
-      const caps = cardMod?.getToyCardCapabilities ? cardMod.getToyCardCapabilities() : getCardCapsFallback();
-      saveBtn.textContent = caps.canSaveAlbum ? '保存到相册' : '下载技能卡';
-      saveBtn.onclick = async () => {
-        try {
-          const loaded = cardMod ?? await loadSpellCardModule();
-          const res = await loaded.shareOrSaveSpellCard({ canvas, spell: shareDialogState.spell, mode: caps.canSaveAlbum ? 'save' : 'auto' });
-          shareDialogState.status.textContent = res.action === 'saveImageToAlbum' ? '已保存技能卡到相册' : '已生成技能卡 PNG';
-        } catch (error) {
-          shareDialogState.status.textContent = error.message || '保存失败';
-        }
-      };
       ops.append(copyBtn, saveBtn);
 
-      if (caps.canSharePicture) {
-        const shareBtn = doc.createElement('button');
-        shareBtn.type = 'button';
-        shareBtn.dataset.cardAction = 'share';
-        shareBtn.textContent = '分享图片';
-        shareBtn.onclick = async () => {
-          try {
-            const loaded = cardMod ?? await loadSpellCardModule();
-            await loaded.shareOrSaveSpellCard({ canvas, spell: shareDialogState.spell, mode: 'share' });
-            shareDialogState.status.textContent = '已调起图片分享';
-          } catch (error) {
-            shareDialogState.status.textContent = error.message || '分享失败';
-          }
-        };
-        ops.append(shareBtn);
-      }
+      const shareBtn = doc.createElement('button');
+      shareBtn.type = 'button';
+      shareBtn.dataset.cardAction = 'share';
+      shareBtn.textContent = '分享图片';
+      ops.append(shareBtn);
 
       const status = doc.createElement('p');
       status.id = 'spellShareCardStatus';
       status.setAttribute('role', 'status');
       const note = doc.createElement('p');
       note.className = 'spell-share-note';
-      note.textContent = '当前版本支持技能卡与法术口令本地分享，不含任何站外链接。';
+      note.textContent = '支持图片保存与法术口令复制，不含站外链接。';
 
       dialog.append(head, canvas, codeWrap, ops, status, note);
       (doc.body ?? doc.getElementById('hubWorkshop'))?.append?.(dialog);
-      shareDialogState = { dialog, canvas, codeInput, status, spell: null, shareCode: '' };
+      shareDialogState = { dialog, canvas, codeInput, status, saveBtn, shareBtn, spell: null, shareCode: '' };
+    }
+    const caps = cardMod?.resolveToyCardCapabilities
+      ? await cardMod.resolveToyCardCapabilities()
+      : getCardCapsFallback();
+    if (shareDialogState.saveBtn) {
+      shareDialogState.saveBtn.textContent = caps.canSaveAlbum ? '保存到相册' : '下载图片';
+      shareDialogState.saveBtn.onclick = async () => {
+        try {
+          const loaded = cardMod ?? await loadSpellCardModule();
+          const res = await loaded.shareOrSaveSpellCard({
+            canvas: shareDialogState.canvas,
+            spell: shareDialogState.spell,
+            mode: caps.canSaveAlbum ? 'save' : 'auto',
+          });
+          shareDialogState.status.textContent = res.action === 'saveImageToAlbum' ? '已保存到相册' : '已下载图片';
+        } catch (error) {
+          shareDialogState.status.textContent = error.message || '保存失败';
+        }
+      };
+    }
+    if (shareDialogState.shareBtn) {
+      shareDialogState.shareBtn.hidden = !caps.canSharePicture;
+      shareDialogState.shareBtn.onclick = async () => {
+        try {
+          const loaded = cardMod ?? await loadSpellCardModule();
+          await loaded.shareOrSaveSpellCard({
+            canvas: shareDialogState.canvas,
+            spell: shareDialogState.spell,
+            mode: 'share',
+          });
+          shareDialogState.status.textContent = '已调起图片分享';
+        } catch (error) {
+          shareDialogState.status.textContent = error.message || '分享失败';
+        }
+      };
     }
     const prefs = readLocalPlazaPrefsSync();
     shareDialogState.spell = skill;
@@ -716,7 +735,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     prefsWrap.id = 'hallPrefsPanel';
     prefsWrap.className = 'hall-prefs-panel';
     const prefsSummary = doc.createElement('summary');
-    prefsSummary.textContent = '分享与隐私偏好（预留广场设置 · 本地保存）';
+    prefsSummary.textContent = '分享与隐私偏好（本地保存）';
     const prefsBody = doc.createElement('div');
     prefsBody.className = 'hall-prefs-body';
     const prefs = readLocalPlazaPrefsSync();
@@ -825,7 +844,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       fallbackBar.hidden = true;
       resultBar.hidden = false;
       const msg = doc.createElement('span');
-      msg.textContent = `✓ 新魔法「${entry.name}」构筑完成，已收入法术库！`;
+      msg.textContent = `已生成「${entry.name}」`;
       const tryBtn = doc.createElement('button');
       tryBtn.type = 'button';
       tryBtn.textContent = '靶场试玩';
@@ -838,31 +857,106 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       equipBtn.onclick = () => onEquip?.(entry, 'q');
       const cardBtn = doc.createElement('button');
       cardBtn.type = 'button';
-      cardBtn.textContent = '技能卡';
+      cardBtn.textContent = '分享卡';
       cardBtn.onclick = () => void ensureShareCardDialog(entry);
       resultBar.replaceChildren(msg, tryBtn, equipBtn, cardBtn);
     };
 
+    const SPELL_IDEAS = [
+      '朝前方射出三道追踪冰刃，命中后原地爆炸',
+      '向周围甩出一圈旋转火球，碰到敌人就炸开',
+      '在前方放一个拉扯敌人的雷电旋涡，顺便给自己套个护盾',
+      '射出一道贯穿直线的冰霜激光，减速路径上的所有敌人',
+      '往前闪现一段距离，在原地留下一团暗影爆炸',
+      '立一个植物图腾吸引怪物，自动发射追踪雷弹',
+      '在目标脚下召唤范围轰炸，把敌人往中心聚拢并燃烧',
+      '放出四把环绕身边的风刃飞剑，自动切割靠近的敌人',
+    ];
+    let lastIdeaIndex = -1;
+    const rollIdeaBtn = $('rollIdeaBtn');
+    if (rollIdeaBtn) {
+      rollIdeaBtn.onclick = () => {
+        let idx = Math.floor(Math.random() * SPELL_IDEAS.length);
+        if (idx === lastIdeaIndex) idx = (idx + 1) % SPELL_IDEAS.length;
+        lastIdeaIndex = idx;
+        if (reqInput) {
+          reqInput.value = SPELL_IDEAS[idx];
+          reqInput.focus?.();
+        }
+        fallbackBar.hidden = true;
+        if (statusNode) statusNode.textContent = '';
+      };
+    }
+
+    // 绑定三选一模式胶囊 ↔ 底层 #researchMode select
+    const modePills = $('researchModePills');
+    const modeSelect = $('researchMode');
+    const modeRow = researchPanel.querySelector?.('.workshop-row');
+    const modeDesc = $('researchModeDesc');
+    const baseLabel = $('researchBaseLabel');
+    const syncModeUi = () => {
+      const raw = modeSelect?.value || 'create';
+      const activeMode = raw === 'reforge' ? 'revise' : raw;
+      if (modePills) {
+        for (const btn of modePills.querySelectorAll?.('button[data-mode]') || []) {
+          const on = btn.dataset.mode === activeMode;
+          btn.classList?.toggle?.('is-active', on);
+          btn.setAttribute?.('aria-selected', String(on));
+        }
+      }
+      if (modeRow) modeRow.hidden = activeMode === 'create';
+      if (baseLabel) baseLabel.textContent = activeMode === 'fusion' ? '主魔法 A' : '要修改的魔法';
+      if (modeDesc) {
+        if (activeMode === 'create') {
+          modeDesc.hidden = true;
+          modeDesc.textContent = '';
+        } else if (activeMode === 'revise') {
+          modeDesc.hidden = false;
+          modeDesc.textContent = '选 1 个已有魔法，写出想怎么改或怎么加强。';
+        } else {
+          modeDesc.hidden = false;
+          modeDesc.textContent = '选 2 个不同元素的魔法，融合成 1 个同时具备双系效果的新魔法。';
+        }
+      }
+    };
+    if (modePills && modeSelect) {
+      for (const btn of modePills.querySelectorAll?.('button[data-mode]') || []) {
+        btn.onclick = () => {
+          const next = btn.dataset.mode;
+          if (modeSelect.value !== next) {
+            modeSelect.value = next;
+            modeSelect.onchange?.();
+          }
+          syncModeUi();
+        };
+      }
+      modeSelect.addEventListener?.('change', syncModeUi);
+      syncModeUi();
+    }
+
     const runOfflineTextCompile = async () => {
       const text = reqInput?.value?.trim() || '';
       if (!text) {
-        if (statusNode) statusNode.textContent = '请先输入法术构思，或展开下方「符文积木」拼装。';
+        fallbackBar.hidden = true;
+        if (statusNode) statusNode.textContent = '先写一句话描述魔法，或展开下方「选标签拼魔法」。';
+        reqInput?.focus?.();
         return;
       }
       try {
-        if (statusNode) statusNode.textContent = '极速本地造法正在构筑并自动验术…';
+        fallbackBar.hidden = true;
+        if (statusNode) statusNode.textContent = '正在快速生成并自动校验…';
         const { compileOfflineSpellFromText } = await loadOfflineCompiler();
         const candidate = compileOfflineSpellFromText(text, { tier: resolveTier() });
         const res = await runTrialSpell(candidate, { tier: resolveTier(), commit: true });
         if (res?.ok && res.entry) {
-          if (statusNode) statusNode.textContent = `极速本地造法成功：「${res.entry.name}」已收入法术库。`;
-          showWorkshopToast(`极速成术：「${res.entry.name}」`);
+          if (statusNode) statusNode.textContent = '';
+          showWorkshopToast(`已生成「${res.entry.name}」`);
           showResult(res.entry);
         } else {
-          if (statusNode) statusNode.textContent = `自动验术未通过：${res?.errorSummary || res?.error || '请调整描述后重试'}`;
+          if (statusNode) statusNode.textContent = `生成未通过：${res?.errorSummary || res?.error || '请换种描述再试'}`;
         }
       } catch (error) {
-        if (statusNode) statusNode.textContent = error.message || '极速本地造法失败';
+        if (statusNode) statusNode.textContent = error.message || '本地生成失败';
       }
     };
 
@@ -870,41 +964,29 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       resultBar.hidden = true;
       fallbackBar.hidden = false;
       const tip = doc.createElement('span');
-      tip.textContent = `${errMsg}${errCode ? `（${errCode}）` : ''}`;
+      tip.textContent = `${errMsg}${errCode && errCode !== 'empty' ? `（${errCode}）` : ''}`;
       const btn = doc.createElement('button');
       btn.type = 'button';
       btn.id = 'switchOfflineForgeBtn';
-      btn.textContent = '一键切入极速本地造法';
+      btn.textContent = reqInput?.value?.trim() ? '用这句话快速生成' : '展开选标签拼魔法';
       btn.onclick = () => {
         if (reqInput?.value?.trim()) void runOfflineTextCompile();
         else {
+          fallbackBar.hidden = true;
           const panel = $('runeBuilderPanel');
           if (panel) { panel.open = true; panel.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' }); }
-          if (statusNode) statusNode.textContent = '已切换至极速本地造法与符文积木，点击积木即可即时生成！';
+          if (statusNode) statusNode.textContent = '';
         }
       };
       fallbackBar.replaceChildren(tip, btn);
     };
-
-    // Toy 模式顶部合规与可用状态提示条（严禁展示厂商/Key/模型名）
-    if (toyMode && !$('toyForgeBanner')) {
-      const banner = doc.createElement('div');
-      banner.id = 'toyForgeBanner';
-      banner.className = 'toy-forge-banner';
-      banner.textContent = 'AI 自由造法待命中 · 内容经平台安全检测与自动验术';
-      researchPanel.insertBefore(banner, researchPanel.firstChild);
-      void loadToyForgeModule()
-        .then(m => m.getToyLlmAvailability())
-        .then(info => { if (info?.label) banner.textContent = `${info.label} · 严格禁止违规内容与外链`; })
-        .catch(() => {});
-    }
 
     if (actionsRow && !$('offlineForgeBtn')) {
       const offBtn = doc.createElement('button');
       offBtn.id = 'offlineForgeBtn';
       offBtn.type = 'button';
       offBtn.className = 'offline-forge-btn';
-      offBtn.textContent = '⚡ 极速本地造法';
+      offBtn.textContent = '⚡ 快速本地生成';
       offBtn.onclick = () => void runOfflineTextCompile();
       actionsRow.append(offBtn);
     }
@@ -913,29 +995,40 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     else researchPanel.append(fallbackBar, resultBar);
 
     globalThis.__ashwoodWorkshopForge = {
+      syncModeUi,
       async runToyAi(requestText, opts = {}) {
+        const cleaned = String(requestText ?? '').trim();
+        if (cleaned.length < 2) {
+          fallbackBar.hidden = true;
+          if (statusNode) statusNode.textContent = '先写 2 个字以上，或点右上「换个灵感」。';
+          reqInput?.focus?.();
+          return { ok: false, errorCode: 'empty', errorMessage: '请先输入 2 字以上的魔法描述。', canFallbackOffline: true, rounds: 0 };
+        }
         try {
+          fallbackBar.hidden = true;
           const tier = resolveTier();
           const { forgeToyAiSpell } = await loadToyForgeModule();
           const res = await forgeToyAiSpell({
-            request: requestText,
+            request: cleaned,
             tier,
             mode: opts.mode || 'create',
+            baseSpell: opts.baseSpell || null,
+            secondarySpell: opts.secondarySpell || null,
             trialSpell: runTrialSpell,
             onProgress: msg => { if (statusNode) statusNode.textContent = msg; },
           });
           if (res.ok && res.entry) {
-            if (statusNode) statusNode.textContent = `AI 造法成功（${res.rounds} 轮）：「${res.entry.name}」已入库。`;
-            showWorkshopToast(`AI 成术：「${res.entry.name}」`);
+            if (statusNode) statusNode.textContent = res.budgetHealed ? '已自动微调魔耗并通过校验。' : '';
+            showWorkshopToast(`已生成「${res.entry.name}」`);
             showResult(res.entry);
           } else {
-            if (statusNode) statusNode.textContent = res.errorMessage;
+            if (statusNode) statusNode.textContent = '';
             showFallbackGuide(res.errorMessage, res.errorCode);
           }
           return res;
         } catch (error) {
-          const msg = `AI 造法异常：${error?.message || '未知错误'}；可先用极速本地造法立即生成。`;
-          if (statusNode) statusNode.textContent = msg;
+          const msg = `AI 生成异常：${error?.message || '未知错误'}；可先点「快速本地生成」。`;
+          if (statusNode) statusNode.textContent = '';
           showFallbackGuide(msg, 'unknown');
           return { ok: false, errorCode: 'unknown', errorMessage: msg, canFallbackOffline: true };
         }
@@ -948,23 +1041,35 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     const runePanel = doc.createElement('details');
     runePanel.id = 'runeBuilderPanel';
     runePanel.className = 'rune-builder-panel';
-    runePanel.open = toyMode;
+    runePanel.open = false;
     const runeSummary = doc.createElement('summary');
-    runeSummary.textContent = '🧩 符文积木拼装（四步点选成术）';
+    runeSummary.textContent = '没思路？选标签拼魔法（可选）';
     runePanel.append(runeSummary);
     const runeBody = doc.createElement('div');
     runeBody.id = 'runeBuilderBody';
     runePanel.append(runeBody);
     researchPanel.append(runePanel);
 
+    const PLAIN_LABELS = {
+      projectile: '飞弹', beam: '激光', orbit: '环绕飞剑', meteor: '范围轰炸',
+      vortex: '旋涡', totem: '图腾', shield: '护盾', dash: '闪现',
+      fire: '火', ice: '冰', lightning: '雷', wind: '风', plant: '木毒', space: '空间', shadow: '暗影',
+      burst: '命中爆炸', homing: '自动追踪', dot: '持续掉血', pull: '聚怪拉扯', shieldTrig: '附带护盾', pierce: '穿透击退',
+      fast: '低耗快CD', balanced: '均衡', heavy: '高伤大招',
+    };
+    const labelOf = (groupKey, item) => {
+      if (groupKey === 'trigger' && item.id === 'shield') return PLAIN_LABELS.shieldTrig;
+      return PLAIN_LABELS[item.id] || item.label;
+    };
+
     const selected = { carrier: 'projectile', element: 'fire', trigger: 'burst', pacing: 'balanced' };
     void loadOfflineCompiler().then(({ OFFLINE_RUNE_SLOTS, compileOfflineSpellFromBlocks }) => {
       const renderSlots = () => {
         const groups = [
-          ['carrier', '1 · 载体形态', OFFLINE_RUNE_SLOTS.carriers],
-          ['element', '2 · 主导元素', OFFLINE_RUNE_SLOTS.elements],
-          ['trigger', '3 · 命中/持续触发', OFFLINE_RUNE_SLOTS.triggers],
-          ['pacing', '4 · 数值倾向', OFFLINE_RUNE_SLOTS.pacings],
+          ['element', '元素', OFFLINE_RUNE_SLOTS.elements],
+          ['carrier', '形态', OFFLINE_RUNE_SLOTS.carriers],
+          ['trigger', '效果', OFFLINE_RUNE_SLOTS.triggers],
+          ['pacing', '手感', OFFLINE_RUNE_SLOTS.pacings],
         ];
         const nodes = groups.map(([key, title, items]) => {
           const wrap = doc.createElement('div');
@@ -978,8 +1083,8 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
             btn.className = 'rune-chip' + (selected[key] === item.id ? ' is-active' : '');
             btn.dataset.runeSlot = key;
             btn.dataset.runeId = item.id;
-            btn.textContent = item.label;
-            btn.title = item.hint || item.label;
+            btn.textContent = labelOf(key, item);
+            btn.title = item.hint || labelOf(key, item);
             btn.onclick = () => { selected[key] = item.id; renderSlots(); };
             wrap.append(btn);
           }
@@ -991,16 +1096,35 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
         nameInput.id = 'runeCustomName';
         nameInput.type = 'text';
         nameInput.maxLength = 18;
-        nameInput.placeholder = '可选：自定义法术名';
+        nameInput.placeholder = '可选：给魔法起个名字';
+        const fillBtn = doc.createElement('button');
+        fillBtn.id = 'runeFillPromptBtn';
+        fillBtn.type = 'button';
+        fillBtn.className = 'rune-fill-btn';
+        fillBtn.textContent = '填入输入框交给 AI';
+        fillBtn.onclick = () => {
+          const find = (arr, id) => arr.find(x => x.id === id);
+          const elItem = find(OFFLINE_RUNE_SLOTS.elements, selected.element);
+          const carItem = find(OFFLINE_RUNE_SLOTS.carriers, selected.carrier);
+          const triItem = find(OFFLINE_RUNE_SLOTS.triggers, selected.trigger);
+          const pacItem = find(OFFLINE_RUNE_SLOTS.pacings, selected.pacing);
+          const sentence = `创造一个${labelOf('pacing', pacItem)}的${labelOf('element', elItem)}系${labelOf('carrier', carItem)}魔法，带有${labelOf('trigger', triItem)}效果。`;
+          if (reqInput) {
+            reqInput.value = sentence;
+            reqInput.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+            reqInput.focus?.();
+          }
+          if (statusNode) statusNode.textContent = '已填入描述，可直接修改后点「AI 生成魔法」。';
+        };
         const buildBtn = doc.createElement('button');
         buildBtn.id = 'runeBuildBtn';
         buildBtn.type = 'button';
-        buildBtn.className = 'primary';
-        buildBtn.textContent = '立即拼装成术';
+        buildBtn.className = 'offline-forge-btn';
+        buildBtn.textContent = '直接本地拼出魔法';
         buildBtn.onclick = async () => {
           try {
             buildBtn.disabled = true;
-            if (statusNode) statusNode.textContent = '正在拼装符文并自动验术…';
+            if (statusNode) statusNode.textContent = '正在拼出并自动校验…';
             const candidate = compileOfflineSpellFromBlocks({
               ...selected,
               tier: resolveTier(),
@@ -1008,19 +1132,19 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
             });
             const res = await runTrialSpell(candidate, { tier: resolveTier(), commit: true });
             if (res?.ok && res.entry) {
-              if (statusNode) statusNode.textContent = `符文积木成术：「${res.entry.name}」已收入法术库。`;
-              showWorkshopToast(`积木成术：「${res.entry.name}」`);
+              if (statusNode) statusNode.textContent = '';
+              showWorkshopToast(`已生成「${res.entry.name}」`);
               showResult(res.entry);
             } else if (statusNode) {
-              statusNode.textContent = `自动验术未通过：${res?.errorSummary || res?.error || '未知错误'}`;
+              statusNode.textContent = `校验未通过：${res?.errorSummary || res?.error || '未知错误'}`;
             }
           } catch (error) {
-            if (statusNode) statusNode.textContent = error.message || '符文拼装失败';
+            if (statusNode) statusNode.textContent = error.message || '本地生成失败';
           } finally {
             buildBtn.disabled = false;
           }
         };
-        ops.append(nameInput, buildBtn);
+        ops.append(nameInput, fillBtn, buildBtn);
         runeBody.replaceChildren(...nodes, ops);
       };
       renderSlots();
@@ -1274,15 +1398,15 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
   if(sig===magicListSig)return;magicListSig=sig;
   renderSlotBar(state);
   const selected=$('researchBase').value;
-  $('researchBase').replaceChildren(new Option('从零构思新术式',''));
+  $('researchBase').replaceChildren(new Option('请选择要修改的魔法',''));
   for(const skill of [...(state?.library||[])].reverse())$('researchBase').add(new Option(`${skill.name} (v${skill.version||1})`,skill.id));
   $('researchBase').value=(state?.library||[]).some(s=>s.id===selected)?selected:'';
   const secondary=$('researchSecondary');
-  if(secondary){const current=secondary.value;secondary.replaceChildren(new Option('选择副法术 B',''));for(const skill of [...(state?.library||[])].reverse())secondary.add(new Option(`${skill.name} (v${skill.version||1})`,skill.id));secondary.value=(state?.library||[]).some(s=>s.id===current)?current:'';}
+  if(secondary){const current=secondary.value;secondary.replaceChildren(new Option('选择副魔法 B',''));for(const skill of [...(state?.library||[])].reverse())secondary.add(new Option(`${skill.name} (v${skill.version||1})`,skill.id));secondary.value=(state?.library||[]).some(s=>s.id===current)?current:'';}
   const rows=[],desired=new Set();
   if(state?.library?.length===0){
     const empty=document.createElement('article');empty.className='library-empty';
-    empty.textContent='尚未创造魔法。进入 T1「断墙哨卡」觉醒火种后，在左侧「三步造法方向罗盘」从零创造第一道专属魔法。';
+    empty.textContent='还没有自创魔法。通过「断墙哨卡」后，在造法工坊写一句话或选标签拼魔法即可创造。';
     rows.push(empty);
   }
   for(const [index,skill] of [...(state?.library||[])].reverse().entries()){
@@ -1367,7 +1491,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     const sig=JSON.stringify([jobs,unlockedSlots(p),p?.equipped]);
     if(sig===researchSig)return;researchSig=sig;
   const desired=new Set(jobs.map(job=>job.id));for(const id of jobCards.keys())if(!desired.has(id))jobCards.delete(id);
-  if(!jobs.length){$('researchJobs').innerHTML='<p class="jobs-empty">当前没有研究任务。选择灵感词条或输入描述，即可在后台并行研发最多 3 项术式。</p>';return;}
+  if(!jobs.length){$('researchJobs').innerHTML='<p class="jobs-empty">当前没有研究任务。输入魔法描述或展开选标签，即可在后台并行研发最多 3 项术式。</p>';return;}
   const cards=[...jobs].reverse().map(job=>{
     const cardSig=JSON.stringify([job.status,job.mode,job.candidate,job.baseName,job.request,job.reserved,job.settled,job.refunded,job.generationId]);
     let entry=jobCards.get(job.id);

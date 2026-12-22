@@ -363,7 +363,7 @@ export class LayerScene extends WorldScene {
     if (!['low', 'medium', 'high'].includes(nextQuality)) return;
     this.preferredQuality = nextQuality;
     if (this.renderer && this.renderProfile?.isMobile) {
-      const cap = nextQuality === 'low' || this.softwareRenderer ? 1 : 1.25;
+      const cap = this.softwareRenderer ? 1 : Math.min(this.renderProfile?.pixelRatio ?? 2, this._mobilePixelRatioCap ?? 2);
       this.renderer.setPixelRatio(Math.min(globalThis.window?.devicePixelRatio || 1, cap));
       this.resize();
     }
@@ -372,6 +372,22 @@ export class LayerScene extends WorldScene {
     if (persist) {
       try { globalThis.localStorage?.setItem('ashwood.graphics.quality', nextQuality); } catch {}
     }
+  }
+  _recordMobileFrameMs(frameMs) {
+    if (this.softwareRenderer || !this.renderProfile?.isMobile || !this.renderer || !(frameMs > 0 && frameMs < 250)) return;
+    const samples = (this._mobileFrameMsSamples ??= []);
+    samples.push(frameMs);
+    if (samples.length < 36) return;
+    const sorted = [...samples].sort((a, b) => a - b);
+    const p95 = sorted[Math.floor(sorted.length * 0.95)];
+    samples.length = 0;
+    if (p95 <= 42) return;
+    const current = this._mobilePixelRatioCap ?? this.renderProfile?.pixelRatio ?? 2;
+    const next = current > 1.55 ? 1.5 : current > 1.3 ? 1.25 : null;
+    if (next == null) return;
+    this._mobilePixelRatioCap = next;
+    this.renderer.setPixelRatio(Math.min(globalThis.window?.devicePixelRatio || 1, next));
+    this.resize();
   }
   _buildPostPipeline(quality) {
     const { LayeredPostPipeline, ...postModules } = this._postModules;
@@ -980,6 +996,7 @@ export class LayerScene extends WorldScene {
     this.heroScene.fog=null;
     this.__vfxEngine?.syncAttachments?.();
     this.postPipeline?.updateImpact?.(dt);
+    if(frameMs!=null)this._recordMobileFrameMs?.(frameMs);
     if(this.postPipeline){
       if(frameMs!=null)this.postPipeline.recordFrameMs(frameMs);
       const targetMode=this.postPipeline.quality!=='low'?'hdr':'direct';

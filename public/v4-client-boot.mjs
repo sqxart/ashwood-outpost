@@ -100,7 +100,7 @@ const TIER_UPGRADE_GUIDES = {
     title: '复合学者',
     brief: '高阶复合魔导回路解锁，法术重铸、双系融合与伙伴协防全面开启。',
     unlocks: [
-      '法术工坊开放「同题升阶重铸」与「双系融法」，支持多段联动、状态印记与复合原语',
+      '法术工坊开放「修改旧魔法」与「双系融合」，支持多段联动、状态印记与复合原语',
       '常驻法术槽 [E] 开放，可在整备室扩展共鸣数字法术槽位（[1]~[4]）',
       '随行伙伴共鸣芯片槽开放（适配巡修员 / 铁卫魔像 / 星盘鸦），解锁第三试炼层（T3）',
     ],
@@ -631,7 +631,9 @@ export function mountV4Client({
     if (!snap || snap.location !== 'world' || !snap.world || snap.world.paused || snap.world.tacticalPaused || blocksCombat() || snap.combat?.defeated) return;
     const borrowed = snap.combat?.player?.borrowed;
     if (!borrowed?.skill || !(borrowed.until == null || borrowed.until > (snap.time ?? 0))) {
-      showEvent?.('尚未借用制式秘典，请先靠近试炼石碑按 F 借用。');
+      showEvent?.(doc?.documentElement?.dataset?.touchMode === '1'
+        ? '尚未借用制式秘典，请先靠近试炼石碑点击「交互」借用。'
+        : '尚未借用制式秘典，请先靠近试炼石碑按 F 借用。');
       return;
     }
     const target = resolveWorldAimTarget(snap);
@@ -684,14 +686,20 @@ export function mountV4Client({
     const active = snapshot.location === 'world' && snapshot.mission?.kind === 'range';
     const mode = snapshot.mission?.trialRangeMode || 'single';
     const spellName = String(snapshot.mission?.trialSpellName || '');
-    const key = active ? `${mode}:${spellName}` : '';
+    const touchHint = doc?.documentElement?.dataset?.touchMode === '1';
+    const key = active ? `${mode}:${spellName}:${touchHint ? 1 : 0}` : '';
     if (key === rangeBannerKey && rangeBanner.hidden === !active) return;
     rangeBannerKey = key;
     rangeBanner.hidden = !active;
     if (active) {
+      rangeExitBtn.textContent = touchHint ? '退出靶场' : '退出靶场返回据点 [M]';
       const hintText = mode === 'equipped' && (snapshot.mission?.trialSpellCount || 0) > 1
-        ? `法术靶场 · 已带入${spellName || '当前配装'} · 按对应槽位键或点击左下技能槽施放`
-        : `法术靶场 · 正在试用 [Q]「${spellName || '法术'}」 · 按 Q 或点击左下 Q 槽施放`;
+        ? (touchHint
+          ? `靶场已带入${spellName || '当前配装'} · 点右下施放`
+          : `法术靶场 · 已带入${spellName || '当前配装'} · 按对应槽位键或点击左下技能槽施放`)
+        : (touchHint
+          ? `靶场试用「${spellName || '法术'}」· 点右下施放`
+          : `法术靶场 · 正在试用 [Q]「${spellName || '法术'}」 · 按 Q 或点击左下 Q 槽施放`);
       put(rangeBannerText, hintText);
     }
   }
@@ -994,7 +1002,7 @@ export function mountV4Client({
     activeTierPopup = null;
     syncTierUpgradeVisibility();
   }
-  const tierReturnBtn = button('返回营地 [M]', () => {
+  const tierReturnBtn = button(doc?.documentElement?.dataset?.touchMode === '1' ? '返回营地' : '返回营地 [M]', () => {
     dismissTierPopup();
     clearInput?.();
     void perform('camp');
@@ -1220,9 +1228,12 @@ export function mountV4Client({
     const equipped = profile.weapon || 'balanced';
     const finisherUnlocked = Number(profile.upgrades?.swordFinisher ?? profile.bonuses?.swordFinisherLevel ?? 0) >= 1;
     const waveLevel = Math.min(2, Number(profile.upgrades?.swordWave ?? profile.bonuses?.swordWaveLevel ?? 0));
+    const dashHint = doc?.documentElement?.dataset?.touchMode === '1'
+      ? '点「闪避」接「挥剑」或按住前突自动触发冲刺斩'
+      : '闪避(Space) 接攻或按住前突自动触发冲刺斩';
     put(
       weaponGuideMeta,
-      `奥义：${finisherUnlocked ? '已解锁' : '未解锁'} · 剑气模块：Lv.${waveLevel}/2 · 闪避(Space) 接攻或按住前突自动触发冲刺斩`
+      `奥义：${finisherUnlocked ? '已解锁' : '未解锁'} · 剑气模块：Lv.${waveLevel}/2 · ${dashHint}`
     );
     const sig = JSON.stringify([equipped, finisherUnlocked, waveLevel]);
     if (sig === weaponGuideSignature) return;
@@ -1400,7 +1411,7 @@ export function mountV4Client({
     workshopTabs.id = 'workshopViewTabs';
     workshopTabs.setAttribute('role', 'tablist');
     workshopTabs.setAttribute('aria-label', '法术工坊视图切换');
-    createViewTab = button('✦ 法术创造 · 造法工坊', () => {
+    createViewTab = button('✦ 造法工坊', () => {
       setWorkshopView('create');
       audio.playUiTone('tab');
       previewDirty = true;
@@ -1409,7 +1420,7 @@ export function mountV4Client({
     createViewTab.className = 'v4-workshop-tab';
     createViewTab.dataset.workshopTab = 'create';
     createViewTab.setAttribute('role', 'tab');
-    libraryViewTab = button('▣ 魔法库 · 术式装配', () => {
+    libraryViewTab = button('▣ 魔法库', () => {
       setWorkshopView('library');
       audio.playUiTone('tab');
       previewDirty = true;
@@ -1735,8 +1746,9 @@ export function mountV4Client({
     const tier = profile.tier ?? 0;
     const missionId = snapshot?.mission?.id;
     const isAbyss = Boolean(snapshot?.mission?.abyss);
+    const touch = doc?.documentElement?.dataset?.touchMode === '1';
     if (entity.kind === 'wind-turbine' && entity.descentLanding) {
-      return { title: '下行缓风柱 · 语义机关', detail: '常驻缓降气流，靠近按 F 乘风返回一层。' };
+      return { title: '下行缓风柱 · 语义机关', detail: touch ? '常驻缓降气流，靠近点击「交互」乘风返回一层。' : '常驻缓降气流，靠近按 F 乘风返回一层。' };
     }
     if (entity.kind === 'plant-pad') {
       const detail = entity.active
@@ -1773,9 +1785,9 @@ export function mountV4Client({
       case 'shadow-core':
         return { title: '紫晶暗影核心 · 机关目标', detail: entity.hp <= 0 ? '核心已击破 · 铁栅已开启' : `${hpPrefix}立于封锁铁栅门前，用暗影法术穿障击破核心即可开门。` };
       case 'trial-stele':
-        return { title: '试炼石碑 · 秘典供给', detail: '靠近按 F 借用或切换当前试炼制式秘典（按 V 施放，离场自动归还）。' };
+        return { title: '试炼石碑 · 秘典供给', detail: touch ? '靠近点击「交互」借用或切换当前试炼制式秘典（点击「秘典」施放，离场自动归还）。' : '靠近按 F 借用或切换当前试炼制式秘典（按 V 施放，离场自动归还）。' };
       case 'bridge-gate':
-        return { title: entity.name || '封锁闸门', detail: entity.unlocked || entity.active ? '闸门已开启' : entity.manualOpen ? '靠近按 F 手动开启闸门。' : '满足所在区域的机关条件后自动开启。' };
+        return { title: entity.name || '封锁闸门', detail: entity.unlocked || entity.active ? '闸门已开启' : entity.manualOpen ? (touch ? '靠近点击「交互」手动开启闸门。' : '靠近按 F 手动开启闸门。') : '满足所在区域的机关条件后自动开启。' };
       case 'amethyst-column':
         return { title: '天然紫晶柱 · 生态奇观', detail: `${hpPrefix}友方直线飞弹命中后可折射分裂为两束弹体；承受过多冲击后会碎裂。` };
       case 'leaf-wall':

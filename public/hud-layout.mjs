@@ -192,6 +192,7 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
       mapDrawerOpen = false;
       applyMapDrawer();
     }
+    doc?.dispatchEvent?.(new CustomEvent('ashwood:hud-menu-toggle', { detail: { expanded: menuExpanded } }));
   }
   function collapseTransientUi() {
     const touch = doc?.documentElement?.dataset?.touchMode === '1';

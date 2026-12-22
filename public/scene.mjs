@@ -40,7 +40,7 @@ export function resolveRendererProfile({ win = globalThis.window, software = fal
   if (software) return { isMobile, antialias: !isMobile, pixelRatio: 1, defaultQuality: 'low', dustCount: isMobile ? 48 : 144 };
   if (!isMobile) return { isMobile, antialias: true, pixelRatio: Math.min(dpr, 1.5), defaultQuality: 'high', dustCount: 144 };
   const lowTier = (win?.navigator?.hardwareConcurrency ?? 4) <= 6 || (win?.navigator?.deviceMemory ?? 4) <= 4;
-  return { isMobile, antialias: false, pixelRatio: lowTier ? 1 : Math.min(dpr, 1.25), defaultQuality: 'low', dustCount: 48 };
+  return { isMobile, antialias: true, pixelRatio: lowTier ? Math.min(dpr, 1.5) : Math.min(dpr, 2), defaultQuality: 'low', dustCount: 48 };
 }
 
 function bakeSky(renderer) {
@@ -262,7 +262,7 @@ export class WorldScene {
   }
   projection(){
     const aspect=Math.max(.35,this.aspect||1);
-    const minWidth=aspect<1?22/Math.max(1,this.zoom):0;
+    const minWidth=aspect<1?16/Math.max(1,this.zoom):0;
     const width=Math.min(58,Math.max(minWidth,(24/this.zoom)*aspect));
     const halfH=width/aspect/2;
     this.camera.left=-width/2;this.camera.right=width/2;

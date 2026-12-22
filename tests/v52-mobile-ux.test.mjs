@@ -7,7 +7,7 @@ import { StreamingWorld } from '../src/world.mjs';
 import { LOCAL_ACTIONS } from '../public/local-sim-transport.mjs';
 import { Element } from './helpers/dom-element.mjs';
 import { mountToyBridge } from '../public/toy-bridge.mjs';
-import { createOnboardingState } from '../public/onboarding-tutorial.mjs';
+import { mountOnboardingTutorial, createOnboardingState } from '../public/onboarding-tutorial.mjs';
 import { hubEntries } from '../src/missions.mjs';
 
 test('createOnboardingState 对已跳过教学的档案自动跳过且不再重弹引导，hubEntries 透传 skipped', () => {
@@ -111,4 +111,108 @@ test('移动端关键样式守门：外部浏览器无顶栏黑区、隐藏常�
   assert.match(css, /aw-dash-ripple/);
   assert.match(css, /aw-cast-ripple/);
   assert.match(css, /is-menu-collapsed/);
+  assert.match(css, /:is\(#mobileControlsRoot, #v4HpBars, #enemyBadges, #routeLabels, #floorLabels\)/);
+  assert.match(css, /html\[data-touch-mode="1"\] \.onboarding-spotlight/);
+});
+
+test('触屏模式新手指引随快捷菜单开合动态切换高亮目标与文案', () => {
+  const listeners = new Map();
+  const root = new Element('html');
+  root.dataset.touchMode = '1';
+  const playArea = new Element('div', root, 'playArea');
+  const worldTop = new Element('div', playArea, 'worldTop');
+  const quickBar = new Element('div', playArea, 'v4QuickBar');
+  quickBar.classList.toggle('is-menu-collapsed', true);
+  const toggleBtn = new Element('button', quickBar, 'v4MobileMenuToggle');
+  const workshopBtn = new Element('button', quickBar, 'v4QuickWorkshop');
+  const doc = {
+    documentElement: root,
+    createElement: tag => new Element(tag),
+    getElementById: id => root.querySelector(`#${id}`),
+    querySelector: sel => root.querySelector(sel),
+    addEventListener: (name, fn) => listeners.set(name, fn),
+    removeEventListener: (name, fn) => { if (listeners.get(name) === fn) listeners.delete(name); },
+    dispatchEvent: ev => listeners.get(ev.type)?.(ev),
+  };
+  const ui = mountOnboardingTutorial({ doc, worldTop, isWorkshopVisible: () => false, isBlocked: () => false });
+  try {
+    const profile = { tier: 1, sparkAwakened: true, trials: { T1: { cleared: true } } };
+    ui.sync({ location: 'camp', time: 0, profile, world: null, combat: null, library: [], mission: null });
+    ui.sync({
+      location: 'world',
+      time: 1,
+      world: { id: 'T1', distance: 0 },
+      mission: { id: 'T1', runId: 'r1' },
+      profile,
+      combat: { effects: [] },
+      library: [],
+    });
+    const card = doc.getElementById('onboardingTutorial');
+    assert.ok(card, 'onboardingTutorial 应已挂载');
+    assert.match(card.textContent, /☰.*工坊/);
+    assert.equal(toggleBtn.classList.contains('onboarding-spotlight'), true);
+    assert.equal(workshopBtn.classList.contains('onboarding-spotlight'), false);
+
+    quickBar.classList.toggle('is-menu-collapsed', false);
+    doc.dispatchEvent({ type: 'ashwood:hud-menu-toggle' });
+    assert.equal(toggleBtn.classList.contains('onboarding-spotlight'), false);
+    assert.equal(workshopBtn.classList.contains('onboarding-spotlight'), true);
+    assert.match(card.textContent, /点高亮的\s*工坊/);
+  } finally {
+    ui.dispose();
+  }
+});
+
+test('V5.3B 样式守门：触屏无全局粘黄 hover、按钮留白收紧、Toy 隐藏后台队列、竖屏三等分标签', () => {
+  const styleCss = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+  const mobileCss = readFileSync(new URL('../public/mobile.css', import.meta.url), 'utf8');
+  assert.match(styleCss, /@media\(hover:hover\) and \(pointer:fine\)\{button:hover\{background:var\(--aw-signal\)\}/);
+  assert.match(styleCss, /html\[data-toy-mode="1"\] #hubWorkshop \.jobs-section\s*\{\s*display:\s*none\s*!important;\s*\}/);
+  assert.doesNotMatch(mobileCss, /html:is\(\[data-touch-mode="1"\], \[data-toy-mode="1"\]\) \.v4-quick-btn:is\(:hover/);
+  assert.doesNotMatch(mobileCss, /html\[data-touch-mode="1"\] :is\(button, \[role="button"\], a\[href\]\)/);
+  assert.match(mobileCss, /\.rune-chip\s*\{[\s\S]*?min-block-size:\s*28px\s*!important;/);
+  assert.match(mobileCss, /\.v4-workshop-tabs\s*\{[\s\S]*?grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/);
+  assert.match(mobileCss, /body:not\(\.in-world\) #event\s*\{[\s\S]*?position:\s*fixed;/);
+});
+
+test('PC Toy 模式新手指引直指造法工坊 AI/本地生成，不再误导至旧 Phase A 刻录入库', () => {
+  const root = new Element('html');
+  root.dataset.toyMode = '1';
+  const playArea = new Element('div', root, 'playArea');
+  const worldTop = new Element('div', playArea, 'worldTop');
+  const hubWorkshop = new Element('div', playArea, 'hubWorkshop');
+  hubWorkshop.dataset.workshopView = 'create';
+  const req = new Element('textarea', hubWorkshop, 'researchRequest');
+  const start = new Element('button', hubWorkshop, 'researchStart');
+  const off = new Element('button', hubWorkshop, 'offlineForgeBtn');
+  const doc = {
+    documentElement: root,
+    createElement: tag => new Element(tag),
+    getElementById: id => root.querySelector(`#${id}`),
+    querySelector: sel => root.querySelector(sel),
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() {},
+  };
+  let inWorkshop = false;
+  const ui = mountOnboardingTutorial({ doc, worldTop, isWorkshopVisible: () => inWorkshop, isBlocked: () => false });
+  try {
+    const profile = { tier: 1, sparkAwakened: true, trials: { T1: { cleared: true } } };
+    ui.sync({ location: 'camp', time: 0, profile, world: null, combat: null, library: [], mission: null });
+    const card = doc.getElementById('onboardingTutorial');
+    assert.ok(card);
+    assert.match(card.textContent, /造法工坊/);
+    assert.doesNotMatch(card.textContent, /刻录入库/);
+
+    inWorkshop = true;
+    ui.visibility();
+    assert.match(card.textContent, /AI 生成魔法.*快速本地生成/);
+    assert.equal(req.classList.contains('onboarding-spotlight'), true);
+    assert.equal(start.classList.contains('onboarding-spotlight'), true);
+    req.value = '射出三道追踪冰刃';
+    ui.refresh();
+    assert.equal(off.classList.contains('onboarding-spotlight'), true);
+  } finally {
+    ui.dispose();
+  }
 });

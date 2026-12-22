@@ -91,7 +91,7 @@ test('工坊真实渲染六槽，数字槽升级后可装配，任务卡与魔�
     const remove=nodes.get('magicList').children[0].children.find(n=>n.className==='magic-actions').children[6];
     assert.equal(remove.disabled,false);assert.equal(remove.dataset.deleteSkill,'other');remove.onclick();assert.deepEqual(actions.at(-1),['delete','other']);
     nodes.get('researchBase').value='other';state.library.pop();delete state.profile.equipped['4'];ui.renderLibrary(state);assert.equal(nodes.get('researchBase').value,'');
-    state.library=[];ui.renderLibrary(state);assert.equal(nodes.get('magicList').children[0].className,'library-empty');assert.match(nodes.get('magicList').children[0].textContent,/断墙哨卡.*三步造法方向罗盘.*第一道专属魔法/);
+    state.library=[];ui.renderLibrary(state);assert.equal(nodes.get('magicList').children[0].className,'library-empty');assert.match(nodes.get('magicList').children[0].textContent,/断墙哨卡.*造法工坊.*选标签拼魔法/);
   }finally{globalThis.document=oldDocument;globalThis.Option=oldOption;}
 });
 

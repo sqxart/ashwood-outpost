@@ -280,8 +280,8 @@ export class Profile {
   reserveResearch(mode = 'create', label = '', reservationId = null) {
     if(reservationId && this.state.researchReservations?.[reservationId])throw new Error('研究预留已存在');
     if (!Object.hasOwn(ECONOMY.researchCost, mode)) throw new Error('未知研究模式');
-    if (!canResearch(this.state,mode)) throw new Error(mode==='fusion'?'融合魔法需要复合学者（Tier 2）权限':mode==='reforge'?'同题升阶重铸需要复合学者（Tier 2）权限':this.state.sparkAwakened?'先通关第一试炼层，解锁术式修订':'先进入第一试炼层觉醒火种，解锁法术工坊');
-    if (mode === 'reforge' && this.state.tier < 2) throw new Error('同题升阶重铸需要复合学者（Tier 2）权限');
+    if (!canResearch(this.state,mode)) throw new Error(mode==='fusion'?'融合魔法需要复合学者（Tier 2）权限':mode==='reforge'?'加强旧魔法需要复合学者（Tier 2）权限':this.state.sparkAwakened?'先通关第一试炼层，解锁术式修订':'先进入第一试炼层觉醒火种，解锁法术工坊');
+    if (mode === 'reforge' && this.state.tier < 2) throw new Error('加强旧魔法需要复合学者（Tier 2）权限');
     if (mode === 'fusion' && this.state.tier < 2) throw new Error('融合魔法需要复合学者（Tier 2）权限');
     const cost = this.researchCost(mode);
     if (this.state.researchPoints < cost) throw new Error(`研究点不足（需 ${cost} 点，当前 ${this.state.researchPoints} 点）`);

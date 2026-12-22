@@ -74,6 +74,9 @@ function formatGuideText(text, touch) {
     .replace(/贴栅按 V /g, '贴栅点击「秘典」')
     .replace(/按 V（/g, '点击「秘典」（')
     .replace(/按 V /g, '点击「秘典」')
+    .replace(/按法术键/g, '点法术键')
+    .replace(/按 Q /g, '点技能键')
+    .replace(/按 Q\b/g, '点技能键')
     .replace(/按 M 键/g, '点击「返营」')
     .replace(/ \[F\] \/ \[V\]/g, '')
     .replace(/ \[F\]/g, '')
@@ -111,7 +114,7 @@ function createDiagram(doc, { labels, paths }) {
 }
 
 /** 创建带实景 3D 透明缩略图与文字徽标降级的引导卡片，并保留箭头标签示意图。 */
-function createGuideCard(doc, guide) {
+function createGuideCard(doc, guide, touch = false) {
   const element = (tag, className, text) => {
     const node = doc.createElement(tag);
     node.className = className;
@@ -122,10 +125,11 @@ function createGuideCard(doc, guide) {
   const media = element('div', 'v4-guide-media is-fallback');
   const fallback = element('div', 'v4-guide-fallback');
   fallback.append(...guide.cards.map(({ icon, title, hint, emphasis = '', thumb }) => {
+    const displayIcon = touch ? ({ F: '互', V: '秘', 'F/V': '互/秘' }[icon] || icon) : icon;
     const chip = element('div', 'v4-guide-chip is-fallback');
     chip.dataset.emphasis = emphasis;
     const visual = element('div', 'v4-guide-chip-visual');
-    const badge = element('span', 'v4-guide-chip-icon', icon);
+    const badge = element('span', 'v4-guide-chip-icon', displayIcon);
     badge.setAttribute('aria-hidden', 'true');
     const image = element('img', 'v4-guide-thumb');
     image.hidden = true;
@@ -363,7 +367,7 @@ export function createTrialGuide({ doc = globalThis.document, onAdoptManual, onT
       } : guide;
       title.textContent = localized.title;
       description.textContent = localized.text;
-      bar.replaceChildren(head, description, createGuideCard(doc, localized));
+      bar.replaceChildren(head, description, createGuideCard(doc, localized, touch));
     }
     applyCollapsed(false);
     currentId = id;

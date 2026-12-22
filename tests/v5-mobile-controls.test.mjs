@@ -71,7 +71,7 @@ test('projection preserves landscape at every zoom and supplies portrait width',
     project.call({aspect,zoom,camera});
     const width = camera.right - camera.left;
     if (aspect >= 1) assert.equal(width, Math.min(58,24/zoom*aspect));
-    else assert.ok(width >= 22 / Math.max(1,zoom));
+    else assert.ok(width >= 16 / Math.max(1,zoom));
     assert.equal(camera.top,-camera.bottom); assert.equal(camera.top,width/aspect/2); assert.ok(updated);
   }
 });

@@ -13,7 +13,7 @@ function compactSkill(skill) {
 
 function researchDeniedReason(state = {}, mode = 'create') {
   if (mode === 'fusion') return '融合魔法需要复合学者（Tier 2）权限';
-  if (mode === 'reforge') return '同题升阶重铸需要复合学者（Tier 2）权限';
+  if (mode === 'reforge') return '加强旧魔法需要复合学者（Tier 2）权限';
   return state.sparkAwakened ? '先通关第一试炼层，解锁术式修订' : '先进入第一试炼层觉醒火种，解锁法术工坊';
 }
 
@@ -447,7 +447,7 @@ export function createLocalSimEngine(deps, options = {}) {
         throw new Error('请选择两个不同且有效的已有魔法');
       }
       if (typeof resolveSkillElement === 'function' && resolveSkillElement(previous) === resolveSkillElement(secondary)) {
-        throw new Error('双系融法需要两个不同源系的魔法');
+        throw new Error('双系融合需要两个不同元素的魔法');
       }
     }
     if (typeof data.request !== 'string' || data.request.trim().length < 4 || data.request.length > 4000) {

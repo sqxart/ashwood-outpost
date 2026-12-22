@@ -15,11 +15,12 @@ export const TOY_SPELL_SYSTEM_PROMPT = `你是《灰林前哨》立体动作游�
 
 运行时约束：
 - 实现 function step(view,event,memory)，返回 {ops:[...],memory:{...}}。禁止 eval/Function/import/fetch/window/document/setTimeout/async/Proxy/Promise/__proto__。
+- 严格确定性（必须通过回放校验）：禁止 Math.random()/Date.now()/performance.now()；仅在 ops 动作对象中使用键名 type，memory 自定义对象请用 mode/phase 等键名。
 - 每次调用最多 20 条 ops；memory 须可 JSON 序列化且 <=6000 字符。
 - view={time,dt,tier,hero:{x,y,z,surfaceId,layer,hp,maxHp,mana,shield,lastHit},aim:{x,y},target:{x,y,z,surfaceId,layer,id},enemies:[{id,kind,x,y,z,surfaceId,layer,hp,statuses}],bolts:[{tag,x,y,z,vx,vy,vz}],remainingPower}。
 - event={type:'cast'|'tick'|'impact',elapsed,dt,hits?:[{tag,kind:'target'|'ground'|'wall',targetId?,x,y,z,surfaceId?,damage}]}。
 - 数值范围：spaceVersion 固定 2；cooldown 3..16；Tier 1: manaCost 8..35, duration 0.1..4, 仅可用前 7 原语(射程 8m, max 12 弹体)；Tier 2+: manaCost 8..60, duration 0.1..16, 可用全部 12+1 原语(射程 16m, max 32 弹体)。
-- 功率预算：总预算 = manaCost * 2（剩余见 view.remainingPower）。单条非法原语会回滚本次调用，多发或二段效果务必控制总成本 <= manaCost * 2。
+- 功率预算：总预算 = manaCost * 2（剩余见 view.remainingPower）。多段/多发/持续类技能建议 manaCost 设为 32..56，务必控制总成本 <= manaCost * 2，否则单条超支会回滚整步。
 
 12 原语精确签名与功率成本：
 基础(T1/T2+)：
@@ -97,7 +98,7 @@ export function buildToySpellMessages({ request, tier = 2, mode = 'create', base
   if (!cleaned) throw new Error('请输入法术构思描述');
   const lines = [
     `目标阶位：Tier ${safeTier}（${safeTier <= 1 ? '仅限前 7 个基础原语，manaCost<=35，duration<=4' : '可使用全部 12 原语及 shift'}）`,
-    `模式：${mode === 'revise' ? '修订既有法术' : mode === 'reforge' ? '升阶重铸' : mode === 'fusion' ? '双系融合' : '从零新建'}`,
+    `模式：${mode === 'revise' || mode === 'reforge' ? '修改并强化既有法术（保留核心手感，按玩家需求升级）' : mode === 'fusion' ? '双系融合（保留两系元素特征与核心动作，融合成单槽复合法术）' : '从零新建'}`,
     `玩家构思：${cleaned}`,
   ];
   if (baseSpell) lines.push(`参考主法术：${summarizeSpell(baseSpell)}`);

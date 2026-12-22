@@ -20,7 +20,7 @@ export function scaleReward(reward,key='standard'){
 export const TIERS = [
   { tier: 0, title: '灰林来客', brief: '进入断墙哨卡觉醒火种，开启 Q 槽与首次研究。' },
   { tier: 1, title: '术式学徒', brief: '法术工坊与 Q 槽开放，可以后台研究自己的魔法。' },
-  { tier: 2, title: '复合学者', brief: '复合原语、旧法重铸与双系融法开放。' },
+  { tier: 2, title: '复合学者', brief: '复合效果、修改旧魔法与双系融合开放。' },
   { tier: 3, title: '地区守护者', brief: '可进入第四、第五试炼层；通关后开放区域行动与持久世界。' },
   { tier: 4, title: '世界共创者', brief: '研究不再消耗研究点，研究点奖励自动按 1:2 折算为残骸，并开放前哨超限精炼。' },
 ];

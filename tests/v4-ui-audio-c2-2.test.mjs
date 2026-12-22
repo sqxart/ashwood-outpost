@@ -1687,7 +1687,7 @@ test('T1-T5 试炼通关常驻提示与 Tier 每次升级权限解锁弹窗', as
   scene.update(snap);
   assert.equal(tierOverlay.hidden, false);
   assert.match(tierOverlay.textContent, /Tier 2 · 复合学者/);
-  assert.match(tierOverlay.textContent, /双系融法.*随行伙伴共鸣芯片槽/);
+  assert.match(tierOverlay.textContent, /双系融合.*随行伙伴共鸣芯片槽/);
   tierDismissBtn.onclick();
   assert.equal(tierOverlay.hidden, true);
 

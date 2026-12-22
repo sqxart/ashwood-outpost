@@ -111,7 +111,7 @@ function readCloudValue(response, key) {
   return undefined;
 }
 
-/** 在 bilibili Toy 环境内校验玩家输入的文本内容，严格遵循官方 checkInputSafety 返回协议。 */
+/** 在 bilibili Toy 环境内校验玩家输入的文本内容，严格遵循官方 checkInputSafety 返回协议（status: 'ok' 或旧版 passed: true）。 */
 export async function checkToyInputSafety(text, { scene = 'world_create', toy = globalThis.window?.toy,
   toyMode = isStaticToyMode() } = {}) {
   const cleaned = String(text ?? '').trim();
@@ -134,11 +134,12 @@ export async function checkToyInputSafety(text, { scene = 'world_create', toy = 
   if (result?.code !== undefined && Number(result.code) === 307044) {
     throw Object.assign(new Error('安全检测请求过于频繁，请稍后重试。'), { code: 'rate_limited' });
   }
-  if (result?.passed === true && result?.status !== 'rejected' && result?.status !== 'unavailable') {
-    return { safe: true, result };
-  }
-  if (result?.status === 'rejected' || result?.safe === false || result?.passed === false && result?.status !== 'unavailable') {
+  const status = typeof result?.status === 'string' ? result.status.trim().toLowerCase() : '';
+  if (status === 'rejected' || result?.safe === false || (result?.passed === false && status !== 'unavailable')) {
     throw Object.assign(new Error('输入内容未通过安全检测，请调整用词后重试。'), { code: 'content_rejected' });
+  }
+  if ((status === 'ok' || status === 'passed' || result?.passed === true) && status !== 'unavailable') {
+    return { safe: true, result };
   }
   throw Object.assign(new Error('当前暂时无法完成输入安全检测，请稍后重试。'), { code: 'safety_unavailable' });
 }
@@ -224,8 +225,11 @@ export function mountToyBridge({ win = globalThis.window, doc = globalThis.docum
   if (!phaseA && !win?.toy) return { active: false, dispose() {} };
   const root = doc.documentElement, toy = win?.toy, buttons = [], timers = [], cleanup = [];
   const get = id => doc.getElementById?.(id);
-  const supports = name => typeof toy?.[name] === 'function' &&
-    (typeof toy?.isSupport !== 'function' || Boolean(toy.isSupport(name)));
+  const supports = async name => {
+    if (typeof toy?.[name] !== 'function') return false;
+    if (typeof toy?.isSupport !== 'function') return true;
+    try { return Boolean(await toy.isSupport(name)); } catch { return false; }
+  };
   let disposed = false, immersive = false, switching = false, frame, stateRevision = 0;
   if (phaseA) {
     root.dataset.toyMode = '1';
@@ -239,7 +243,7 @@ export function mountToyBridge({ win = globalThis.window, doc = globalThis.docum
     }
     const status = get('raidBlueprintStatus'), description = doc.querySelector?.('#hubWorkshop .workshop-header-card .hub-desc');
     if (status) status.textContent = '本地立体遗迹生成器待命（每次随机组合 24 种立体房间）。';
-    if (description) description.textContent = '写下脑洞由 AI 现场构筑专属法术，也可用极速本地造法或法术殿堂试玩分享。';
+    if (description) description.textContent = '写下想造的魔法直接生成，也可在下方魔法库或法术殿堂挑选试玩。';
   }
 
   function syncButtons() {
@@ -266,7 +270,11 @@ export function mountToyBridge({ win = globalThis.window, doc = globalThis.docum
       stateRevision++;
       const safe = normalizeToySafeArea(state);
       for (const side of ['top', 'right', 'bottom', 'left']) root.style.setProperty(`--toy-safe-${side}`, `${safe[side]}px`);
-      root.style.setProperty('--toy-hud-top', `${safe.hudTop}px`);
+      // B 站 App 的 safeArea.top 已含状态栏与顶部胶囊高度，避免额外 +12px 叠加造成大片留空；沉浸或小顶栏仍留胶囊安全高度。
+      const hudTop = root.dataset.toyHost === 'web' && !safe.immersive
+        ? Math.max(4, Math.ceil(safe.top))
+        : (safe.immersive ? Math.max(48, Math.ceil(safe.top)) : Math.max(44, Math.ceil(safe.top)));
+      root.style.setProperty('--toy-hud-top', `${hudTop}px`);
       immersive = safe.immersive;
       root.dataset.toyImmersive = immersive ? '1' : '0';
       root.dataset.toyOrientation = safe.orientation;
@@ -286,13 +294,19 @@ export function mountToyBridge({ win = globalThis.window, doc = globalThis.docum
   listen(win, 'resize', viewportChanged);
   scheduleResize();
   const revision = stateRevision;
-  try {
-    const unsubscribe = supports('onContainerChange') ? toy.onContainerChange(scheduleResize) : undefined;
-    if (typeof unsubscribe === 'function') cleanup.push(unsubscribe);
-  } catch {}
-  Promise.resolve().then(() => supports('getContainerState') ? toy.getContainerState() : undefined).then(state => {
-    if (state && stateRevision === revision && !disposed) scheduleResize(state);
-  }).catch(() => {});
+  Promise.resolve().then(async () => {
+    if (disposed) return;
+    try {
+      if (await supports('onContainerChange')) {
+        const unsubscribe = toy.onContainerChange(scheduleResize);
+        if (typeof unsubscribe === 'function') cleanup.push(unsubscribe);
+      }
+    } catch {}
+    try {
+      const state = (await supports('getContainerState')) ? await toy.getContainerState() : undefined;
+      if (state && stateRevision === revision && !disposed) scheduleResize(state);
+    } catch {}
+  });
 
   async function toggleFullscreen() {
     if (switching || disposed) return;
@@ -306,7 +320,8 @@ export function mountToyBridge({ win = globalThis.window, doc = globalThis.docum
     } catch { if (!disposed) showEvent?.('当前容器暂时无法切换全屏'); }
     finally { switching = false; syncButtons(); scheduleResize(); }
   }
-  if (supports('setContainerMode')) {
+  void supports('setContainerMode').then(ok => {
+    if (!ok || disposed) return;
     const mountButton = (host, id, className) => {
       if (!host || get(id)) return false;
       const button = doc.createElement('button');
@@ -331,7 +346,7 @@ export function mountToyBridge({ win = globalThis.window, doc = globalThis.docum
       observer.observe(target, { childList: true, subtree: true });
       cleanup.push(() => observer.disconnect());
     }
-  }
+  });
   const cloud = createToyCloudSync({ toy, getBackup: () => win.__ashwoodLocalSim.exportBackup(),
     importBackup: bundle => win.__ashwoodLocalSim.importBackup(bundle) });
   const restored = cloud.tryRestore();

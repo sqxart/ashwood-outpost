@@ -14,7 +14,7 @@ const steps = {
   overcharge: '按住 [Q] 约 0.55 秒再松开，或攒满三层把控后按 [Q] 打出过载。',
 };
 const order = Object.keys(steps);
-const touchSteps = { move: '拖动左下 [摇杆] 走几步。', sprint: '把左下 [摇杆] 推到外圈，连续疾跑一秒。', sword: '点右下 [挥剑] 挥剑三次，按住可连砍，命中回复魔力并积累把控。', dash: '滑动摇杆选方向，点 [闪避] 冲刺。', dashStrike: '点 [闪避] 冲刺，紧接着点 [挥剑] 打出冲刺斩。', borrow: '回到入口试炼石碑旁，亮起后点 [交互] 借用秘典。', borrowedCast: '面向导雷桩，点右侧 [秘典] 按钮施放开门。', beacon: '下到地下层击败守卫，靠近终端点 [交互] 点亮信标。', craft: '点左上 [工坊]，创造新魔法或刻录前哨制式秘典。', equip: '在魔法库里点击任意法术的 [装配] 按钮装进槽位。', cast: '进入任意试炼层或世界，点按或拖动右侧 [法术键] 施法一次。', overcharge: '按住右侧 [法术键] 约 0.55 秒松开，或攒满三层把控后点按打出过载。' };
+const touchSteps = { move: '拖动左下 [摇杆] 走几步。', sprint: '把左下 [摇杆] 推到外圈，连续疾跑一秒。', sword: '点右下 [挥剑] 挥剑三次，按住可连砍，命中回复魔力并积累把控。', dash: '滑动摇杆选方向，点 [闪避] 冲刺。', dashStrike: '点 [闪避] 冲刺，紧接着点 [挥剑] 打出冲刺斩。', borrow: '回到入口试炼石碑旁，亮起后点 [交互] 借用秘典。', borrowedCast: '面向导雷桩，点右侧 [秘典] 按钮施放开门。', beacon: '下到地下层击败守卫，靠近终端点 [交互] 点亮信标。', craft: '点高亮的 [工坊]，写句话或选标签创造新魔法。', equip: '在魔法库里点击任意法术的 [装配] 按钮装进槽位。', cast: '进入任意试炼层或世界，点按或拖动右侧 [法术键] 施法一次。', overcharge: '按住右侧 [法术键] 约 0.55 秒松开，或攒满三层把控后点按打出过载。' };
 const touchReturnHint = '全部信标点亮后点击左上「返营」返回据点。';
 const touchFinishHint = '随时可点「暂停」或「工坊」调整构筑。';
 const workshopSteps = ['craft', 'equip', 'cast'];
@@ -223,21 +223,99 @@ export function mountOnboardingTutorial({ doc, worldTop, storage, showEvent, sho
   const buttons = container => Array.from(container?.querySelectorAll?.('button') ?? []);
   const canEquipQ = btn => btn.dataset?.slot === 'q' && !btn.disabled && btn.getAttribute('aria-pressed') !== 'true';
 
+  function touchGuidance(workshop) {
+    const inCamp = snapshot?.location === 'camp';
+    const inLibrary = get('hubWorkshop')?.dataset?.workshopView === 'library';
+    const quickBar = get('v4QuickBar');
+    const menuCollapsed = quickBar?.classList?.contains?.('is-menu-collapsed');
+    const firstSkillBtn = () => doc.querySelector?.('#mobileSkillWheel button') ?? get('mobileSkillWheel');
+    switch (state.step) {
+      case 'move':
+      case 'sprint':
+        return [touchSteps[state.step], [get('mobileJoystickBase')]];
+      case 'sword':
+        return [touchSteps.sword, [get('mobileAttackBtn')]];
+      case 'dash':
+        return [touchSteps.dash, [get('mobileDashBtn')]];
+      case 'dashStrike':
+        return [touchSteps.dashStrike, [get('mobileDashBtn'), get('mobileAttackBtn')]];
+      case 'borrow':
+      case 'beacon':
+        return [touchSteps[state.step], [get('mobileInteractBtn')]];
+      case 'borrowedCast':
+        if (!snapshot?.combat?.player?.borrowed) return ['靠近试炼石碑，点高亮的 [交互] 借用秘典。', [get('mobileInteractBtn')]];
+        return [touchSteps.borrowedCast, [get('mobileBorrowedBtn')]];
+      case 'craft': {
+        if (!workshop) {
+          if (inCamp) {
+            return ['点高亮的【造法工坊】，写句话就能造出专属魔法。', [get('hubWorkshopBtn')]];
+          }
+          if (menuCollapsed && get('v4MobileMenuToggle')) {
+            return ['点左上高亮的 [☰] 展开菜单，再点 [工坊] 造魔法。', [get('v4MobileMenuToggle')]];
+          }
+          if (get('v4QuickWorkshop')) {
+            return ['点高亮的 [工坊]，写句话就能造出专属魔法。', [get('v4QuickWorkshop')]];
+          }
+          return [touchSteps.craft, [get('magicButton')]];
+        }
+        if (inLibrary) return ['点上方高亮的【造法工坊】标签页，进入造法界面。', [get('workshopCreateTab') ?? get('hubWorkshopBtn')]];
+        if (get('researchRequest')?.value?.trim()) {
+          return ['描述已写好！点高亮的【AI 生成魔法】或【快速本地生成】。',
+            [get('researchStart'), get('offlineForgeBtn')].filter(Boolean)];
+        }
+        return ['输入想造的魔法，点高亮的【AI 生成魔法】或【快速本地生成】。',
+          [get('researchRequest'), get('researchStart')].filter(Boolean)];
+      }
+      case 'equip': {
+        if (!workshop) {
+          if (inCamp) return ['新魔法已入库！点高亮的【魔法库】装到槽位。', [get('hubLibraryBtn') ?? get('hubWorkshopBtn')]];
+          if (menuCollapsed && get('v4MobileMenuToggle')) {
+            return ['先点左上高亮的 [☰]，再进 [工坊] 装配魔法。', [get('v4MobileMenuToggle')]];
+          }
+          return ['点高亮的 [工坊]，去魔法库装配刚造的魔法。', [get('v4QuickWorkshop') ?? get('magicButton')]];
+        }
+        if (inLibrary) return ['在魔法卡片上点高亮的 [Q] 完成装配。', [buttons(get('magicList')).find(canEquipQ)]];
+        return ['点上方高亮的【魔法库】标签页，把魔法装进 [Q] 槽。', [get('workshopLibraryTab')]];
+      }
+      case 'cast': {
+        if (inCamp) {
+          if (get('hubRift')?.hidden === false) {
+            return ['点高亮的出击按钮进入试炼，再点右下法术键施放。',
+              [buttons(get('trialCards')).find(btn => !btn.disabled && btn.classList?.contains('primary'))]];
+          }
+          return ['已装进 [Q] 槽！点高亮的【裂隙大厅】准备出发。',
+            [buttons(nav).find(btn => btn.dataset?.hubTab === 'rift')]];
+        }
+        if (workshop) return ['已装进 [Q] 槽！点高亮的【返回探索】回到战场。', [get('closeWorldWorkshop')]];
+        return [touchSteps.cast, [firstSkillBtn()]];
+      }
+      case 'overcharge':
+        if (inCamp) return ['进入任意试炼层或世界，长按右下 [法术键] 蓄力施放。', []];
+        return [touchSteps.overcharge, [firstSkillBtn()]];
+    }
+    return [touchSteps[state.step] ?? touchSteps.cast, []];
+  }
+
   function guidance(workshop) {
     const inCamp = snapshot?.location === 'camp';
-    if (isTouch()) return [touchSteps[state.step] ?? touchSteps.cast, []];
+    if (isTouch()) return touchGuidance(workshop);
     const inLibrary = get('hubWorkshop')?.dataset?.workshopView === 'library';
     switch (state.step) {
       case 'craft': {
         if (doc?.documentElement?.dataset?.toyMode === '1') {
-          if (!workshop) return ['按 [R] 打开【魔法库 · 术式装配】。', [inCamp ? get('hubLibraryBtn') : get('magicButton')]];
-          return ['在「前哨制式秘典」点击【刻录入库】，或直接装配预置魔法。',
-            [...buttons(get('trialManualsPanel')).filter(btn => !btn.disabled), ...buttons(get('magicList')).filter(canEquipQ)]];
+          if (!workshop) return ['点高亮的【法术创造 · 造法工坊】（或按 [R]），写句话就能造出专属魔法。', [inCamp ? get('hubWorkshopBtn') : get('magicButton')]];
+          if (inLibrary) return ['点上方高亮的【造法工坊】标签页，进入造法界面。', [get('workshopCreateTab') ?? get('hubWorkshopBtn')]];
+          if (get('researchRequest')?.value?.trim()) {
+            return ['描述已写好！点击高亮的【AI 生成魔法】或【快速本地生成】。',
+              [get('researchStart'), get('offlineForgeBtn')].filter(Boolean)];
+          }
+          return ['输入想造的魔法，点击高亮的【AI 生成魔法】或【快速本地生成】。',
+            [get('researchRequest'), get('researchStart')].filter(Boolean)];
         }
         if (!workshop) return inCamp
           ? ['点击左侧高亮的【法术创造 · 造法工坊】（或按 [R]），进入法术工坊。', [get('hubWorkshopBtn')]]
           : ['按 [R] 打开法术工坊，或点右上角「法术工坊 [R]」准备造法。', [get('magicButton')]];
-        if (inLibrary) return ['你正在魔法库页：先点顶部高亮的【✦ 法术创造 · 造法工坊】，再开始制作第一道魔法。',
+        if (inLibrary) return ['你正在魔法库页：先点顶部高亮的【✦ 造法工坊】，再开始制作第一道魔法。',
           [get('workshopCreateTab') ?? get('hubWorkshopBtn')]];
         const jobs = get('researchJobs');
         const researchJobs = snapshot.research?.jobs;
@@ -253,9 +331,14 @@ export function mountOnboardingTutorial({ doc, worldTop, storage, showEvent, sho
             [get('researchStart'), ...manuals]];
         }
         const compass = get('spellCompass');
-        const selected = buttons(compass).some(btn => btn.getAttribute('aria-pressed') === 'true');
-        return ['① 在「三步造法方向罗盘」点选源系（如狂岚）与形态 → ② 点【组合填入描述框】（或展开「造法规则与构思指南」点示例）→ ③ 点【发起后台研究】。（右侧「前哨制式秘典」点【刻录入库】也可直接入库）',
-          [selected ? null : compass, get('applyTagsBtn')]];
+        const compassVisible = Boolean(compass) && !compass.hidden && !compass.closest?.('.compass-panel')?.hidden;
+        if (compassVisible) {
+          const selected = buttons(compass).some(btn => btn.getAttribute('aria-pressed') === 'true');
+          return ['① 在「选标签」点选元素与形态 → ② 点【填入描述框】 → ③ 点【发起后台研究】。（右侧「前哨制式秘典」点【刻录入库】也可直接入库）',
+            [selected ? null : compass, get('applyTagsBtn')]];
+        }
+        return ['写一句话描述魔法（或点【换个灵感】/展开「选标签拼魔法」），再点【发起后台研究】。（右侧「前哨制式秘典」点【刻录入库】也可直接入库）',
+          [get('researchRequest'), get('rollIdeaBtn'), get('researchStart')].filter(Boolean)];
       }
       case 'equip': {
         if (!workshop) return inCamp
@@ -266,8 +349,8 @@ export function mountOnboardingTutorial({ doc, worldTop, storage, showEvent, sho
         const readyQ = buttons(get('researchJobs')).find(btn => canEquipQ(btn) && btn.closest?.('.job-ready'));
         const tab = get('workshopLibraryTab');
         return readyQ
-          ? ['新魔法已做好！点击上方高亮的【▣ 魔法库 · 术式装配】标签页（或直接点完成卡上的【Q】按钮）装配。', [tab, readyQ]]
-          : ['新魔法已入库！点击上方高亮的【▣ 魔法库 · 术式装配】标签页，去把魔法装到 [Q] 槽。', [tab]];
+          ? ['新魔法已做好！点击上方高亮的【▣ 魔法库】标签页（或直接点完成卡上的【Q】按钮）装配。', [tab, readyQ]]
+          : ['新魔法已入库！点击上方高亮的【▣ 魔法库】标签页，去把魔法装到 [Q] 槽。', [tab]];
       }
       case 'cast':
         if (inCamp) {
@@ -367,12 +450,15 @@ export function mountOnboardingTutorial({ doc, worldTop, storage, showEvent, sho
     }
     completeSkip();
   };
+  const onMenuToggle = () => render(true);
+  doc?.addEventListener?.('ashwood:hud-menu-toggle', onMenuToggle);
   return { sync, visibility: () => render(false), refresh: () => render(), skip() {
     state = machine.skip();
     saveRecord(storage, state);
     render();
   }, dispose() {
     disposed = true;
+    doc?.removeEventListener?.('ashwood:hud-menu-toggle', onMenuToggle);
     setSpotlight([]);
     replay.onclick = skip.onclick = collapseBtn.onclick = null;
     replay.remove();

@@ -88,6 +88,58 @@ export function getToyCardCapabilities(toy = globalThis.window?.toy) {
   };
 }
 
+/** 异步检测当前容器是否真实支持保存/分享图片（兼容真 SDK 返回 Promise 的 isSupport）。 */
+export async function resolveToyCardCapabilities(toy = globalThis.window?.toy) {
+  const check = async name => {
+    if (typeof toy?.[name] !== 'function') return false;
+    if (typeof toy?.isSupport !== 'function') return true;
+    try { return Boolean(await toy.isSupport(name)); } catch { return false; }
+  };
+  const [canSaveAlbum, canSharePicture] = await Promise.all([
+    check('saveImageToAlbum'),
+    check('sharePicture'),
+  ]);
+  return { canSaveAlbum, canSharePicture };
+}
+
+/** 导出 <= 2MB 的图片 dataURL；PNG 超限时自动转高质量 JPEG 保障客户端相册/分享成功。 */
+function exportCardDataUrl(canvas, maxBytes = 2 * 1024 * 1024) {
+  const png = canvas.toDataURL('image/png');
+  if (png.length <= maxBytes) return png;
+  const jpg = canvas.toDataURL('image/jpeg', 0.9);
+  return jpg.length <= maxBytes ? jpg : canvas.toDataURL('image/jpeg', 0.78);
+}
+
+/** 推断法术主元素（旧存档/缺省顶层 element 时回退融合项、源码声明或名称关键词）。 */
+export function resolveSpellElement(spell) {
+  const direct = String(spell?.element || '').trim().toLowerCase();
+  if (Object.hasOwn(ELEMENT_THEMES, direct)) return direct;
+  const fusion = Array.isArray(spell?.fusionElements) ? spell.fusionElements : [];
+  for (const item of fusion) {
+    const k = String(item || '').trim().toLowerCase();
+    if (Object.hasOwn(ELEMENT_THEMES, k)) return k;
+  }
+  const source = String(spell?.source || spell?.code || '');
+  const srcMatch = source.match(/element\s*:\s*['"]([a-z]+)['"]/i);
+  if (srcMatch && Object.hasOwn(ELEMENT_THEMES, srcMatch[1].toLowerCase())) {
+    return srcMatch[1].toLowerCase();
+  }
+  const text = `${spell?.name || ''} ${spell?.description || ''}`;
+  const kw = [
+    ['plant', /植物|草木|藤|荆棘|孢|毒|图腾/],
+    ['space', /空间|折跃|瞬移|闪现|星隙|黑洞|传送/],
+    ['shadow', /暗影|幽影|冥|虚空|腐蚀|咒/],
+    ['ice', /冰|霜|雪|寒|冻/],
+    ['lightning', /雷|电|弧|霆|闪/],
+    ['wind', /风|岚|旋|飓|叶轮/],
+    ['fire', /火|焰|炎|炽|焚|灼|爆/],
+  ];
+  for (const [key, re] of kw) {
+    if (re.test(text)) return key;
+  }
+  return 'fire';
+}
+
 /** 渲染 720×960 高可读性灰林前哨工业风技能卡（无任何外链/域名）。 */
 export function renderSpellCardCanvas(canvas, spell, { shareCode = '', anonymous = false, creatorLabel = '' } = {}) {
   if (!canvas || typeof canvas.getContext !== 'function') return null;
@@ -97,7 +149,7 @@ export function renderSpellCardCanvas(canvas, spell, { shareCode = '', anonymous
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  const theme = ELEMENT_THEMES[spell?.element] || ELEMENT_THEMES.fire;
+  const theme = ELEMENT_THEMES[resolveSpellElement(spell)] || ELEMENT_THEMES.fire;
   const tier = Math.max(1, Math.min(5, Number(spell?.tier) || 2));
   const fusion = Array.isArray(spell?.fusionElements) ? spell.fusionElements : [];
   const label = anonymous ? '匿名构筑师' : (creatorLabel || spell?.creator?.label || '前哨构筑师');
@@ -196,15 +248,15 @@ export function renderSpellCardCanvas(canvas, spell, { shareCode = '', anonymous
     tx += tw + 10;
   }
 
-  // 底部作品水印与口令指纹（零外链）
+  // 底部作品水印与口令指纹（零外链，简化面向玩家的提示文案）
   ctx.fillStyle = '#161616';
   ctx.fillRect(48, 824, W - 96, 92);
   ctx.fillStyle = '#fffa00';
   ctx.font = 'bold 20px "Microsoft YaHei", sans-serif';
-  ctx.fillText(`分享口令指纹：${codeFingerprint}`, 68, 856);
+  ctx.fillText(`口令校验：${codeFingerprint}`, 68, 856);
   ctx.fillStyle = '#f4f4f2';
   ctx.font = '17px "Microsoft YaHei", sans-serif';
-  ctx.fillText(`来源：${label}　·　在《灰林前哨》工坊粘贴法术口令即可导入试玩`, 68, 892);
+  ctx.fillText(`作者：${label}　·　打开《灰林前哨》工坊粘贴口令即可导入试玩`, 68, 892);
 
   return canvas;
 }
@@ -219,18 +271,18 @@ export async function shareOrSaveSpellCard({
   if (!canvas || typeof canvas.toDataURL !== 'function') {
     throw new Error('当前环境不支持生成技能卡图片');
   }
-  const dataUrl = canvas.toDataURL('image/png');
-  const caps = getToyCardCapabilities(toy);
+  const dataUrl = exportCardDataUrl(canvas);
+  const caps = await resolveToyCardCapabilities(toy);
   if (mode === 'share' && caps.canSharePicture) {
-    await toy.sharePicture({ image: dataUrl, title: `灰林前哨 · ${spell?.name || '法术技能卡'}` });
+    await toy.sharePicture({ base64Data: dataUrl });
     return { action: 'sharePicture', ok: true };
   }
   if ((mode === 'save' || mode === 'auto') && caps.canSaveAlbum) {
-    await toy.saveImageToAlbum({ image: dataUrl });
+    await toy.saveImageToAlbum({ base64Data: dataUrl });
     return { action: 'saveImageToAlbum', ok: true };
   }
   if (mode === 'auto' && caps.canSharePicture) {
-    await toy.sharePicture({ image: dataUrl, title: `灰林前哨 · ${spell?.name || '法术技能卡'}` });
+    await toy.sharePicture({ base64Data: dataUrl });
     return { action: 'sharePicture', ok: true };
   }
   if (doc?.createElement) {

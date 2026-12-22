@@ -66,10 +66,10 @@ test('桌面、移动和软件渲染档位', () => {
     isMobile: false, antialias: true, pixelRatio: 1.5, defaultQuality: 'high', dustCount: 144,
   });
   assert.deepEqual(resolveRendererProfile({ win: phone }), {
-    isMobile: true, antialias: false, pixelRatio: 1, defaultQuality: 'low', dustCount: 48,
+    isMobile: true, antialias: true, pixelRatio: 1.5, defaultQuality: 'low', dustCount: 48,
   });
   const fast = { ...phone, location: { search: '?touch=1' }, navigator: { hardwareConcurrency: 8, deviceMemory: 8 } };
-  assert.equal(resolveRendererProfile({ win: fast }).pixelRatio, 1.25);
+  assert.equal(resolveRendererProfile({ win: fast }).pixelRatio, 2);
   assert.equal(resolveRendererProfile({ win: fast, software: true }).pixelRatio, 1);
 });
 
@@ -100,7 +100,7 @@ test('WebGL 恢复换掉环境贴图和后处理，保留当前档位及外部�
     dispose() {}
   };
   scene = new WorldScene(canvas);
-  assert.equal(scene.renderer.antialias, false);
+  assert.equal(scene.renderer.antialias, true);
   scene.heroScene = new THREE.Scene();
   scene.onContextRestored = t.mock.fn();
   scene.resize = t.mock.fn();
@@ -131,10 +131,10 @@ test('WebGL 恢复换掉环境贴图和后处理，保留当前档位及外部�
   t.after(() => { scene.dust.geometry.dispose(); scene.dust.material.dispose(); });
   const layer = LayerScene.prototype;
   layer.setRenderQuality.call(scene, 'medium');
-  assert.equal(scene.renderer.ratio, 1.25);
+  assert.equal(scene.renderer.ratio, 1.5);
   assert.equal(layer.readStoredQuality.call(scene), 'medium');
   layer.setRenderQuality.call(scene, 'low', { persist: false });
-  assert.equal(scene.renderer.ratio, 1);
+  assert.equal(scene.renderer.ratio, 1.5);
   assert.equal(layer.getRenderQuality.call(scene), 'low');
   assert.equal(layer.readStoredQuality.call(scene), 'medium');
 });

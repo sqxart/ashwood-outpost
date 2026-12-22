@@ -56,7 +56,7 @@ export function validateResearchInput(input, previous = null, { tier = 2 } = {})
   if (opts.mode === 'fusion') {
     if (tier < 2) throw new Error('融合魔法需要 Tier 2 权限');
     if (!previous?.id || !previous.source || !opts.secondary?.id || !opts.secondary.source || previous.id === opts.secondary.id) throw new Error('请选择两个不同且有效的已有魔法');
-    if (resolveSkillElement(previous) === resolveSkillElement(opts.secondary)) throw new Error('双系融法需要两个不同源系的魔法');
+    if (resolveSkillElement(previous) === resolveSkillElement(opts.secondary)) throw new Error('双系融合需要两个不同元素的魔法');
   }
   if (typeof request !== 'string' || request.trim().length < 4 || request.length > 4000) throw new Error('请用 4—4000 字描述想法');
   assertServerContentAllowed(request, { field: '法术构思' });

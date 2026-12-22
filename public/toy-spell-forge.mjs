@@ -13,22 +13,22 @@ const { checkContentGuard } = await import(
  */
 
 const ERROR_MESSAGES = {
-  not_login: { message: '请先登录 B 站账号后再使用 AI 造法，也可直接切换极速本地造法体验。', canFallbackOffline: true },
-  no_credential: { message: '当前 AI 造法通道尚未配置，已为你保留极速本地造法与符文积木。', canFallbackOffline: true },
-  rate_limited: { message: '操作太频繁啦，请稍后再试，或先用极速本地造法立即生成。', canFallbackOffline: true },
-  up_quota_exceeded: { message: '今日全站 AI 造法额度已用完，明日 0 点恢复；现在可立即使用极速本地造法。', canFallbackOffline: true },
-  content_rejected: { message: '输入或生成内容未通过安全检测，请调整为游戏内法术描述后重试。', canFallbackOffline: true },
-  invalid_key: { message: 'AI 造法通道凭证暂不可用，请稍后重试或改用极速本地造法。', canFallbackOffline: true },
-  insufficient_quota: { message: 'AI 造法通道额度已耗尽，暂无法调用；请切换极速本地造法立即成术。', canFallbackOffline: true },
-  model_unavailable: { message: 'AI 造法服务暂不可用，请稍后重试或切换极速本地造法。', canFallbackOffline: true },
-  vendor_rate_limited: { message: 'AI 造法服务当前较忙（限流中），请稍后重试或先用极速本地造法。', canFallbackOffline: true },
-  vendor_error: { message: 'AI 造法服务暂不可用，请稍后重试或切换极速本地造法。', canFallbackOffline: true },
-  bad_request: { message: '本次造法请求格式不合规，请精简描述后重试或改用极速本地造法。', canFallbackOffline: true },
-  safety_unavailable: { message: '安全检测服务暂不可用，本次未放行；请稍后重试或改用符文积木。', canFallbackOffline: true },
-  not_supported: { message: '当前环境暂不支持 AI 造法，可一键使用极速本地造法或符文积木。', canFallbackOffline: true },
-  timeout: { message: 'AI 造法响应超时，请稍后重试，或切换极速本地造法即时成术。', canFallbackOffline: true },
-  invalid_output: { message: '两轮自动验术均未生成合规术式，建议简化描述或改用极速本地造法。', canFallbackOffline: true },
-  unknown: { message: 'AI 造法暂时不可用，请稍后重试或切换极速本地造法。', canFallbackOffline: true },
+  not_login: { message: '请先登录 B 站账号后再使用 AI 生成，也可直接点「快速本地生成」。', canFallbackOffline: true },
+  no_credential: { message: 'AI 生成通道尚未配置，可先点「快速本地生成」。', canFallbackOffline: true },
+  rate_limited: { message: '操作太频繁，请稍后再试，或先点「快速本地生成」。', canFallbackOffline: true },
+  up_quota_exceeded: { message: '今日 AI 生成额度已用完，明日 0 点恢复；现在可点「快速本地生成」。', canFallbackOffline: true },
+  content_rejected: { message: '输入或生成内容未通过安全检测，请调整为游戏内魔法描述后重试。', canFallbackOffline: true },
+  invalid_key: { message: 'AI 生成服务凭证暂不可用，请稍后重试或点「快速本地生成」。', canFallbackOffline: true },
+  insufficient_quota: { message: 'AI 生成额度已耗尽，可先点「快速本地生成」。', canFallbackOffline: true },
+  model_unavailable: { message: 'AI 生成服务暂不可用，请稍后重试或点「快速本地生成」。', canFallbackOffline: true },
+  vendor_rate_limited: { message: 'AI 生成服务较忙（限流中），请稍后重试或先点「快速本地生成」。', canFallbackOffline: true },
+  vendor_error: { message: 'AI 生成服务暂不可用，请稍后重试或点「快速本地生成」。', canFallbackOffline: true },
+  bad_request: { message: '本次请求格式不合规，请精简描述后重试或点「快速本地生成」。', canFallbackOffline: true },
+  safety_unavailable: { message: '安全检测暂不可用，本次未放行；请稍后重试或点「快速本地生成」。', canFallbackOffline: true },
+  not_supported: { message: '当前环境暂不支持 AI 生成，可点「快速本地生成」。', canFallbackOffline: true },
+  timeout: { message: 'AI 生成响应超时，请稍后重试，或点「快速本地生成」。', canFallbackOffline: true },
+  invalid_output: { message: '两次自动校验仍未生成可用魔法，可简化描述再试，或直接点「快速本地生成」。', canFallbackOffline: true },
+  unknown: { message: 'AI 生成暂时不可用，请稍后重试或点「快速本地生成」。', canFallbackOffline: true },
 };
 
 const OFFICIAL_LLM_CODES = new Set([
@@ -83,17 +83,17 @@ export function mapToyLlmError(error) {
 
 export async function getToyLlmAvailability(toy = globalThis.window?.toy) {
   if (!toy || typeof toy.llmChat !== 'function') {
-    return { available: false, code: 'not_supported', label: '当前环境未挂载 AI 接口，可使用极速本地造法与法术殿堂' };
+    return { available: false, code: 'not_supported', label: '当前环境未挂载 AI 接口，可使用快速本地生成与法术殿堂' };
   }
   if (typeof toy.isSupport === 'function') {
     try {
       const ok = await toy.isSupport('llmChat');
-      if (!ok) return { available: false, code: 'not_supported', label: '当前环境暂未启用 AI 造法，可使用极速本地造法' };
+      if (!ok) return { available: false, code: 'not_supported', label: '当前环境暂未启用 AI 造法，可使用快速本地生成' };
     } catch {
-      return { available: false, code: 'not_supported', label: '当前环境暂未启用 AI 造法，可使用极速本地造法' };
+      return { available: false, code: 'not_supported', label: '当前环境暂未启用 AI 造法，可使用快速本地生成' };
     }
   }
-  return { available: true, code: 'ready', label: 'AI 自由造法就绪（繁忙时自动切极速本地造法）' };
+  return { available: true, code: 'ready', label: 'AI 自由造法就绪（繁忙时自动切快速本地生成）' };
 }
 
 function readLlmContent(response) {
@@ -195,8 +195,8 @@ export async function forgeToyAiSpell({
       continue;
     }
 
-    onProgress(`正在自动验术「${candidate.name}」（第 ${round}/2 轮）…`);
-    const trialRes = await trialSpell(candidate, { tier, commit: true, equipSlot });
+    onProgress(`正在自动校验「${candidate.name}」（第 ${round}/2 轮）…`);
+    let trialRes = await trialSpell(candidate, { tier, commit: true, equipSlot });
     if (trialRes?.ok && trialRes?.passed !== false) {
       return {
         ok: true,
@@ -207,7 +207,29 @@ export async function forgeToyAiSpell({
         summary: trialRes.summary || {},
       };
     }
-    lastError = trialRes?.errorSummary || (trialRes?.errors || []).join('；') || trialRes?.error || '自动验术未通过';
+    lastError = trialRes?.errorSummary || (trialRes?.errors || []).join('；') || trialRes?.error || '自动校验未通过';
+    // 0 Token 预算自愈：仅因 manaCost 估低导致功率超支时，在合法上限内上调魔耗重演一次。
+    const maxMana = tier >= 2 ? 60 : 35;
+    if (/魔力预算|总作用超过/.test(lastError) && (candidate.manaCost ?? 0) < maxMana) {
+      const bumpedMana = Math.min(maxMana, Math.max((candidate.manaCost ?? 24) + 16, tier >= 2 ? 48 : 35));
+      if (bumpedMana > (candidate.manaCost ?? 0)) {
+        const bumpedCandidate = { ...candidate, manaCost: bumpedMana };
+        onProgress(`功率偏高，自动调整魔耗至 ${bumpedMana} 重验…`);
+        trialRes = await trialSpell(bumpedCandidate, { tier, commit: true, equipSlot });
+        if (trialRes?.ok && trialRes?.passed !== false) {
+          return {
+            ok: true,
+            rounds: round,
+            budgetHealed: true,
+            spell: trialRes.entry || bumpedCandidate,
+            entry: trialRes.entry || bumpedCandidate,
+            duplicate: Boolean(trialRes.duplicate),
+            summary: trialRes.summary || {},
+          };
+        }
+        lastError = trialRes?.errorSummary || (trialRes?.errors || []).join('；') || trialRes?.error || lastError;
+      }
+    }
   }
 
   const mapped = mapToyLlmError({ code: 'invalid_output' });

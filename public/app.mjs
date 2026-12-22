@@ -38,11 +38,30 @@ function updateCampPanelVisibility(){
   const inWorld=state?.location==='world',overlay=inWorld&&worldWorkshopOpen;
   $('campPanel').hidden=inWorld&&!overlay;
   $('campPanel').classList.toggle('world-workshop-mode',overlay);
-  $('closeWorldWorkshop').hidden=!overlay;
+  const closeBtn=$('closeWorldWorkshop');
+  closeBtn.hidden=!overlay;
+  if(overlay)closeBtn.textContent=globalThis.document?.documentElement?.dataset?.touchMode==='1'?'返回探索':'返回探索 (Esc / R)';
 }
 function closeWorldWorkshop(){if(!worldWorkshopOpen)return;worldWorkshopOpen=false;updateCampPanelVisibility();$('worldCanvas').focus({preventScroll:true});}
 
-function event(text){$('event').textContent=text;messageAt=performance.now();}
+function formatTouchEvent(text){
+  if(!text||!isTouchMode())return text;
+  return String(text)
+    .replace(/按 Q 或点击 Q 槽/g,'点击右下技能键')
+    .replace(/先用鼠标瞄准可见的地面或目标。/g,'拖动右下技能键瞄准目标。')
+    .replace(/靠近核心按 F /g,'靠近核心点击「交互」')
+    .replace(/后按 F /g,'后点击「交互」')
+    .replace(/靠近按 F，/g,'靠近点击「交互」，')
+    .replace(/靠近按 F /g,'靠近点击「交互」')
+    .replace(/靠近按 F$/g,'靠近点击「交互」')
+    .replace(/按 F /g,'点击「交互」')
+    .replace(/按 F。/g,'点击「交互」。')
+    .replace(/按 V /g,'点击「秘典」')
+    .replace(/点击退出或按 M 返回据点/g,'点击上方「退出靶场」返回据点')
+    .replace(/按 M 键/g,'点击「返营」')
+    .replace(/按 M /g,'点击「返营」');
+}
+function event(text){$('event').textContent=formatTouchEvent(text);messageAt=performance.now();}
 /** 执行业务请求并刷新快照，工坊内的错误也使用可见的面板提示。 */
 async function run(fn){try{await fn();await poll();}catch(e){event(e.message);if(isWorkshopVisible())showWorkshopToast(e.message);}}
 /** 成功装配后立即在面板显示反馈，轮询快照同步所有按钮和槽位栏。 */
@@ -479,10 +498,12 @@ function updateCostHint(){
   const fusion=mode==='fusion';
   if($('researchSecondaryLabel'))$('researchSecondaryLabel').hidden=!fusion;
   if($('researchSecondary'))$('researchSecondary').disabled=!fusion;
+  globalThis.__ashwoodWorkshopForge?.syncModeUi?.();
   if(!p)return;
-  if(!canResearch(p,mode)){$('researchCostHint').textContent='当前模式尚未解锁：进入断墙哨卡觉醒首次研究；首通后开放修订。';return;}
-  if((mode==='reforge'||mode==='fusion')&&tier<2){$('researchCostHint').textContent='重铸与融合魔法需要复合学者（Tier 2）权限，请先通过第二试炼层。';return;}
-  if(p.researchFree){$('researchCostHint').textContent='已解锁世界共创（Tier 4）：本次研究不消耗研究点！';return;}
+  if(typeof toyMode!=='undefined'&&toyMode){$('researchCostHint').textContent='';return;}
+  if(!canResearch(p,mode)){$('researchCostHint').textContent='当前模式尚未解锁：进入断墙哨卡觉醒首次研究；首通后开放修改。';return;}
+  if((mode==='reforge'||mode==='fusion')&&tier<2){$('researchCostHint').textContent='加强与双系融合需要 Tier 2 权限，请先通过第二试炼层。';return;}
+  if(p.researchFree){$('researchCostHint').textContent='已解锁 Tier 4：本次研究不消耗研究点。';return;}
   const cost=COST_TABLE[mode]??10;$('researchCostHint').textContent=`本次预计预留 ${cost} 研究点（当前可用 ${p.researchPoints} 点）；失败或取消全额退还。`;
 }
 /** 委托工坊模块同步列表与当前装配栏。 */
@@ -543,9 +564,9 @@ function updateResearch(){
   $('researchStatus').textContent=quotaHint && !activeJob && !runN ? quotaHint : statusText;
   const mode=$('researchMode').value,tier=p?.tier??0;
   if(typeof toyMode!=='undefined'&&toyMode){
-    $('researchStart').textContent='AI 一句话造法';
+    $('researchStart').textContent='AI 生成魔法';
     $('researchStart').disabled=false;
-    $('researchCostHint').textContent='B 站免费畅玩：写下想法由 AI 现场构筑，通过自动验术即可施放（繁忙时自动切极速本地造法）。';
+    $('researchCostHint').textContent='';
     $('researchCancel').hidden=true;
     $('researchResume').hidden=true;
     if(isWorkshopVisible())workshop.renderJobs(state);
@@ -614,7 +635,10 @@ $('researchStart').onclick=()=>run(async()=>{
     btn.disabled=true;
     try{
       if(globalThis.__ashwoodWorkshopForge?.runToyAi){
-        await globalThis.__ashwoodWorkshopForge.runToyAi($('researchRequest').value,{mode:$('researchMode').value});
+        const lib=state?.library||[];
+        const baseSpell=lib.find(s=>s.id===$('researchBase')?.value)||null;
+        const secondarySpell=lib.find(s=>s.id===$('researchSecondary')?.value)||null;
+        await globalThis.__ashwoodWorkshopForge.runToyAi($('researchRequest').value,{mode:$('researchMode').value,baseSpell,secondarySpell});
       }
     }finally{btn.disabled=false;}
     return;
@@ -1150,13 +1174,13 @@ function formatEncounterHudText(snapshot) {
     const enc = activeCore.encounter;
     if (enc.kind === 'hold') return `【${ENCOUNTER_KIND_LABELS.hold}】充能 ${Math.floor(enc.progress || 0)} / ${enc.duration || 30} 秒（保持在核心 7.5 米内）`;
     if (enc.kind === 'prism-seal') return `【${ENCOUNTER_KIND_LABELS['prism-seal']}】剩余 ${enc.remainingSeals ?? 2} 座符文封印晶柱未击破`;
-    return `【${ENCOUNTER_KIND_LABELS.defector}】击败「遗址流亡术士」后按 F 点亮核心`;
+    return formatTouchEvent(`【${ENCOUNTER_KIND_LABELS.defector}】击败「遗址流亡术士」后按 F 点亮核心`);
   }
   const nearLocked = beacons.find(b => !b.active && b.lockedBy && Math.hypot(b.x - w.x, b.y - w.y) <= 9 && Math.abs((b.z ?? 0) - (w.z ?? 0)) < 2.2
     && !(snapshot.combat?.props || []).some(p => p.id === b.lockedBy && p.active));
   if (nearLocked) return '遗迹核心已被封印：先在同遗迹「古木重力压板」施放植物图腾解封';
   const nearPending = beacons.find(b => !b.active && b.encounter?.state === 'pending' && Math.hypot(b.x - w.x, b.y - w.y) <= 8 && Math.abs((b.z ?? 0) - (w.z ?? 0)) < 2.2);
-  if (nearPending) return `靠近核心按 F 启动【${ENCOUNTER_KIND_LABELS[nearPending.encounter.kind] || '核心遭遇'}】`;
+  if (nearPending) return formatTouchEvent(`靠近核心按 F 启动【${ENCOUNTER_KIND_LABELS[nearPending.encounter.kind] || '核心遭遇'}】`);
   return '';
 }
 
@@ -1273,21 +1297,22 @@ const inspectAffixes={carapace:'甲壳',volatile:'易爆',fire:'炽焰抗性',wi
   lightning:'狂雷抗性',space:'空间抗性',plant:'植物抗性',shadow:'暗影抗性'};
 
 function inspectCard(e,snapshot){
+  const fmt=typeof formatTouchEvent==='function'?formatTouchEvent:(x=>x);
   let title=e.name||inspectNames[e.kind]||e.kind;
   const lines=[];
-  if(e.portal)return {title:'裂隙传送门 · '+e.portalOption.label,detail:e.portalOption.bonusSummary+'\n'+(e.active?'靠近按 F 进入':'肃清当前房间后开启')};
-  if(e.watchtowerBeacon)return {title:'远古瞭望烽火塔',detail:e.active?'烽火已点亮，周边 90 米内的未探索奇遇已标在地图上。':'登顶击退哨兵，按 F 点亮烽火，照亮周边 90 米。'};
+  if(e.portal)return {title:'裂隙传送门 · '+e.portalOption.label,detail:fmt(e.portalOption.bonusSummary+'\n'+(e.active?'靠近按 F 进入':'肃清当前房间后开启'))};
+  if(e.watchtowerBeacon)return {title:'远古瞭望烽火塔',detail:fmt(e.active?'烽火已点亮，周边 90 米内的未探索奇遇已标在地图上。':'登顶击退哨兵，按 F 点亮烽火，照亮周边 90 米。')};
   if(e.raidAnvil||e.raidWager){
     const m=snapshot.mission,room=m?.rooms?.[m.roomIndex],option=m?.rooms?.[m.roomIndex-1]?.rewardPreview?.find(o=>o.layoutId===room.layoutId);
-    return {title,detail:e.active?'已使用':option?.bonusSummary||'靠近按 F 交互。'};
+    return {title,detail:fmt(e.active?'已使用':option?.bonusSummary||'靠近按 F 交互。')};
   }
   if(e.poiKind){
     const detail=siteDescription(e,snapshot.profile?.difficulty);
     if(!e.archetype && !e.spellAffixes?.length)return {title,detail};
     lines.push(detail);
   }
-  if(e.raidSpring)return {title,detail:e.active?'泉水已饮用':'靠近按 F，回复 40% 生命与 60% 魔力。'};
-  if(e.raidCore)return {title,detail:snapshot.mission?.completed?'核心已点亮':'击败首领和护卫后，按 F 点亮核心。'};
+  if(e.raidSpring)return {title,detail:fmt(e.active?'泉水已饮用':'靠近按 F，回复 40% 生命与 60% 魔力。')};
+  if(e.raidCore)return {title,detail:fmt(snapshot.mission?.completed?'核心已点亮':'击败首领和护卫后，按 F 点亮核心。')};
   switch(e.kind){
     case 'gale-rift':
       title=inspectNames[e.kind];lines.push(`踏入 ${e.radius??6} m 气旋内，移速 +35%，法术冷却缩减 15%。`);break;
@@ -1306,7 +1331,7 @@ function inspectCard(e,snapshot){
       if(e.lockedBy&&!snapshot.combat?.props?.find(p=>p.id===e.lockedBy)?.active)lines.push('核心受古木压板封印。');
       if(e.encounter){
         const encounter=ENCOUNTER_KIND_LABELS[e.encounter.kind]||'核心遭遇';
-        const status={pending:'待启动，靠近按 F',active:'进行中，核心锁定',cleared:'已解除封锁'};
+        const status={pending:fmt('待启动，靠近按 F'),active:'进行中，核心锁定',cleared:'已解除封锁'};
         lines.push(`${encounter} · ${status[e.encounter.state]||'待启动'}`);
       }
       if(e.stationEvolution)lines.push(`守护协议 v${e.stationEvolution.version??1}`);
@@ -1316,7 +1341,7 @@ function inspectCard(e,snapshot){
       title=inspectNames.companion;
       const chip=snapshot.library?.find(s=>s.id===e.equippedChip);
       lines.push(e.equippedChip?`共鸣芯片 · ${chip?.name||e.equippedChip}`:'尚未装配共鸣芯片');
-      if(e.stasis)lines.push('微光休整中，靠近按 F 立即唤醒。');
+      if(e.stasis)lines.push(fmt('微光休整中，靠近按 F 立即唤醒。'));
       break;
     }
     case 'defector':

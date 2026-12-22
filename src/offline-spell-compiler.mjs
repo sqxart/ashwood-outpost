@@ -355,7 +355,7 @@ function finalizeSpell({ carrier, primary, secondary, count, trigger, flags, pac
 /** 从中文自然语言脑洞确定性编译 12 原语合法法术（0 Token，纯前端）。 */
 export function compileOfflineSpellFromText(text, { tier = 2 } = {}) {
   const cleaned = String(text ?? '').trim();
-  if (!cleaned) throw new Error('请输入法术描述，或改用下方符文积木拼装');
+  if (!cleaned) throw new Error('请输入法术描述，或展开下方「选标签拼魔法」');
   assertContentAllowed(cleaned, { field: '法术构思' });
   const { primary, secondary, isPoison, isLight } = pickElements(cleaned);
   const carrierScores = scoreLexicon(cleaned, CARRIER_LEXICON);
@@ -375,7 +375,7 @@ export function compileOfflineSpellFromText(text, { tier = 2 } = {}) {
   return finalizeSpell({ carrier, primary, secondary, count, trigger, flags, pacing, tier, isPoison, isLight, modeLabel: '意图编译' });
 }
 
-/** 从可视化「符文积木」四段插槽确定性拼装 12 原语合法法术。 */
+/** 从可视化标签槽位确定性拼装 12 原语合法法术。 */
 export function compileOfflineSpellFromBlocks({
   carrier = 'projectile',
   element = 'fire',
@@ -411,6 +411,6 @@ export function compileOfflineSpellFromBlocks({
     customName,
     isPoison: false,
     isLight: false,
-    modeLabel: '符文积木',
+    modeLabel: '标签拼装',
   });
 }

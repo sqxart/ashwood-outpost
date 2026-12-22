@@ -225,7 +225,7 @@ test('据点至施法逐步指引跟随罗盘、描述、研发、魔法库与�
   flags.workshop = true;
   ui.visibility();
   assert.equal(card().hidden, false);
-  assert.match(card().textContent, /①.*点选源系.*②.*组合填入描述框.*③.*发起后台研究/);
+  assert.match(card().textContent, /①.*点选元素.*②.*填入描述框.*③.*发起后台研究/);
   expectSpotlights(root, p.compass, p.apply);
   p.source.setAttribute('aria-pressed', 'true');
   ui.refresh();

@@ -123,33 +123,28 @@
       </section>
       <section id="hubWorkshop" class="hub-pane" hidden>
         <div class="hub-section workshop-header-card">
-          <div class="pane-head workshop-pane-head"><div><small>// SPELL WORKSHOP 2.0</small><h2>法术工坊 · 研究与装配</h2><p class="hub-desc">创造新术式、修订既有法术或升阶重铸；支持最多 3 项后台并行研究，切换分页或返回探索后仍在后台运行。</p></div><button type="button" id="closeWorldWorkshop" class="ghost" hidden>返回探索 (Esc / R)</button></div>
+          <div class="pane-head workshop-pane-head"><div><small>// SPELL WORKSHOP 2.0</small><h2>法术工坊 · 研究与装配</h2><p class="hub-desc">新造魔法、修改旧魔法或双系融合；支持最多 3 项后台并行研究，切换分页或返回探索后仍在后台运行。</p></div><button type="button" id="closeWorldWorkshop" class="ghost" hidden>返回探索 (Esc / R)</button></div>
           <div id="workshopToast" class="workshop-toast" hidden role="status" aria-live="polite"></div>
           <section id="workshopSlotBar" class="workshop-slot-bar" aria-label="当前槽位装配栏"></section>
         </div>
         <div class="workshop-workbench">
-          <div class="hub-section workshop-col-left"><div class="workshop-status"><div><span>可用研究点</span><strong id="workshopPoints">0</strong></div><div><span>预留中</span><strong id="workshopReserved">0</strong></div><div><span>并行研发槽</span><strong id="workshopSlots">0 / 3</strong></div></div><section class="research-panel"><div class="workshop-row"><label>研究模式<select id="researchMode"><option value="create">新建术式（预留 10 点）</option><option value="revise">修订旧术式（预留 6 点）</option><option value="reforge">同题升阶重铸 · Tier 2+（预留 12 点）</option><option value="fusion">融合魔法 · Tier 2+（预留 14 点）</option></select></label><label>参照 / 修订对象<select id="researchBase"><option value="">从零构思新术式</option></select></label><label id="researchSecondaryLabel" hidden>副法术 B<select id="researchSecondary" disabled><option value="">选择副法术 B</option></select></label></div>
-            <section class="compass-panel">
-              <h3>三步造法方向罗盘</h3>
-              <details id="workshopGuide">
-                <summary>造法规则与构思指南</summary>
-                <h4>一、七大源系与共鸣</h4>
-                <p>炽焰（燃烧持续伤）/ 狂岚（推拉聚怪、吹散孢雾）/ 狂雷（高速穿透与连锁）/ 玄冰（冻结减速压制）/ 植物（缠绕定身、图腾可压动古木机关板）/ 空间（瞬移无敌闪避、折跃聚怪）/ 暗影（易伤印记与破甲）。不同槽位在 2.5s 内接连施放不同源系会触发异系共鸣。</p>
-                <h4>二、可用形态与进阶</h4>
-                <p>基础阶段（T1，射程 8m，持续 ≤4s）支持飞弹（直飞/抛射/贯穿/落地派生）、光束、爆发与路径指示；复合阶段（T2+，射程 16m，持续 ≤16s）解锁持续领域（同标签随动 0 功耗）、可升级与吞噬引爆的印记（1.25× 结算）、推撞打断、个人护盾、诱饵图腾（24HP，可作代理发射点）及闪现位移。</p>
-                <h4>三、功率预算与避坑红线</h4>
-                <p>单次施法总功率 = 魔耗 × 2（最高 120；长按过载或 3 层剑意瞬发时范围 ×1.25、伤害 ×1.35）。聚焦 1~2 个核心联动最稳定；实心墙体与整块楼板会截断射线，窗口与露台边缘可跨层施法。<strong>不支持</strong>：直接治疗回血、无限召唤大军、永久破坏墙壁或改造地图。</p>
-                <div class="guide-examples">
-                  <button type="button" data-example="向瞄准点抛出一枚炽焰榴弹，落地时爆发，对附近敌人造成燃烧持续伤。">炽焰抛物线榴弹</button>
-                  <button type="button" data-example="在身边形成随动的狂岚旋风，持续将附近敌人牵引到风眼。">狂岚随动牵引旋风</button>
-                  <button type="button" data-example="命中时施加暗影易伤印记，再次命中同一目标时吞噬印记并引爆。">暗影印记吞噬引爆</button>
-                  <button type="button" data-example="在瞄准点立起植物诱饵图腾，从图腾向靠近的敌人发射狂雷飞弹。">植物图腾联动狂雷</button>
+          <div class="hub-section workshop-col-left"><div class="workshop-status"><div><span>可用研究点</span><strong id="workshopPoints">0</strong></div><div><span>预留中</span><strong id="workshopReserved">0</strong></div><div><span>并行研发槽</span><strong id="workshopSlots">0 / 3</strong></div></div><section class="research-panel"><div class="workshop-mode-bar"><div id="researchModePills" class="workshop-mode-pills" role="tablist" aria-label="造法模式"><button type="button" data-mode="create" role="tab" aria-selected="true" class="is-active">新造魔法</button><button type="button" data-mode="revise" role="tab" aria-selected="false">修改旧魔法</button><button type="button" data-mode="fusion" role="tab" aria-selected="false">双系融合</button></div><details id="workshopGuide" class="workshop-guide-popover">
+                <summary>? 说明</summary>
+                <div class="workshop-guide-body">
+                  <h4>七种元素</h4>
+                  <p>火（持续燃烧）/ 风（击退聚怪）/ 雷（连锁弹射）/ 冰（减速冻结）/ 木毒（缠绕定身）/ 空间（微拉扯）/ 暗影（易伤增伤）。2.5 秒内接连施放不同元素会触发共鸣。</p>
+                  <h4>玩法说明</h4>
+                  <p><strong>新造魔法</strong>：写下想法直接生成；<strong>修改旧魔法</strong>：选 1 个已有魔法按你的话改造强化；<strong>双系融合</strong>：选 2 个不同元素魔法融合成 1 个双系新魔法。</p>
+                  <h4>限制说明</h4>
+                  <p>受射程与实心墙体/楼板阻挡；<strong>不支持</strong>直接回血、无限召唤或永久破坏地形。</p>
                 </div>
-              </details>
+              </details></div><p id="researchModeDesc" class="workshop-mode-desc" hidden></p><div class="workshop-row" hidden><label class="sr-only">研究模式<select id="researchMode"><option value="create">新造魔法</option><option value="revise">修改旧魔法</option><option value="reforge">加强旧魔法</option><option value="fusion">双系融合</option></select></label><label><span id="researchBaseLabel">选择旧魔法</span><select id="researchBase"><option value="">请选择要修改的魔法</option></select></label><label id="researchSecondaryLabel" hidden>副魔法 B（不同元素）<select id="researchSecondary" disabled><option value="">选择副魔法 B</option></select></label></div>
+            <section class="compass-panel" hidden>
+              <h3>选标签</h3>
               <div id="spellCompass"></div>
-              <div class="tag-section"><div class="tag-head"><span>3 · 战术灵感词条（可多选）</span><button type="button" id="applyTagsBtn" class="small-btn">组合填入描述框</button></div><div id="inspirationTags" class="tag-grid"></div></div>
+              <div class="tag-section"><div class="tag-head"><span>附加效果（可多选）</span><button type="button" id="applyTagsBtn" class="small-btn">填入描述框</button></div><div id="inspirationTags" class="tag-grid"></div></div>
             </section>
-            <label>描述术式想法<textarea id="researchRequest" rows="3" maxlength="4000" placeholder="描述你希望魔法怎样影响目标、元素与上下层空间……"></textarea></label><p id="researchCostHint" class="cost-hint">发起时预留研究点，自动验术通过入库才结算；失败、报错或取消全额退还。</p><p id="researchSafetyNotice" class="cost-hint">AI 生成内容仅用于游戏内法术构筑，请勿输入违法违规或站外引流信息。</p><div class="research-actions"><button id="researchStart" class="primary">发起后台研究</button><button id="researchCancel" hidden>取消当前任务</button><button id="researchResume" hidden>继续调试</button></div>
+            <div class="workshop-input-head"><label for="researchRequest">描述你想造的魔法</label><button type="button" id="rollIdeaBtn" class="small-btn roll-idea-btn">换个灵感</button></div><textarea id="researchRequest" rows="3" maxlength="4000" placeholder="例如：朝前方射出三道追踪冰刃，命中后原地爆炸……"></textarea><div class="research-actions"><button id="researchStart" class="primary">发起后台研究</button><button id="researchCancel" hidden>取消当前任务</button><button id="researchResume" hidden>继续调试</button></div><p id="researchCostHint" class="cost-hint">发起时预留研究点，自动校验通过入库才结算；失败、报错或取消全额退还。</p><p id="researchSafetyNotice" class="cost-hint workshop-safety-line">AI 现场生成 · 请勿输入违规内容或站外链接</p>
             <p id="researchQuotaLine" hidden></p><div id="researchQuotaGuide" hidden><button id="quotaOpenByok" type="button">展开自带网关 (BYOK)</button><button id="quotaOpenShare" type="button">导入法术口令</button></div><p id="researchStatus" role="status"></p>
             <details id="modelStats"><summary>模型路由与调用统计</summary>
               <p id="modelRoute"></p><div id="modelHistory" aria-live="polite"></div>

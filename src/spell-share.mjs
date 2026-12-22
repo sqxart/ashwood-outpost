@@ -184,12 +184,25 @@ function checkSource(source, tier) {
   }
   const tokens = tokenizeSource(source);
   let stepFound = false, operationFound = false, opsReturned = false, element;
+  // 记录位于 memory 对象字面量内部的层级，避免把状态自定义 type 字段误判为未知原语。
+  const braceKinds = [];
   for (let i = 0; i < tokens.length; i++) {
     const { text, literal } = tokens[i];
+    const prev = tokens[i - 1]?.text;
+    const prev2 = tokens[i - 2]?.text;
+    const prev2Lit = tokens[i - 2]?.literal;
     const next = tokens[i + 1];
+    if (text === '{') {
+      const isMemoryObj = ((prev === ':' || prev === '=') && (prev2 === 'memory' || prev2Lit === 'memory'));
+      const parentInMemory = braceKinds.length > 0 && braceKinds.at(-1) === 'memory';
+      braceKinds.push(isMemoryObj || parentInMemory ? 'memory' : 'code');
+    } else if (text === '}') {
+      braceKinds.pop();
+    }
+    const inMemory = braceKinds.at(-1) === 'memory';
     if (forbidden.has(text)) throw new Error(`法术源码包含禁用标识符 ${text}`);
     if (text === 'step' && definesStep(tokens, i)) stepFound = true;
-    if ((text ?? literal) === 'type' && next?.text === ':' && tokens[i + 2]?.literal !== undefined) {
+    if (!inMemory && (text ?? literal) === 'type' && next?.text === ':' && tokens[i + 2]?.literal !== undefined) {
       const action = tokens[i + 2].literal;
       if (!allowedOps.has(action)) throw new Error(`法术源码包含未知原语 ${action}`);
       if (tier < 2 && tierTwoOps.has(action)) throw new Error(`原语 ${action} 需要二阶法术`);

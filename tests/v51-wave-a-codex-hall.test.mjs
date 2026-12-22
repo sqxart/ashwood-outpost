@@ -12,7 +12,7 @@ import { StreamingWorld, registerWorldSystems, setWorldFixtures } from '../src/w
 import { initAbilityRuntime } from '../ability.mjs';
 import { filterCodexSpells } from '../public/workshop-ui.mjs';
 import { getSpellVisibility, readPlazaPrefs, savePlazaPrefs, setSpellVisibility } from '../public/plaza-prefs.mjs';
-import { getToyCardCapabilities, renderSpellCardCanvas, shareOrSaveSpellCard } from '../public/spell-codex-card.mjs';
+import { getToyCardCapabilities, renderSpellCardCanvas, resolveSpellElement, shareOrSaveSpellCard } from '../public/spell-codex-card.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const CODEX_PATH = join(ROOT, 'public/assets/codex/spells-v1.json');
@@ -151,14 +151,15 @@ test('spell-codex-card 渲染零外链技能卡并接入 Toy 相册/分享及下
 
   const calls = [];
   const toy = {
-    isSupport: name => name === 'saveImageToAlbum' || name === 'sharePicture',
-    async saveImageToAlbum(payload) { calls.push(['save', payload.image]); },
-    async sharePicture(payload) { calls.push(['share', payload.title]); },
+    isSupport: async name => name === 'saveImageToAlbum' || name === 'sharePicture',
+    async saveImageToAlbum(payload) { calls.push(['save', payload.base64Data]); },
+    async sharePicture(payload) { calls.push(['share', payload.base64Data]); },
   };
-  assert.deepEqual(getToyCardCapabilities(toy), { canSaveAlbum: true, canSharePicture: true });
   assert.equal((await shareOrSaveSpellCard({ canvas, spell, mode: 'save', toy })).action, 'saveImageToAlbum');
   assert.equal((await shareOrSaveSpellCard({ canvas, spell, mode: 'share', toy })).action, 'sharePicture');
   assert.equal(calls.length, 2);
+  assert.ok(calls[0][1]?.startsWith('data:image/png;base64,'));
+  assert.ok(calls[1][1]?.startsWith('data:image/png;base64,'));
 
   let downloaded = '';
   const mockDoc = {
@@ -167,4 +168,13 @@ test('spell-codex-card 渲染零外链技能卡并接入 Toy 相册/分享及下
   };
   assert.equal((await shareOrSaveSpellCard({ canvas, spell, mode: 'auto', toy: null, doc: mockDoc })).action, 'download');
   assert.match(downloaded, /^ashwood-.*\.png$/);
+});
+
+test('resolveSpellElement 支持旧存档缺顶层 element 时回退融合项、源码与关键词', () => {
+  assert.equal(resolveSpellElement({ element: 'ice', name: '烈火球' }), 'ice');
+  assert.equal(resolveSpellElement({ fusionElements: ['space', 'wind'] }), 'space');
+  assert.equal(resolveSpellElement({ source: "function step(){return {ops:[{type:'decoy',element:'plant'}],memory:{}};}" }), 'plant');
+  assert.equal(resolveSpellElement({ name: '植物诱饵图腾' }), 'plant');
+  assert.equal(resolveSpellElement({ name: '空间折跃护盾' }), 'space');
+  assert.equal(resolveSpellElement({ name: '无名法术' }), 'fire');
 });

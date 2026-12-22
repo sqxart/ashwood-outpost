@@ -228,10 +228,31 @@ test('toy-bridge 云存档分片写入、UTF-8 多字节完整性、旧单键兼
   assert.equal(degradedRes.degraded, true);
   assert.ok(lastKeys <= 64);
 
-  // checkToyInputSafety 错误码区分
+  // checkToyInputSafety 错误码区分及官方 status:'ok' 返回兼容
+  assert.equal((await checkToyInputSafety('火焰飞弹', { toyMode: true, toy: { checkInputSafety: async () => ({ status: 'ok' }) } })).safe, true);
   await assert.rejects(() => checkToyInputSafety('测试', { toyMode: true, toy: { checkInputSafety: async () => ({ status: 'unavailable' }) } }), e => e.code === 'safety_unavailable');
   await assert.rejects(() => checkToyInputSafety('测试', { toyMode: true, toy: { checkInputSafety: async () => ({ status: 'rejected', passed: false }) } }), e => e.code === 'content_rejected');
   await assert.rejects(() => checkToyInputSafety('测试', { toyMode: true, toy: { checkInputSafety: async () => ({ code: 307044 }) } }), e => e.code === 'rate_limited');
+  // spell-share 不再误杀 memory 内的自定义 type 属性，同时继续拦截 ops 未知原语
+  const withMemType = normalizeSharedSpell({
+    name: '阶段焰弹',
+    description: '带阶段标记的焰弹',
+    element: 'fire',
+    manaCost: 20,
+    cooldown: 5,
+    duration: 2,
+    source: "function step(v,e,m){return {ops:e.type==='cast'?[{type:'beam',x2:v.hero.x+v.aim.x*8,y2:v.hero.y+v.aim.y*8,damage:8,element:'fire'}]:[],memory:{type:'phase1'}};}",
+  });
+  assert.equal(withMemType.name, '阶段焰弹');
+  assert.throws(() => normalizeSharedSpell({
+    name: '非法原语',
+    description: '含未知动作',
+    element: 'fire',
+    manaCost: 20,
+    cooldown: 5,
+    duration: 2,
+    source: "function step(v,e,m){return {ops:[{type:'hack',x:1}],memory:{}};}"
+  }), /未知原语/);
 });
 
 test('toy-spell-forge Mock toy.llmChat 全分支：成功、1次自修、2轮止损与全部错误码', async () => {
@@ -283,6 +304,31 @@ test('toy-spell-forge Mock toy.llmChat 全分支：成功、1次自修、2轮止
   assert.equal(resHeal.ok, true);
   assert.equal(resHeal.rounds, 2);
   assert.equal(calls, 2);
+
+  // 0 Token 魔耗预算自愈：仅因 manaCost 估低导致超支时自动上浮重验，不再消耗第 2 轮 LLM
+  let budgetCalls = 0;
+  const budgetTrials = [];
+  const budgetToy = {
+    isSupport: () => true,
+    checkInputSafety: async () => ({ status: 'ok' }),
+    llmChat: async () => { budgetCalls++; return { content: validJson }; },
+  };
+  const resBudget = await forgeToyAiSpell({
+    request: '多段烈焰射线',
+    tier: 2,
+    toy: budgetToy,
+    toyMode: true,
+    trialSpell: async spell => {
+      budgetTrials.push(spell.manaCost);
+      if (spell.manaCost < 40) return { ok: false, errorSummary: '本次能力的总作用超过已约定的魔力预算' };
+      return { ok: true, passed: true, entry: { ...spell, id: 'gen-budget' } };
+    },
+  });
+  assert.equal(resBudget.ok, true);
+  assert.equal(resBudget.budgetHealed, true);
+  assert.equal(resBudget.rounds, 1);
+  assert.equal(budgetCalls, 1);
+  assert.ok(budgetTrials[0] === 20 && budgetTrials[1] >= 40);
 
   // 两轮均失败严格止损于 2 轮
   let failCalls = 0;

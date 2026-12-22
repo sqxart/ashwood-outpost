@@ -443,7 +443,7 @@ html:is([data-touch-mode="1"], [data-toy-mode="1"]) :is(.v4-quick-btn, .world-hu
 html:is([data-touch-mode="1"], [data-toy-mode="1"]) .v4-quick-btn {
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%);
 }
-html:is([data-touch-mode="1"], [data-toy-mode="1"]) .v4-quick-btn:is(:hover, :active, [aria-pressed="true"], [aria-expanded="true"]) {
+html:is([data-touch-mode="1"], [data-toy-mode="1"]) .v4-quick-btn:is(:active, [aria-pressed="true"], [aria-expanded="true"]) {
   background: var(--aw-yellow);
   color: var(--aw-ink);
 }
@@ -479,7 +479,13 @@ html[data-touch-mode="1"] #onboardingTutorial button {
   color: #fff;
 }
 html[data-touch-mode="1"] #onboardingTutorial button:active { background: var(--aw-yellow); color: var(--aw-ink); }
-html[data-touch-mode="1"] .onboarding-spotlight { box-shadow: none; animation: none; }
+/* 恢复手机端新手引导高亮轮廓与呼吸动效 */
+html[data-touch-mode="1"] .onboarding-spotlight {
+  outline: 2.5px solid #ffd400;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(46, 230, 214, 0.42);
+  animation: ashwood-spotlight 1.3s ease-in-out infinite;
+}
 
 /* Camp and dialogue safe areas */
 html:is([data-touch-mode="1"], [data-toy-mode="1"]) {
@@ -489,12 +495,12 @@ html:is([data-touch-mode="1"], [data-toy-mode="1"]) {
 }
 html[data-toy-mode="1"] { --toy-hud-top: env(safe-area-inset-top, 0px); }
 @media (max-width: 760px), (pointer: coarse) {
-  html[data-toy-mode="1"] { --toy-hud-top: max(46px, var(--toy-safe-top, env(safe-area-inset-top, 0px))); }
+  html[data-toy-mode="1"] { --toy-hud-top: max(44px, var(--toy-safe-top, env(safe-area-inset-top, 0px))); }
 }
-html[data-toy-mode="1"][data-touch-mode="1"] { --toy-hud-top: max(46px, var(--toy-safe-top, env(safe-area-inset-top, 0px))); }
+html[data-toy-mode="1"][data-touch-mode="1"] { --toy-hud-top: max(44px, var(--toy-safe-top, env(safe-area-inset-top, 0px))); }
 html[data-toy-mode="1"][data-toy-host="web"] { --toy-hud-top: max(4px, env(safe-area-inset-top, 0px)) !important; }
 
-html[data-touch-mode="1"] :is(button, [role="button"], a[href]) { min-block-size: 44px; min-inline-size: 44px; }
+html[data-touch-mode="1"] #mobileControlsRoot :is(button, [role="button"]) { min-block-size: 44px; min-inline-size: 44px; }
 html[data-touch-mode="1"] :is(input, textarea, select) { font-size: 16px; }
 html:is([data-touch-mode="1"], [data-toy-mode="1"]) body {
   display: flex;
@@ -507,10 +513,13 @@ html:is([data-touch-mode="1"], [data-toy-mode="1"]) .command {
   height: auto;
   min-height: 0;
   gap: 6px;
-  padding: max(6px, var(--toy-hud-top, env(safe-area-inset-top, 0px))) max(8px, var(--screen-right)) 6px max(8px, var(--screen-left));
+  padding: max(4px, var(--toy-hud-top, env(safe-area-inset-top, 0px))) max(8px, var(--screen-right)) 4px max(8px, var(--screen-left));
   white-space: nowrap;
 }
 html:is([data-touch-mode="1"], [data-toy-mode="1"]) .command :is(.brand small, .brand strong span, #location) { display: none; }
+@media (orientation: portrait) {
+  html:is([data-touch-mode="1"], [data-toy-mode="1"]) .command .header-tier { display: none; }
+}
 html:is([data-touch-mode="1"], [data-toy-mode="1"]) .command nav {
   min-width: 0;
   gap: 4px;
@@ -592,11 +601,12 @@ html:is([data-touch-mode="1"], [data-toy-mode="1"]) #worldHud {
   --hud-right-inset: var(--screen-right);
   --hud-bottom-inset: var(--screen-bottom);
   --hud-map-width: 104px;
-  --hud-map-top: 8px;
+  --hud-map-top: 2px;
   display: block;
   inset: var(--hud-top-inset) var(--hud-right-inset) var(--hud-bottom-inset) var(--hud-left-inset);
 }
-html[data-touch-mode="1"] #mobileControlsRoot {
+/* 所有 3D 屏幕投影浮层与触控层统一归零至全屏画布原点，根治横竖屏血条与标记偏移 */
+html[data-touch-mode="1"] :is(#mobileControlsRoot, #v4HpBars, #enemyBadges, #routeLabels, #floorLabels) {
   inset: calc(-1 * var(--hud-top-inset)) calc(-1 * var(--hud-right-inset))
     calc(-1 * var(--hud-bottom-inset)) calc(-1 * var(--hud-left-inset));
 }
@@ -858,7 +868,7 @@ html[data-touch-mode="1"] body.in-world #event {
   html:is([data-touch-mode="1"], [data-toy-mode="1"]) .camp-panel:not(.world-workshop-mode) { grid-template-columns: clamp(200px, 26vw, 300px) minmax(0, 1fr); }
   html:is([data-touch-mode="1"], [data-toy-mode="1"]) :is(.trial-grid, .world-grid) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 174px), 1fr)); }
   html:is([data-touch-mode="1"], [data-toy-mode="1"]) .hub-nav { display: flex; }
-  html[data-touch-mode="1"] :is(.command button, .camp-panel button, .v4-quick-btn) { min-block-size: 48px; min-inline-size: 48px; }
+  html[data-touch-mode="1"] :is(.command button, .v4-quick-btn) { min-block-size: 40px; min-inline-size: 40px; }
   html[data-touch-mode="1"] #worldHud { --hud-map-width: 112px; }
   html[data-touch-mode="1"] .world-hud .location-panel { top: 58px; }
   html[data-touch-mode="1"] .v4-combat-dock { width: 280px; }
@@ -871,7 +881,7 @@ html[data-touch-mode="1"] body.in-world #event {
 }
 
 @media (pointer: coarse) {
-  :is(button, [role="button"], a[href]) { min-block-size: 44px; min-inline-size: 44px; }
+  #mobileControlsRoot :is(button, [role="button"]) { min-block-size: 44px; min-inline-size: 44px; }
   :is(input, textarea, select) { font-size: 16px; }
   .action-strip, body.in-world .v4-combat-action-row .magic-bar { display: none; }
   #worldCanvas { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -988,32 +998,32 @@ html[data-touch-mode="1"] .location-panel { top: 36px; }
 /* 竖屏紧凑排布：顶部紧贴不留大片空缝 */
 @media (orientation: portrait) {
   html[data-touch-mode="1"] #worldHud .v4-quick-bar {
-    top: 4px;
+    top: 0;
     left: 6px;
     max-width: calc(100% - var(--hud-map-width, 82px) - 12px);
   }
   html[data-touch-mode="1"] .world-hud .location-panel {
-    top: 36px;
+    top: 34px;
     left: 6px;
     padding: 2px 6px;
   }
   html[data-touch-mode="1"] .v4-combat-dock {
-    top: 62px;
+    top: 56px;
     left: 6px;
     width: min(244px, calc(100% - var(--hud-map-width, 82px) - 14px));
   }
   html[data-touch-mode="1"] #worldHud.is-minimal-hud .v4-combat-dock {
-    top: 40px;
+    top: 36px;
     left: 6px;
     width: min(260px, calc(100% - 16px));
   }
   html[data-touch-mode="1"] #worldHud .v4-world-top {
-    top: 108px;
+    top: 102px;
     left: 6px;
     width: min(296px, calc(100% - var(--hud-map-width, 82px) - 14px));
   }
   html[data-touch-mode="1"] #worldHud.is-minimal-hud .v4-world-top {
-    top: 90px;
+    top: 84px;
     width: calc(100% - 12px);
   }
 }
@@ -1163,6 +1173,44 @@ html[data-touch-mode="1"] .v4-trial-clear button {
   white-space: nowrap;
 }
 
+html[data-touch-mode="1"] #v45RangeBanner {
+  padding: 3px 6px;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.2;
+  flex-wrap: nowrap;
+}
+html[data-touch-mode="1"] #v45RangeBanner .v4-range-banner-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-touch-mode="1"] #v45RangeBanner button {
+  min-block-size: 24px !important;
+  min-inline-size: 0 !important;
+  padding: 2px 7px !important;
+  font-size: 11px !important;
+  white-space: nowrap;
+}
+@media (orientation: portrait) {
+  html[data-touch-mode="1"] #worldHud:has(#v45RangeBanner:not([hidden])) .v4-world-top {
+    top: 96px;
+    width: calc(100% - var(--hud-map-width, 82px) - 18px);
+  }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  html[data-touch-mode="1"] #worldHud:has(#v45RangeBanner:not([hidden])) .v4-world-top {
+    width: min(440px, calc(100% - 220px));
+    top: 2px;
+  }
+  html[data-touch-mode="1"] #v45RangeBanner {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
 /* 6. 跳过教学确认对话框 */
 #skipTrialsDialog {
   width: min(420px, calc(100vw - 28px));
@@ -1273,4 +1321,161 @@ html[data-touch-mode="1"] .v4-trial-clear button {
   0%, 100% { transform: translateX(0); }
   25% { transform: translateX(-4px); }
   75% { transform: translateX(4px); }
+}
+
+/* ===== V5.3B 触屏/Toy 按钮留白收紧、单行三标签、Toast 与浮条避让 ===== */
+html:is([data-touch-mode="1"], [data-toy-mode="1"]) :is(
+  .rune-chip,
+  .workshop-mode-pills button,
+  .roll-idea-btn,
+  .research-actions button,
+  .forge-result-bar button,
+  .forge-fallback-bar button,
+  .rune-builder-ops button,
+  .v4-workshop-tab,
+  .hall-btn,
+  #hubWorkshop .magic-row button,
+  .v45-library-toolbar button,
+  .spell-share-ops button,
+  .spell-share-head .close,
+  #difficultySelector button,
+  .weapon-card,
+  .trial-card button,
+  .world-row button,
+  .armory-item button,
+  #skipTrialsBtn,
+  .v4-skip-actions button
+) {
+  min-inline-size: 0 !important;
+}
+html:is([data-touch-mode="1"], [data-toy-mode="1"]) .rune-chip {
+  min-block-size: 28px !important;
+  padding: 3px 10px !important;
+  font-size: 13px !important;
+  line-height: 1.2;
+}
+html:is([data-touch-mode="1"], [data-toy-mode="1"]) .workshop-mode-pills button {
+  min-block-size: 30px !important;
+  padding: 4px 10px !important;
+  font-size: 12.5px !important;
+  line-height: 1.2;
+}
+html:is([data-touch-mode="1"], [data-toy-mode="1"]) .roll-idea-btn {
+  min-block-size: 28px !important;
+  padding: 3px 9px !important;
+  font-size: 12px !important;
+  line-height: 1.2;
+}
+html:is([data-touch-mode="1"], [data-toy-mode="1"]) .research-actions button {
+  min-block-size: 36px !important;
+  padding: 6px 14px !important;
+  font-size: 13.5px !important;
+  line-height: 1.2;
+}
+html:is([data-touch-mode="1"], [data-toy-mode="1"]) :is(.forge-result-bar button, .forge-fallback-bar button) {
+  min-block-size: 28px !important;
+  padding: 4px 8px !important;
+  font-size: 12px !important;
+  line-height: 1.2;
+}
+html:is([data-touch-mode="1"], [data-toy-mode="1"]) .rune-builder-ops button {
+  min-block-size: 32px !important;
+  padding: 5px 11px !important;
+  font-size: 12.5px !important;
+  line-height: 1.2;
+}
+html:is([data-touch-mode="1"], [data-toy-mode="1"]) .v4-workshop-tab {
+  min-block-size: 34px !important;
+  padding: 6px 8px !important;
+  font-size: 12.5px !important;
+  line-height: 1.2;
+  text-align: center;
+}
+html:is([data-touch-mode="1"], [data-toy-mode="1"]) .hall-btn {
+  min-block-size: 32px !important;
+  padding: 5px 8px !important;
+  font-size: 12.5px !important;
+  line-height: 1.2;
+}
+html:is([data-touch-mode="1"], [data-toy-mode="1"]) #hubWorkshop .magic-row button {
+  min-block-size: 30px !important;
+  padding: 4px 8px !important;
+  font-size: 12px !important;
+  line-height: 1.2;
+}
+html:is([data-touch-mode="1"], [data-toy-mode="1"]) .v45-library-toolbar button {
+  min-block-size: 32px !important;
+  padding: 4px 10px !important;
+  font-size: 12px !important;
+  line-height: 1.2;
+}
+html:is([data-touch-mode="1"], [data-toy-mode="1"]) .spell-share-ops button {
+  min-block-size: 34px !important;
+  padding: 5px 12px !important;
+  font-size: 13px !important;
+  line-height: 1.2;
+}
+html:is([data-touch-mode="1"], [data-toy-mode="1"]) .spell-share-head .close {
+  min-block-size: 32px !important;
+  width: 32px !important;
+  height: 32px !important;
+  font-size: 20px !important;
+}
+html:is([data-touch-mode="1"], [data-toy-mode="1"]) :is(.trial-card button, .world-row button, .armory-item button, #skipTrialsBtn, .v4-skip-actions button) {
+  min-block-size: 34px !important;
+  padding: 5px 10px !important;
+  font-size: 12.5px !important;
+  line-height: 1.2;
+}
+html:is([data-touch-mode="1"], [data-toy-mode="1"]) .weapon-card {
+  min-block-size: 0 !important;
+  padding: 10px 12px !important;
+  line-height: 1.45 !important;
+}
+html:is([data-touch-mode="1"], [data-toy-mode="1"]) #difficultySelector button {
+  min-block-size: 32px !important;
+  padding: 4px 6px !important;
+  font-size: 11.5px !important;
+  line-height: 1.2;
+}
+@media (orientation: portrait) {
+  html:is([data-touch-mode="1"], [data-toy-mode="1"]) .v4-workshop-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+  }
+  html:is([data-touch-mode="1"], [data-toy-mode="1"]) .workshop-header-card {
+    padding: 8px 10px;
+  }
+  html:is([data-touch-mode="1"], [data-toy-mode="1"]) #workshopSlotBar {
+    gap: 5px;
+  }
+  html:is([data-touch-mode="1"], [data-toy-mode="1"]) #workshopSlotBar .slot-pill {
+    padding: 4px 7px;
+    gap: 6px;
+  }
+}
+html:is([data-touch-mode="1"], [data-toy-mode="1"]) .workshop-toast {
+  top: calc(var(--toy-hud-top, env(safe-area-inset-top, 0px)) + 6px);
+  padding: 7px 14px;
+  font-size: 12.5px;
+  line-height: 1.25;
+}
+html:is([data-touch-mode="1"], [data-toy-mode="1"]) body:not(.in-world) #event {
+  position: fixed;
+  top: auto;
+  bottom: max(10px, var(--screen-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 35;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 6px 12px;
+  background: rgba(22, 22, 22, 0.92);
+  color: #f4f4f2;
+  border: 0;
+  border-left: 3px solid var(--aw-yellow);
+  font-size: 12px;
+  line-height: 1.3;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
 }
