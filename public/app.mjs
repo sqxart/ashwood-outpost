@@ -171,12 +171,29 @@ function renderHub(){
   $('difficultyDescription').textContent=difficulties[p.difficulty]?.desc??'';
 
   // 1. 五阶渐进试炼层
+  const skipBtn=$('skipTrialsBtn');
+  if(skipBtn){
+    const needsUnlock=hub.trials.some(t=>!t.cleared)||!p.sparkAwakened||!p.windAwakened||(p.tier??0)<3;
+    skipBtn.hidden=!needsUnlock;
+    skipBtn.onclick=()=>{
+      clearInput();
+      run(async()=>{
+        await post('skip-trials',{returnCamp:true});
+        try{
+          const raw=localStorage.getItem('ashwood.onboarding.v1');
+          const rec=raw?JSON.parse(raw):{};
+          localStorage.setItem('ashwood.onboarding.v1',JSON.stringify({...rec,step:'skipped'}));
+        }catch{}
+        event('已跳过教学试炼，开放全部玩法与魔法槽位。');
+      });
+    };
+  }
   $('trialCards').replaceChildren(...hub.trials.map(t=>{
     const card=document.createElement('article');card.className='trial-card'+(t.locked?' is-locked':t.cleared?' is-cleared':'');
     const head=document.createElement('div');head.className='card-head';
     const tag=document.createElement('span');tag.className='card-code';tag.textContent=t.id;
     const status=document.createElement('span');status.className='card-status';
-    status.textContent=t.locked?'未解锁':t.clears>0?`已通关 ×${t.clears}`:t.legacy?'旧档继承':'可挑战';
+    status.textContent=t.locked?'未解锁':t.clears>0?`已通关 ×${t.clears}`:t.skipped?'已跳过':t.legacy?'旧档继承':'可挑战';
     head.append(tag,status);
     const title=document.createElement('h3');title.textContent=t.short;
     const teaches=document.createElement('p');teaches.className='card-teaches';teaches.textContent=t.teaches;
@@ -383,7 +400,7 @@ function drawMap(){
   cache.at=now;cache.id=p.id;cache.level=level;
   const c=$('minimap'),ctx=c.getContext('2d'),meta=floorMeta(level);ctx.fillStyle=level===-4?'#2b3836':'#c9d2c2';ctx.fillRect(0,0,184,184);const scale=3.8,ox=p.x-92/scale,oy=p.y-92/scale,px=x=>(x-ox)*scale,py=y=>(y-oy)*scale;
   cache.span??=document.querySelector('.map-heading span');
-  const nextTitle=`本层路线 · ${meta.code} ${meta.name}`;
+  const nextTitle=document.documentElement?.dataset?.touchMode==='1'?`${meta.code} ${meta.name}`:`本层路线 · ${meta.code} ${meta.name}`;
   if(cache.span&&nextTitle!==cache.title){cache.title=nextTitle;cache.span.textContent=nextTitle;}
   const bounds=state.space?.arenaBounds;
   if(bounds){
@@ -1383,7 +1400,7 @@ function finalizeBootSplash() {
   }
 }
 
-if ((typeof toyMode === 'undefined' || !toyMode) && !globalThis.window?.toy && typeof navigator !== 'undefined' && /BiliApp|MicroMessenger/i.test(navigator.userAgent || '')) {
+if ((typeof toyMode === 'undefined' || !toyMode) && globalThis.document?.documentElement?.dataset?.toyMode !== '1' && !globalThis.window?.__ASHWOOD_TOY_MODE__ && !globalThis.window?.toy && typeof navigator !== 'undefined' && /BiliApp|MicroMessenger/i.test(navigator.userAgent || '')) {
   const notice = $('webviewNotice');
   if (notice) {
     const key = 'ashwood.webviewNotice.dismissed';

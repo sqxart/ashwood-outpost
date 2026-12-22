@@ -30,7 +30,7 @@ export function createInput({canvas,view,action,changed,intent=()=>{}}){
         const v=view();if(v.paused||v.tacticalPaused||!v.inWorld)return;
         if(name==='attack-start'){
           virtualAttackHeld=true;attackHeld=true;suspendUntilDashEnd=false;input.attack=true;
-          intent();action('attack',payload??virtualTarget??input.pointer);
+          intent();changed();action('attack',payload??virtualTarget??input.pointer);
         }else{
           if(attackHeld){suspendUntilDashEnd=true;input.attack=false;}
           intent();action('dash',payload??input.axes());

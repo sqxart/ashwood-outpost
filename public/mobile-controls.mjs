@@ -104,6 +104,31 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
   const CD_CUT_FLASH_MS = 260;
   const CD_CUT_POP_MS = 560;
   const MANA_DENY_MS = 180;
+  const PRESS_PULSE_MS = 260;
+  const pulseTimers = new WeakMap();
+  const haptic = (ms = 10) => {
+    try { win?.navigator?.vibrate?.(ms); } catch {}
+  };
+  const triggerBtnPulse = (btn, cls = 'is-touch-pulse', ms = PRESS_PULSE_MS) => {
+    if (!btn?.classList) return;
+    const prev = pulseTimers.get(btn);
+    if (prev != null) stopTimer(prev);
+    btn.classList.toggle(cls, false);
+    void btn.offsetWidth;
+    btn.classList.toggle(cls, true);
+    const id = getTimerFn()(() => {
+      pulseTimers.delete(btn);
+      btn.classList.toggle(cls, false);
+    }, ms);
+    id?.unref?.();
+    pulseTimers.set(btn, id);
+  };
+  const emitDoc = (type, detail) => {
+    try {
+      const EventCtor = win?.CustomEvent ?? globalThis.CustomEvent;
+      if (typeof EventCtor === 'function') doc?.dispatchEvent?.(new EventCtor(type, { detail }));
+    } catch {}
+  };
   const getTimerFn = () => (typeof win.setTimeout === 'function' ? win.setTimeout.bind(win) : setTimeout);
   const stopTimer = id => { if (id != null) (win.clearTimeout?.(id) ?? clearTimeout(id)); };
   const setCss = (el, key, value) => {
@@ -271,6 +296,7 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
     base.style.left = `${clamp(e.clientX - box.left, half, box.width - half)}px`;
     base.style.top = `${clamp(e.clientY - box.top, half, box.height - half)}px`;
     base.classList.add('is-active');
+    emitDoc('ashwood:touch-action-activity', { source: 'joystick' });
   });
   on(zone, 'pointermove', e => {
     if (joystick?.id !== e.pointerId) return;
@@ -287,20 +313,47 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
   function endAttack() {
     if (attacker === null) return;
     attacker = null;
+    attack.classList?.remove?.('is-holding');
     input.setVirtualTarget(null);
     input.triggerAction('attack-end');
+    emitDoc('ashwood:mobile-attack-hold', { active: false });
   }
   on(attack, 'pointerdown', e => {
     if (attacker !== null || !playable() || e.button !== 0) return;
     capture(attack, e); attacker = e.pointerId;
-    input.triggerAction('attack-start', lockTarget());
+    const target = lockTarget();
+    attack.classList?.add?.('is-holding');
+    triggerBtnPulse(attack, 'is-strike-pulse', 240);
+    haptic(10);
+    input.triggerAction('attack-start', target);
+    emitDoc('ashwood:touch-action-activity', { source: 'attack' });
+    emitDoc('ashwood:mobile-attack-hold', { active: true, resolveTarget: lockTarget });
   });
   on(dash, 'pointerdown', e => {
     if (!playable() || e.button !== 0) return;
-    capture(dash, e); lockTarget(); input.triggerAction('dash');
+    capture(dash, e);
+    const state = getState(), p = movement?.position ?? state?.world;
+    if ((p?.dashCharges ?? 2) <= 0 && (p?.dashRechargeAt ?? 0) > (movement?.combatTime ?? state?.time ?? 0)) {
+      triggerBtnPulse(dash, 'is-dash-empty', 220);
+      haptic(18);
+      return;
+    }
+    lockTarget();
+    triggerBtnPulse(dash, 'is-touch-pulse', 260);
+    haptic(12);
+    input.triggerAction('dash');
+    emitDoc('ashwood:touch-action-activity', { source: 'dash' });
+    emitDoc('ashwood:mobile-dash', { holding: attacker !== null });
     if (attacker === null) input.setVirtualTarget(null);
   });
-  on(interact, 'click', () => { if (playable() && !get('interaction').hidden) get('activateButton').click(); });
+  on(interact, 'click', () => {
+    if (playable() && !get('interaction').hidden) {
+      triggerBtnPulse(interact, 'is-touch-pulse', 240);
+      haptic(10);
+      emitDoc('ashwood:touch-action-activity', { source: 'interact' });
+      get('activateButton').click();
+    }
+  });
   on(wheel, 'contextmenu', e => e.preventDefault());
   on(borrowedButton, 'pointerdown', e => {
     if (!playable() || borrowedButton.disabled || e.button !== 0) return;
@@ -310,6 +363,9 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
       return;
     }
     e.preventDefault(); capture(borrowedButton, e);
+    triggerBtnPulse(borrowedButton, 'is-cast-pulse', 280);
+    haptic(12);
+    emitDoc('ashwood:touch-action-activity', { source: 'borrowed' });
     const target = findSmartTarget(getState(), origin(), { maxRange: 15, includeMechanisms: true });
     castSlot('borrowed', false, target);
   });
@@ -340,6 +396,8 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
     cancel.hidden = vector.hidden = true;
     if (result && !result.cancelled) {
       const target = result.isAiming ? result.target : findSmartTarget(getState(), origin(), { maxRange: 15, includeMechanisms: true });
+      triggerBtnPulse(button, 'is-cast-pulse', 280);
+      haptic(12);
       castSlot(slot, now() - start >= OVERCHARGE_MS, target);
     }
   }
@@ -352,10 +410,11 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
       return;
     }
     capture(button, e);
+    emitDoc('ashwood:touch-action-activity', { source: 'skill' });
     const slot = button.dataset.slot, key = `mobile-${slot}`;
     skill = { slot, key, button, id: e.pointerId, x: e.clientX, y: e.clientY, start: now() };
     beginCharge(key, slot); button.classList.add('is-charging');
-    skill.timer = win.setTimeout(() => button.classList.add('is-overcharged-ready'), OVERCHARGE_MS);
+    skill.timer = win.setTimeout(() => { button.classList.add('is-overcharged-ready'); haptic(16); }, OVERCHARGE_MS);
     const box = root.getBoundingClientRect();
     vector.style.left = `${e.clientX - box.left}px`; vector.style.top = `${e.clientY - box.top}px`;
   });
@@ -485,6 +544,9 @@ export function mountMobileControls({ doc, win, canvas, input, movement, getStat
   on(doc, 'pointerdown', e => {
     if (e.pointerType === 'touch' && !touchMode) setTouchMode(true);
   }, { capture: true, passive: true });
+  on(doc, 'ashwood:mobile-strike-pulse', () => {
+    triggerBtnPulse(attack, 'is-strike-pulse', 220);
+  });
   setTouchMode(detectTouchCapability(win));
   return { sync, setTouchMode,
     getDebugState: () => ({ touchMode, visible: !root.hidden, joystickId: joystick?.id ?? null,

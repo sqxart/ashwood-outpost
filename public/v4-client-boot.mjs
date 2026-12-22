@@ -425,6 +425,7 @@ export function mountV4Client({
   const lastLocalCastBySlot = new Map();
   let meleePointerId;
   let meleeHold = false, meleeDashPaused = false, meleeDashUntilMs = 0;
+  let mobileTargetResolver = null;
   let meleeNextReadyAt = 0, meleeLastTriggeredMs = -Infinity, meleeComboStep = 0, meleeComboUntilMs = 0;
   let meleeRafId = 0, handledFirstSlashAnim = null;
   let lastLocalHitMs = -Infinity, lastLocalDashMs = -Infinity, lastLocalInteractMs = -Infinity;
@@ -576,7 +577,7 @@ export function mountV4Client({
     const afterDash = (w.dashStrikeUntil ?? 0) > 0 && w.dashStrikeUntil >= time;
     const srvCd = w.cooldowns?.melee ?? p?.cooldowns?.melee ?? 0;
     if (!afterDash && now - meleeLastTriggeredMs > 900 && srvCd > time + 0.04) return;
-    const target = resolveWorldAimTarget(snap, scene.meleeAim);
+    const target = mobileTargetResolver ? mobileTargetResolver() : resolveWorldAimTarget(snap, scene.meleeAim);
     if (!target) return;
     const weapon = p?.weapon || w.weapon || 'balanced';
     const cfg = weaponCatalog?.[weapon] || weaponCatalog?.balanced || { arcDeg: 105, range: 2.75, cooldown: 0.32 };
@@ -598,6 +599,9 @@ export function mountV4Client({
     meleeComboUntilMs = now + 1250;
     meleeNextReadyAt = now + meleeCooldownMs(snap);
     predictHeldMelee(w,target);
+    if (mobileTargetResolver) {
+      try { doc?.dispatchEvent?.(new Event('ashwood:mobile-strike-pulse')); } catch {}
+    }
   }
 
   function scheduleMeleeHoldTick() {
@@ -615,6 +619,7 @@ export function mountV4Client({
     meleePointerId = undefined;
     meleeHold = false;
     meleeDashPaused = false;
+    mobileTargetResolver = null;
     if (meleeRafId && typeof globalThis.cancelAnimationFrame === 'function') {
       globalThis.cancelAnimationFrame(meleeRafId);
       meleeRafId = 0;
@@ -2204,8 +2209,99 @@ export function mountV4Client({
   }
   const worldCanvas = get('worldCanvas');
   const researchRequest = get('researchRequest');
+  const handleMobileAttackHold = event => {
+    const detail = event?.detail;
+    if (!detail?.active) {
+      if (mobileTargetResolver) stopMeleeHold();
+      return;
+    }
+    const snap = currentSnapshot ?? getState?.();
+    if (!snap || snap.location !== 'world' || !snap.world || snap.world.paused || snap.world.tacticalPaused || blocksCombat() || snap.combat?.defeated) return;
+    mobileTargetResolver = typeof detail.resolveTarget === 'function' ? detail.resolveTarget : null;
+    meleeHold = true;
+    meleeDashPaused = false;
+    const now = performance.now();
+    meleeLastTriggeredMs = now;
+    meleeComboStep = ((snap.combat?.player?.comboUntil ?? 0) > (snap.time ?? 0) ? (snap.combat?.player?.comboStep || 0) : 0) % 3 + 1;
+    meleeComboUntilMs = now + 1250;
+    meleeNextReadyAt = now + meleeCooldownMs(snap);
+    scheduleMeleeHoldTick();
+  };
+  const handleMobileDash = event => {
+    if (!event?.detail?.holding && !meleeHold) return;
+    meleeDashPaused = true;
+    meleeDashUntilMs = performance.now() + 190;
+    meleeNextReadyAt = 0;
+    meleeComboUntilMs = Math.max(meleeComboUntilMs, performance.now() + 1450);
+  };
+  const handleSkipTrialsRequest = () => {
+    const snap = currentSnapshot ?? getState?.();
+    const needsUnlock = !snap?.profile || (snap.profile.tier ?? 0) < 3 || !snap.profile.sparkAwakened || !snap.profile.windAwakened
+      || ['T1', 'T2', 'T3', 'T4', 'T5'].some(id => !snap.profile.trials?.[id]?.cleared);
+    if (!needsUnlock) {
+      tutorial?.skip?.();
+      showEvent?.('当前已解锁全部教学与玩法。');
+      return;
+    }
+    openSkipTrialsModal({
+      completeSkip: () => tutorial?.skip?.(),
+      dismissOnly: () => tutorial?.skip?.(),
+    }, false);
+  };
+  let skipDialog = null;
+  function openSkipTrialsModal(callbacks, showDismissOption = true) {
+    if (!doc?.body || typeof doc.createElement !== 'function') {
+      callbacks?.dismissOnly?.();
+      return;
+    }
+    if (!skipDialog) {
+      skipDialog = doc.createElement('dialog');
+      skipDialog.id = 'skipTrialsDialog';
+      skipDialog.className = 'v4-skip-dialog';
+      const title = doc.createElement('h3');
+      title.textContent = '跳过教学 · 解锁全部玩法';
+      const body = doc.createElement('p');
+      body.textContent = '一键完成 T1–T5 试炼，立刻开放法术工坊全模式、Q/E 法术槽、随机区域行动、深渊螺旋与持久世界。';
+      const actions = doc.createElement('div');
+      actions.className = 'v4-skip-actions';
+      const confirmBtn = doc.createElement('button');
+      confirmBtn.type = 'button';
+      confirmBtn.id = 'skipTrialsConfirmBtn';
+      confirmBtn.className = 'primary';
+      confirmBtn.textContent = '一键解锁全部玩法';
+      const dismissBtn = doc.createElement('button');
+      dismissBtn.type = 'button';
+      dismissBtn.id = 'skipTrialsDismissBtn';
+      dismissBtn.textContent = '仅隐藏引导';
+      const cancelBtn = doc.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.id = 'skipTrialsCancelBtn';
+      cancelBtn.textContent = '取消';
+      actions.append(confirmBtn, dismissBtn, cancelBtn);
+      skipDialog.append(title, body, actions);
+      doc.body.append(skipDialog);
+      cancelBtn.onclick = () => skipDialog.close?.();
+      confirmBtn.onclick = () => {
+        skipDialog.close?.();
+        skipDialog._cb?.completeSkip?.();
+        void perform('skip-trials', { returnCamp: true }).then(() => {
+          showEvent?.('已跳过教学试炼，开放全部玩法与魔法槽位。');
+        });
+      };
+      dismissBtn.onclick = () => {
+        skipDialog.close?.();
+        skipDialog._cb?.dismissOnly?.();
+      };
+    }
+    skipDialog._cb = callbacks;
+    const dismissBtn = skipDialog.querySelector?.('#skipTrialsDismissBtn');
+    if (dismissBtn) dismissBtn.hidden = !showDismissOption;
+    if (typeof skipDialog.showModal === 'function') skipDialog.showModal();
+    else skipDialog.setAttribute?.('open', '');
+  }
   tutorial = mountOnboardingTutorial({
     doc, worldTop: top, isWorkshopVisible, showWorkshopToast,
+    onSkipRequest: callbacks => openSkipTrialsModal(callbacks, true),
     // 原 HUD 会在本次更新末尾刷新战斗消息，教学收尾提示随后显示。
     showEvent: message => queueMicrotask(() => showEvent?.(message)),
     readAxes: () => worldCanvas?.readMovementAxes?.(),
@@ -2224,6 +2320,9 @@ export function mountV4Client({
   doc.addEventListener?.('ashwood:workshop-export-share', handleExportShare);
   doc.addEventListener?.('ashwood:workshop-enter-range', handleEnterRange);
   doc.addEventListener?.('ashwood:workshop-collect-codex', handleCollectCodex);
+  doc.addEventListener?.('ashwood:mobile-attack-hold', handleMobileAttackHold);
+  doc.addEventListener?.('ashwood:mobile-dash', handleMobileDash);
+  doc.addEventListener?.('ashwood:skip-trials-request', handleSkipTrialsRequest);
   doc.addEventListener?.('keyup', handleKeyUp);
   doc.addEventListener?.('visibilitychange', handleVisibilityChange);
   worldCanvas?.addEventListener?.('pointerdown', handleCanvasCapturePointerDown, true);
@@ -2307,6 +2406,10 @@ export function mountV4Client({
       doc.removeEventListener?.('ashwood:workshop-export-share', handleExportShare);
       doc.removeEventListener?.('ashwood:workshop-enter-range', handleEnterRange);
       doc.removeEventListener?.('ashwood:workshop-collect-codex', handleCollectCodex);
+  doc.removeEventListener?.('ashwood:mobile-attack-hold', handleMobileAttackHold);
+  doc.removeEventListener?.('ashwood:mobile-dash', handleMobileDash);
+  doc.removeEventListener?.('ashwood:skip-trials-request', handleSkipTrialsRequest);
+  skipDialog?.remove?.();
       doc.removeEventListener?.('keyup', handleKeyUp);
       doc.removeEventListener?.('visibilitychange', handleVisibilityChange);
       worldCanvas?.removeEventListener?.('pointerdown', handleCanvasCapturePointerDown, true);

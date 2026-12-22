@@ -190,7 +190,7 @@ export function createTrialGuide({ doc = globalThis.document, onAdoptManual, onT
     bar.classList?.toggle?.('is-collapsed', collapsed);
     banner?.classList?.toggle?.('is-collapsed', collapsed);
     toggle.setAttribute('aria-expanded', String(!collapsed));
-    toggle.textContent = collapsed ? '展开指引 ▾' : '收起 ▴';
+    toggle.textContent = collapsed ? (isTouch() ? '攻略图解 ▾' : '展开指引 ▾') : '收起 ▴';
     if (persist) {
       try {
         globalThis.localStorage?.setItem('ashwood.trialGuideCollapsed', collapsed ? '1' : '0');
@@ -367,9 +367,10 @@ export function createTrialGuide({ doc = globalThis.document, onAdoptManual, onT
     }
     applyCollapsed(false);
     currentId = id;
+    let cleared = false;
     if (clearBanner) {
       const m = snapshot.mission;
-      const cleared = Boolean(inWorld && guide && (m?.completed || ((m?.need ?? 0) > 0 && (m?.restored?.length ?? 0) >= m.need)));
+      cleared = Boolean(inWorld && guide && (m?.completed || ((m?.need ?? 0) > 0 && (m?.restored?.length ?? 0) >= m.need)));
       clearBanner.hidden = !cleared;
       if (clearReturnBtn) {
         const retText = touch ? '返回营地' : '返回营地 [M]';
@@ -388,6 +389,7 @@ export function createTrialGuide({ doc = globalThis.document, onAdoptManual, onT
         clearedSignature = null;
       }
     }
+    if (touch && cleared && bar) bar.hidden = true;
     const borrowed = snapshot.combat?.player?.borrowed;
     const remaining = Math.ceil(borrowed?.until - snapshot.time);
     const active = inWorld && remaining > 0;

@@ -51,6 +51,10 @@ export function createOnboardingState(saved = {}) {
     previous = snapshot;
     if (!snapshot || step === 'complete' || step === 'skipped') return result();
     const { location, profile, world, combat, library, mission } = snapshot;
+    if (!replay && (profile?.trials?.T1?.skipped || profile?.trials?.T5?.skipped)) {
+      enter('skipped');
+      return result();
+    }
     const cleared = profile?.trials?.T1?.cleared === true;
     const sameVisit = world && prev?.location === 'world' && prev.world?.id === world.id
       && prev.movement?.epoch === snapshot.movement?.epoch && prev.mission?.id === mission?.id
@@ -162,7 +166,7 @@ function saveRecord(storage, record) {
 }
 
 /** 探索时使用世界顶部布局，在据点和工坊使用独立浮层。 */
-export function mountOnboardingTutorial({ doc, worldTop, storage, showEvent, showWorkshopToast, isBlocked, isWorkshopVisible, readAxes }) {
+export function mountOnboardingTutorial({ doc, worldTop, storage, showEvent, showWorkshopToast, isBlocked, isWorkshopVisible, readAxes, onSkipRequest }) {
   const isTouch = () => doc?.documentElement?.dataset?.touchMode === '1';
   const make = (tag, text = '') => {
     const el = doc.createElement(tag);
@@ -185,13 +189,27 @@ export function mountOnboardingTutorial({ doc, worldTop, storage, showEvent, sho
   const title = make('strong');
   const skip = make('button', '跳过教学');
   skip.type = 'button';
+  const collapseBtn = make('button', '收起');
+  collapseBtn.type = 'button';
+  collapseBtn.className = 'onboarding-collapse-btn';
+  collapseBtn.setAttribute('aria-label', '收起引导提示');
+  collapseBtn.setAttribute('aria-expanded', 'true');
   const instruction = make('p');
   instruction.setAttribute('aria-live', 'polite');
-  head.append(title, skip);
+  head.append(title, skip, collapseBtn);
   card.append(head, instruction);
   const machine = createOnboardingState(loadRecord(storage));
-  let state = machine.result(), snapshot, lastText, lastWorkshop, lastTouchMode, disposed = false;
+  let state = machine.result(), snapshot, lastText, lastWorkshop, lastTouchMode, disposed = false, collapsed = false;
   let spotlighted = new Set();
+  function applyCollapsed() {
+    card.classList?.toggle?.('is-collapsed', collapsed);
+    collapseBtn.setAttribute?.('aria-expanded', String(!collapsed));
+    collapseBtn.textContent = collapsed ? '展开' : '收起';
+  }
+  collapseBtn.onclick = () => {
+    collapsed = !collapsed;
+    applyCollapsed();
+  };
 
   function setSpotlight(elements) {
     const next = new Set(elements.filter(Boolean));
@@ -338,14 +356,25 @@ export function mountOnboardingTutorial({ doc, worldTop, storage, showEvent, sho
     if (snapshot) sync(snapshot);
   };
   skip.onclick = () => {
+    const completeSkip = () => {
+      state = machine.skip();
+      saveRecord(storage, state);
+      render();
+    };
+    if (typeof onSkipRequest === 'function') {
+      onSkipRequest({ dismissOnly: completeSkip, completeSkip });
+      return;
+    }
+    completeSkip();
+  };
+  return { sync, visibility: () => render(false), refresh: () => render(), skip() {
     state = machine.skip();
     saveRecord(storage, state);
     render();
-  };
-  return { sync, visibility: () => render(false), refresh: () => render(), dispose() {
+  }, dispose() {
     disposed = true;
     setSpotlight([]);
-    replay.onclick = skip.onclick = null;
+    replay.onclick = skip.onclick = collapseBtn.onclick = null;
     replay.remove();
     card.remove();
   } };

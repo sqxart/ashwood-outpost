@@ -204,6 +204,46 @@ export class Profile {
     return { first, reward, tierUp };
   }
 
+  /** 一键跳过五阶教学试炼：幂等标记 T1–T5 完成、唤醒火种与风共鸣并晋升 Tier 3，仅补发未通关层首通基础奖励。 */
+  skipTrials() {
+    const ids = ['T1', 'T2', 'T3', 'T4', 'T5'];
+    const pending = ids.filter(id => !this.state.trials?.[id]?.cleared);
+    const needAwaken = !this.state.sparkAwakened || !this.state.windAwakened || this.state.tier < 3;
+    if (!pending.length && !needAwaken) {
+      return { skipped: [], alreadyUnlocked: true, reward: { rp: 0, salvage: 0 } };
+    }
+    const base = pending.reduce((sum, id) => {
+      const r = ECONOMY.rewards.trialFirstClear[id] || {};
+      sum.rp += r.rp || 0;
+      sum.salvage += r.salvage || 0;
+      return sum;
+    }, { rp: 0, salvage: 0 });
+    const { reward } = this.rewardCredit(base, '一键跳过教学');
+    const note = pending.length
+      ? `一键跳过教学试炼（${pending.join('、')}），开放全部玩法`
+      : '一键补齐教学权限，开放全部玩法';
+    const nowIso = new Date().toISOString();
+    this.change('skip-trials', note, s => {
+      s.sparkAwakened = true;
+      s.windAwakened = true;
+      s.tier = Math.max(s.tier ?? 0, 3);
+      s.trials ??= {};
+      for (const id of pending) {
+        const record = s.trials[id] || {};
+        s.trials[id] = {
+          ...record,
+          cleared: true,
+          clears: record.clears || 0,
+          skipped: true,
+          firstClearAt: record.firstClearAt || nowIso,
+        };
+      }
+      s.researchPoints += reward.rp;
+      s.salvage += reward.salvage;
+    }, reward.rp, reward.salvage);
+    return { skipped: pending, alreadyUnlocked: false, reward };
+  }
+
   /** 记录一次区域行动的结果（完成或中途撤离）。 */
   recordRaid({ nodes, success, full }) {
     this.change('raid', `区域行动${success ? '完成' : '撤离'}：恢复 ${nodes} 个节点`, s => {

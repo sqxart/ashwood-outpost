@@ -252,6 +252,11 @@ export function createLocalSimEngine(deps, options = {}) {
       case 'equip-chip': game.equipChip(data.slot, data.id ?? data.skillId ?? null); break;
       case 'delete-skill': game.deleteSkill(data.id); break;
       case 'adopt-manual': game.adoptTrialManual(data.manualId); break;
+      case 'skip-trials': {
+        const result = game.skipTrials({ returnCamp: data?.returnCamp !== false });
+        body = { ok: true, ...result, research };
+        break;
+      }
       case 'abyss-boon': {
         const chosen = game.chooseAbyssBoon(data?.boonId);
         body = { ok: true, chosen, mission: game.snapshot().mission, research };

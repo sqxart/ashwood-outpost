@@ -151,7 +151,7 @@ async function body(req) {
   for await (const part of req) { size+=part.length;if(size>32768)throw new Error('请求过大');chunks.push(part); }
   return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
 }
-const gamePosts = new Set(['create','delete-world','enter','camp','pause','input','attack','dash','research','research-resume','research-cancel','research-adopt','adopt-manual','research-dismiss','forge-blueprint','upgrade','weapon','difficulty','cast','equip','unequip','equip-chip','companion-kind','delete-skill','activate','save','station-revert','relic-choose','relic-equip','relic-set','abyss-boon','abyss-boon-reroll','overclock','spell-share','event-choice','trial-range','trial-spell']);
+const gamePosts = new Set(['create','delete-world','enter','camp','pause','input','attack','dash','research','research-resume','research-cancel','research-adopt','adopt-manual','research-dismiss','forge-blueprint','upgrade','weapon','difficulty','cast','equip','unequip','equip-chip','companion-kind','delete-skill','activate','save','station-revert','relic-choose','relic-equip','relic-set','abyss-boon','abyss-boon-reroll','overclock','spell-share','event-choice','trial-range','trial-spell','skip-trials']);
 const sessionPosts = new Set(['export','revoke-export','vip']);
 const values = value => (value || '').split(/[\s,]+/).filter(Boolean);
 function hosts() {
@@ -175,6 +175,7 @@ const campActions = new Map([
   ['equip-chip', (game, data) => game.equipChip(data.slot,data.id??data.skillId??null)],
   ['delete-skill', (game, data) => game.deleteSkill(data.id)],
   ['adopt-manual', (game, data) => game.adoptTrialManual(data.manualId)],
+  ['skip-trials', (game, data) => game.skipTrials({ returnCamp: data?.returnCamp !== false })],
   ['delete-world', (game, data) => game.deleteWorld(data.id)],
   ['upgrade', (game, data) => game.upgrade(data.key)],
   ['difficulty', (game, data) => game.setDifficulty(data.key || data.difficulty)],

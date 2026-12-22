@@ -229,6 +229,7 @@ export function mountToyBridge({ win = globalThis.window, doc = globalThis.docum
   let disposed = false, immersive = false, switching = false, frame, stateRevision = 0;
   if (phaseA) {
     root.dataset.toyMode = '1';
+    root.dataset.toyHost = /BiliApp/i.test(win?.navigator?.userAgent || '') ? 'app' : 'web';
     for (const id of ['reviewLink', 'sessionPanel', 'webviewNotice', 'researchCapsule', 'raidBlueprintPrompt',
       'forgeBlueprintBtn', 'worldBlueprintPrompt', 'byokPanel', 'modelStats']) {
       const node = get(id);

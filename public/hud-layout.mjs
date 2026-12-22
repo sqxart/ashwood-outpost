@@ -89,6 +89,10 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
   let minimal = readPref('ashwood.minimalHud', false);
   let locationDetailsOpen = false;
   let mapDrawerOpen = false;
+  let mapCollapsed = false;
+  let menuExpanded = false;
+  let menuAutoCollapseTimer = null;
+  const MENU_IDLE_MS = 6000;
 
   let combatDock, statusRow, vitalsRow, actionRow, debuffHud;
   let debuffSignature;
@@ -97,10 +101,13 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
   let lastDockHeight = null;
   let dockMeasured = false;
   let prevStatusHidden = null;
-  let quickBar, minimalBtn, quickWorkshopBtn, quickHelpBtn, quickCampBtn;
+  let quickBar, menuToggleBtn, minimalBtn, quickWorkshopBtn, quickHelpBtn, quickCampBtn, quickSkipBtn, drawerSaveBtn;
   let locationPanel, locationDetailBtn;
-  let mapPanel, mapToolsBtn, mapDrawer;
+  let mapPanel, mapHeading, mapToolsBtn, mapDrawer;
   let helpKeyRow;
+  let campSaveBtn;
+  const cleanups = [];
+  const win = doc?.defaultView ?? globalThis.window;
 
   const researchCapsule = get('researchCapsule');
   const relicChoiceCapsule = get('relicChoiceCapsule');
@@ -140,10 +147,76 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
     worldHud?.classList?.toggle?.('is-minimal-hud', minimal);
     if (minimalBtn) {
       minimalBtn.setAttribute('aria-pressed', String(minimal));
-      minimalBtn.textContent = minimal ? 'Tab 面板' : 'Tab 极简';
+      const touch = doc?.documentElement?.dataset?.touchMode === '1';
+      minimalBtn.textContent = minimal ? (touch ? '面板' : 'Tab 面板') : (touch ? '极简' : 'Tab 极简');
       minimalBtn.title = minimal ? '恢复完整战术与探索面板 [Tab]' : '隐藏非战斗面板，释放最大视野 [Tab]';
     }
     if (persist) writePref('ashwood.minimalHud', minimal);
+  }
+
+  function clearMenuTimer() {
+    if (menuAutoCollapseTimer != null) {
+      (win?.clearTimeout ?? clearTimeout)(menuAutoCollapseTimer);
+      menuAutoCollapseTimer = null;
+    }
+  }
+  function scheduleMenuAutoCollapse() {
+    clearMenuTimer();
+    if (!menuExpanded) return;
+    if (doc?.documentElement?.dataset?.touchMode !== '1') return;
+    const setT = win?.setTimeout ?? setTimeout;
+    menuAutoCollapseTimer = setT(() => {
+      menuAutoCollapseTimer = null;
+      if (menuExpanded && doc?.documentElement?.dataset?.touchMode === '1') {
+        menuExpanded = false;
+        applyMenuState();
+      }
+    }, MENU_IDLE_MS);
+    menuAutoCollapseTimer?.unref?.();
+  }
+  function applyMenuState() {
+    const touch = doc?.documentElement?.dataset?.touchMode === '1';
+    if (quickBar) {
+      quickBar.classList?.toggle?.('is-menu-collapsed', touch && !menuExpanded);
+      quickBar.classList?.toggle?.('is-menu-expanded', touch && menuExpanded);
+    }
+    if (menuToggleBtn) {
+      menuToggleBtn.hidden = !touch;
+      menuToggleBtn.setAttribute('aria-expanded', String(menuExpanded));
+      menuToggleBtn.textContent = menuExpanded ? '收起' : '☰';
+    }
+    if (quickSkipBtn) {
+      quickSkipBtn.hidden = !touch || !quickSkipBtn.dataset?.needed;
+    }
+    if (!menuExpanded && touch && mapDrawerOpen) {
+      mapDrawerOpen = false;
+      applyMapDrawer();
+    }
+  }
+  function collapseTransientUi() {
+    const touch = doc?.documentElement?.dataset?.touchMode === '1';
+    if (!touch) return;
+    let changed = false;
+    if (menuExpanded) {
+      menuExpanded = false;
+      changed = true;
+    }
+    if (mapDrawerOpen) {
+      mapDrawerOpen = false;
+      applyMapDrawer();
+    }
+    if (changed) applyMenuState();
+    clearMenuTimer();
+    const guideBar = get('trialGuideBar');
+    if (guideBar && !guideBar.hidden && !guideBar.classList?.contains?.('is-collapsed')) {
+      const guideToggle = get('trialGuideToggle');
+      if (guideToggle?.getAttribute?.('aria-expanded') === 'true') triggerClick(guideToggle);
+    }
+  }
+  function applyMapCollapsed() {
+    if (!mapPanel) return;
+    mapPanel.classList?.toggle?.('is-map-collapsed', mapCollapsed);
+    if (mapHeading) mapHeading.setAttribute?.('aria-expanded', String(!mapCollapsed));
   }
 
   function applyLocationDetails() {
@@ -187,30 +260,68 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
 
     // 2. 左上角快捷胶囊栏（替代局内隐藏的页头导航）
     quickBar = make('div', 'v4QuickBar', 'v4-quick-bar');
+    menuToggleBtn = make('button', 'v4MobileMenuToggle', 'v4-quick-btn v4-mobile-menu-toggle', '☰');
+    menuToggleBtn.type = 'button';
+    menuToggleBtn.setAttribute('aria-label', '展开或收起快捷菜单');
+    menuToggleBtn.setAttribute('aria-expanded', 'false');
+    menuToggleBtn.hidden = doc?.documentElement?.dataset?.touchMode !== '1';
+    menuToggleBtn.onclick = () => {
+      menuExpanded = !menuExpanded;
+      applyMenuState();
+      if (menuExpanded) scheduleMenuAutoCollapse();
+      else clearMenuTimer();
+      onTone?.('tab');
+    };
     minimalBtn = make('button', 'v4MinimalToggle', 'v4-quick-btn', 'Tab 极简');
     minimalBtn.type = 'button';
     minimalBtn.onclick = () => {
       toggleMinimal();
+      scheduleMenuAutoCollapse();
       onTone?.('tab');
     };
     quickWorkshopBtn = make('button', 'v4QuickWorkshop', 'v4-quick-btn v4-quick-secondary', 'R 工坊');
     quickWorkshopBtn.type = 'button';
     quickWorkshopBtn.title = '打开前哨法术工坊 [R]';
-    quickWorkshopBtn.onclick = () => triggerClick(get('magicButton'));
+    quickWorkshopBtn.onclick = () => {
+      menuExpanded = false;
+      applyMenuState();
+      clearMenuTimer();
+      triggerClick(get('magicButton'));
+    };
 
     quickHelpBtn = make('button', 'v4QuickHelp', 'v4-quick-btn v4-quick-secondary', 'H 键位');
     quickHelpBtn.type = 'button';
     quickHelpBtn.title = '查看键位与操作说明 [H]';
-    quickHelpBtn.onclick = () => triggerClick(get('helpButton'));
+    quickHelpBtn.onclick = () => {
+      menuExpanded = false;
+      applyMenuState();
+      clearMenuTimer();
+      triggerClick(get('helpButton'));
+    };
+
+    quickSkipBtn = make('button', 'v4QuickSkipTrials', 'v4-quick-btn v4-quick-secondary v4-quick-skip', '跳过教学');
+    quickSkipBtn.type = 'button';
+    quickSkipBtn.hidden = true;
+    quickSkipBtn.title = '跳过五阶教学试炼，开放全部玩法';
+    quickSkipBtn.onclick = () => {
+      menuExpanded = false;
+      applyMenuState();
+      clearMenuTimer();
+      doc?.dispatchEvent?.(new CustomEvent('ashwood:skip-trials-request'));
+    };
 
     quickCampBtn = make('button', 'v4QuickCamp', 'v4-quick-btn v4-quick-primary', 'M 返营');
     quickCampBtn.type = 'button';
     quickCampBtn.title = '返回前哨据点 [M]';
     quickCampBtn.onclick = () => triggerClick(get('campButton'));
 
-    quickBar.append(minimalBtn, quickWorkshopBtn, quickHelpBtn, quickCampBtn);
+    quickBar.append(menuToggleBtn, minimalBtn, quickWorkshopBtn, quickHelpBtn, quickSkipBtn, quickCampBtn);
     worldHud.append(quickBar);
     createdNodes.push(quickBar);
+    applyMenuState();
+    const onTouchActivity = () => collapseTransientUi();
+    doc?.addEventListener?.('ashwood:touch-action-activity', onTouchActivity);
+    cleanups.push(() => doc?.removeEventListener?.('ashwood:touch-action-activity', onTouchActivity));
 
     // 3. 左上位置卡片默认折叠低频信息
     locationPanel = doc.querySelector('.location-panel');
@@ -233,6 +344,23 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
     // 4. 右上小地图面板瘦身：把天色/音量、图例与运行信息收进默认关闭的抽屉
     mapPanel = doc.querySelector('.map-panel');
     if (mapPanel) {
+      mapHeading = mapPanel.querySelector?.('.map-heading') ?? null;
+      if (mapHeading) {
+        mapHeading.setAttribute?.('role', 'button');
+        mapHeading.setAttribute?.('tabindex', '0');
+        mapHeading.setAttribute?.('aria-expanded', 'true');
+        mapHeading.title = '点击展开或收起小地图';
+        const toggleMap = () => {
+          mapCollapsed = !mapCollapsed;
+          applyMapCollapsed();
+          onTone?.('tab');
+        };
+        mapHeading.onclick = toggleMap;
+        mapHeading.onkeydown = e => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault?.(); toggleMap(); }
+        };
+        cleanups.push(() => { mapHeading.onclick = null; mapHeading.onkeydown = null; });
+      }
       relocate(get('floorStack'), mapPanel, mapPanel.firstChild ?? null);
       mapToolsBtn = make('button', 'v4MapToolsToggle', 'v4-panel-mini-btn', '⚙ 环境');
       mapToolsBtn.type = 'button';
@@ -259,7 +387,23 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
       relocate(get('v4EnvBar'), mapDrawer);
       relocate(get('diagnosticsButton'), mapDrawer);
       relocate(get('diagnostics'), mapDrawer);
+      drawerSaveBtn = make('button', 'v4DrawerSaveBtn', 'small v4-drawer-save-btn', '手动同步存档');
+      drawerSaveBtn.type = 'button';
+      drawerSaveBtn.onclick = () => triggerClick(get('saveButton'));
+      mapDrawer.append(drawerSaveBtn);
       applyMapDrawer();
+    }
+    const campSidebar = doc.querySelector?.('.camp-sidebar');
+    if (campSidebar && !get('v4CampSaveBtn')) {
+      campSaveBtn = make('button', 'v4CampSaveBtn', 'v4-camp-save-btn quiet', '↻ 同步');
+      campSaveBtn.type = 'button';
+      campSaveBtn.title = '手动同步存档';
+      campSaveBtn.setAttribute?.('aria-label', '手动同步存档');
+      campSaveBtn.onclick = () => triggerClick(get('saveButton'));
+      const tierHead = campSidebar.querySelector?.('.tier-head');
+      if (tierHead) tierHead.append(campSaveBtn);
+      else campSidebar.append(campSaveBtn);
+      createdNodes.push(campSaveBtn);
     }
 
     const pauseBanner = get('pauseBanner');
@@ -732,6 +876,14 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
     if (quickHelpBtn) quickHelpBtn.textContent = touch ? '说明' : 'H 键位';
     if (quickCampBtn) quickCampBtn.textContent = touch ? '返营' : 'M 返营';
     if (minimalBtn) minimalBtn.textContent = minimal ? (touch ? '面板' : 'Tab 面板') : (touch ? '极简' : 'Tab 极简');
+    if (quickSkipBtn) {
+      const p = snapshot?.profile;
+      const trials = snapshot?.hub?.trials;
+      const needed = Boolean(p && ((p.tier ?? 0) < 3 || !p.sparkAwakened || !p.windAwakened
+        || (Array.isArray(trials) ? trials.some(t => !t.cleared) : ['T1', 'T2', 'T3', 'T4', 'T5'].some(id => !p.trials?.[id]?.cleared))));
+      quickSkipBtn.dataset.needed = needed ? '1' : '';
+    }
+    applyMenuState();
     const wasInWorld = inWorld;
     inWorld = snapshot.location === 'world';
     if (!inWorld) dockMeasured = false;
@@ -795,6 +947,8 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
     get isMinimal() { return minimal; },
     dispose() {
       inWorld = false;
+      clearMenuTimer();
+      for (const fn of cleanups.splice(0)) fn();
       cleanupRasterPrewarm();
       dockObserver?.disconnect();
       clearDockHeight();

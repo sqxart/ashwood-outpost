@@ -147,7 +147,7 @@ export function hubEntries(profile, worlds) {
   const trials = ['T1', 'T2', 'T3', 'T4', 'T5'].map(id => {
     const m = MISSIONS[id], record = profile.trials[id] || {};
     const locked = tier < m.requiresTier ? `需要先通过${MISSIONS['T' + (m.order - 1)].short}` : m.requiresTrial && !profile.trials[m.requiresTrial]?.cleared ? `需要先通过${MISSIONS[m.requiresTrial].short}` : null;
-    return { id, name: m.name, short: m.short, goal: m.goal, teaches: m.teaches, grantsTier: m.grantsTier, cleared: Boolean(record.cleared), clears: record.clears || 0, legacy: Boolean(record.legacy), locked };
+    return { id, name: m.name, short: m.short, goal: m.goal, teaches: m.teaches, grantsTier: m.grantsTier, cleared: Boolean(record.cleared), skipped: Boolean(record.skipped), clears: record.clears || 0, legacy: Boolean(record.legacy), locked };
   });
   const progress = profile.raid ?? {};
   const count = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;

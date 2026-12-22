@@ -1578,6 +1578,31 @@ export class StreamingWorld {
   }
   /** 切换剑种，立即同步实战角色并保存档案。 */
   setWeapon(weapon){this.profile.setWeapon(weapon);if(this.runtime){this.runtime.player.weapon=weapon;this.save();}this.message='已切换剑种。';}
+  /** 一键完成教学试炼、补齐空槽默认魔法并按需返回营地。 */
+  skipTrials({ returnCamp = true } = {}) {
+    const result = this.profile.skipTrials();
+    const equipped = this.profile.state.equipped || {};
+    const used = new Set(Object.values(equipped).filter(Boolean));
+    const pool = (this.library || []).filter(skill => skill?.id && !used.has(skill.id));
+    for (const slot of ['q', 'e']) {
+      if (!equipped[slot] && pool.length) {
+        const pick = pool.shift();
+        this.profile.setEquipped(slot, pick.id);
+        used.add(pick.id);
+      }
+    }
+    if (returnCamp && this.runtime?.mission?.kind === 'trial') {
+      this.camp();
+    } else {
+      if (this.runtime) this.runtime.player.tier = Math.max(this.runtime.player.tier ?? 0, this.profile.state.tier);
+      this.save();
+    }
+    this.epoch++;
+    this.message = result.alreadyUnlocked
+      ? '全部教学与玩法已解锁。'
+      : '已跳过教学试炼，开放法术工坊、随机区域行动、深渊螺旋与持久世界。';
+    return result;
+  }
   setCompanionKind(kind){
     const cfg=this.profile.setCompanionKind(kind);
     if(this.runtime){
