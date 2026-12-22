@@ -297,7 +297,7 @@ test('toy-spell-forge Mock toy.llmChat 全分支：成功、1次自修、2轮止
     toyMode: true,
     trialSpell: async spell => {
       trialCount++;
-      if (trialCount === 1) return { ok: false, errorSummary: '未产生有效伤害' };
+      if (!spell.source.includes("type:'beam'")) return { ok: false, errorSummary: '未产生有效伤害' };
       return { ok: true, passed: true, entry: { ...spell, id: 'gen-1' } };
     },
   });
@@ -629,4 +629,61 @@ test('V5.5 确定性安全规整壳救活 8 类高频真机失败并通过分享
     });
     assert.equal(restore.passed, true, `${item.name} 回放恢复应 100% 一致，实际报错：${(restore.errors || []).join('；')}`);
   }
+});
+
+test('V5.6 线上实测抓获的 3 条失败原稿 + 纯护盾法术 0 Token 救活回归', async () => {
+  const { healSpellCandidate, formatForgeErrorReason, wrapStepWithSafeClamps } = await import('../public/toy-spell-forge.mjs');
+  const { runWorkshopRangeTrial, trialAbility } = await import('../trial.mjs');
+  const { encodeSpellShareCode } = await import('../src/spell-share.mjs');
+
+  // 1. 三刃霜爆：burst 对象字面量把 ':' 误写为 '=' (x=h.x,y=h.y)
+  const badSyntaxSpell = {
+    spaceVersion: 2, tier: 2, name: '三刃霜爆', description: '朝前方射出三道冰刃并爆炸。',
+    element: 'ice', manaCost: 48, cooldown: 8, duration: 4,
+    source: "function step(view,event,memory){const ops=[];if(event.type==='cast'){const a=view.aim;ops.push({type:'projectile',tag:'i1',dx:a.x*0.5,dy:a.y*0.5,vx:a.x*8,vy:a.y*8,damage:7,life:3,radius:0.2,element:'ice',pierce:true});}else if(event.type==='impact'&&!memory.done){const h=event.hits&&event.hits[0];if(h){ops.push({type:'burst',x=h.x,y=h.y,radius:1.5,damage:9,element:'ice',impulse:-0.3});memory={done:true};ops.push({type:'end'});}}return {ops,memory};}",
+  };
+  assert.equal(formatForgeErrorReason("expecting '}'", 'invalid_output'), '脚本语法错误');
+  const fixedSyntax = healSpellCandidate(badSyntaxSpell, "expecting '}'", 2);
+  assert.equal(fixedSyntax?.kind, 'syntax_assign');
+  const normSyntax = normalizeSharedSpell(fixedSyntax.candidate);
+  assert.ok(encodeSpellShareCode(normSyntax).startsWith('AW1:'));
+  assert.equal(runWorkshopRangeTrial(normSyntax, { tier: 2 }).ok, true);
+
+  // 2. 雷涡护心：field 漏加 view.hero (tx = a.x*3, ty = a.y*3)
+  const relFieldSpell = {
+    spaceVersion: 2, tier: 2, name: '雷涡护心', description: '雷电旋涡吸引敌人并套盾。',
+    element: 'lightning', manaCost: 36, cooldown: 6, duration: 4,
+    source: "function step(view,event,memory){const ops=[];if(event.type==='cast'){const a=view.aim;const tx=a.x*3,ty=a.y*3;ops.push({type:'field',tag:'l1',x:tx,y:ty,radius:2.5,damage:2,duration:3.5,pull:2.5,element:'lightning'});ops.push({type:'shield',amount:12,duration:4});}return {ops,memory};}",
+  };
+  const normField = normalizeSharedSpell({ ...relFieldSpell, source: wrapStepWithSafeClamps(relFieldSpell.source, { tier: 2 }) });
+  assert.ok(encodeSpellShareCode(normField).startsWith('AW1:'));
+  const fieldTrial = runWorkshopRangeTrial(normField, { tier: 2 });
+  assert.equal(fieldTrial.ok, true, (fieldTrial.errors || []).join('；'));
+  assert.ok(fieldTrial.summary.totalDamage > 0, `雷涡护心还原世界坐标后应造成伤害，实际：${fieldTrial.summary.totalDamage}`);
+  assert.ok(fieldTrial.metrics.maxHeroShield >= 12, `应记录峰值护盾，实际：${fieldTrial.metrics.maxHeroShield}`);
+
+  // 3. 霜凛贯星：beam 使用相对坐标 (0,0 -> a*16)
+  const relBeamSpell = {
+    spaceVersion: 2, tier: 2, name: '霜凛贯星', description: '冰霜激光贯穿减速敌人。',
+    element: 'ice', manaCost: 36, cooldown: 6, duration: 3,
+    source: "function step(view,event,memory){const ops=[];if(event.type==='cast'){const a=view.aim;ops.push({type:'beam',x1:0,y1:0,x2:a.x*16,y2:a.y*16,width:0.3,damage:8,push:-0.5,element:'ice'});}return {ops,memory};}",
+  };
+  const normBeam = normalizeSharedSpell({ ...relBeamSpell, source: wrapStepWithSafeClamps(relBeamSpell.source, { tier: 2 }) });
+  assert.ok(encodeSpellShareCode(normBeam).startsWith('AW1:'));
+  const beamTrial = runWorkshopRangeTrial(normBeam, { tier: 2 });
+  assert.equal(beamTrial.ok, true, (beamTrial.errors || []).join('；'));
+  assert.ok(beamTrial.summary.totalDamage > 0, `霜凛贯星还原世界坐标后应命中敌人，实际：${beamTrial.summary.totalDamage}`);
+
+  // 4. 纯护盾法术：盾在试演结束前到期也应通过 maxHeroShield 认可效果
+  const pureShield = {
+    spaceVersion: 2, tier: 2, name: '短暂护壁', description: '获得短暂护盾。',
+    element: 'space', manaCost: 16, cooldown: 5, duration: 1,
+    source: "function step(v,e,m){return {ops:e.type==='cast'?[{type:'shield',amount:10,duration:0.8}]:[],memory:m};}",
+  };
+  const shieldReport = trialAbility(pureShield, 2, {
+    scene: 'outpost', hero: { x: 16, y: 16, z: 0 }, target: { id: 'a', x: 16, y: 12, z: 0 },
+    aim: { x: 0, y: -1 }, enemies: [{ id: 'a', x: 16, y: 12, z: 0, hp: 200 }], duration: 2,
+  }, { trackPeakShield: true });
+  assert.equal(shieldReport.metrics.heroShield, 0);
+  assert.ok(shieldReport.metrics.maxHeroShield >= 10);
 });

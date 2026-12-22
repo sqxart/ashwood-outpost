@@ -40,9 +40,9 @@ JSON 格式（字符串内禁裸换行，用 \\n）：
 (位移) shift: {type:'shift',x,y,mode?:'blink'|'dash',surfaceId?} — 0.5..6m,最多2次;成本 4+dist*0.8。
 
 高频防错红线：
-- 冰霜减速只用 element:'ice'，火灼/木缠/雷连同理原生自带；禁另加 status({damage:0})！
-- 图腾/循环发弹：tick 用 memory.nextAt(>=0.8s) 节流，总发<=4，tag 必为唯一字符串(如 'p'+i 或 't'+(memory.n++)，禁数字/复用活弹tag)，坐标存 memory.tx/ty(无 view.props)。
-- 位移 shift 距 0.5..6m，先记原点再闪现，优先 mode:'dash' 防嵌墙；控 projectile radius(0.1..0.4)、dx/dy<=2.5、field dur(0.5..4)。
+- 所有世界坐标(field/burst/decoy/shift/marker的x,y及beam的x1,y1,x2,y2)必须以view.hero.x/y或view.target.x/y为基准(如view.hero.x+a.x*4)，禁写0或a.x*距离！对象内禁把:写成=！
+- 冰霜减速只用element:'ice'，禁另加status({damage:0})；图腾tick用memory.nextAt(>=0.8s)节流，总发<=4，tag为唯一字符串(如't'+(memory.n++))，坐标存memory.tx/ty。
+- shift距0.5..6m优先mode:'dash'；projectile控radius(0.1..0.4)、dx/dy<=2.5、field dur<=4。
 
 7 元素：fire灼烧引爆油桶;ice减速2.5s(二击冻结0.9s);lightning连锁2.8m 30%;wind轻击退打断;plant缠绕1.5s;space微拉扯;shadow易伤4s(+25%)。
 立体规则：同层比 z/surfaceId;impact点/友方decoy(<0.5m)可免视线作锚点。保证 cast 对前方4m有效，无敌安全返回 {ops:[],memory}。
@@ -115,11 +115,19 @@ export function buildToySpellMessages({ request, tier = 2, mode = 'create', base
 /** 构造第 2 轮自动修复消息（精简报错摘要 + 原输出），严格 <= 20,000 字符。 */
 export function buildToyRepairMessages({ request, tier = 2, previousOutput = '', errorSummary = '' } = {}) {
   const safeTier = Math.max(1, Math.min(5, Math.floor(Number(tier) || 2)));
+  const extraHints = [];
+  if (/未产生有效伤害|未造成有效/.test(errorSummary)) {
+    extraHints.push('特别检查：field/burst/beam/decoy/shift 的 x,y 和 x1,y1,x2,y2 必须是世界绝对坐标（如 view.hero.x + a.x*3），不能直接写 0 或 a.x*距离！');
+  }
+  if (/expecting ['"]?[:}]|SyntaxError/i.test(errorSummary)) {
+    extraHints.push('特别检查：JS 对象字面量键值必须用冒号 ":"（如 {type:\'burst\',x:h.x,y:h.y}），不能写成 "="！');
+  }
   const userContent = [
     `目标阶位：Tier ${safeTier}`,
     `原始需求：${clampText(request, 800)}`,
     `上轮试演/校验报错摘要：${clampText(errorSummary, 1000)}`,
-    '请修复以下输出中的问题，特别检查原语参数范围、功率预算(<=manaCost*2)、Tier 权限及合法 JSON 转义。只输出修复后的单个 JSON 对象。',
+    ...extraHints,
+    '请修复以下输出中的问题，特别检查世界坐标基准、对象冒号语法、原语参数范围、功率预算(<=manaCost*2)、Tier 权限及合法 JSON 转义。只输出修复后的单个 JSON 对象。',
     `上轮输出：\n${clampText(previousOutput, 4500)}`,
   ].join('\n');
   return enforceMessageBudget([

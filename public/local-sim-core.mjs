@@ -317,6 +317,7 @@ export function createLocalSimEngine(deps, options = {}) {
             : { passed: range.ok, errors: range.errors || [] };
           const sum = range.summary || {};
           const hasEffect = (sum.totalDamage || 0) > 0 || (sum.heroShield || 0) > 0
+            || (range.metrics?.maxHeroShield || 0) > 0
             || (sum.heroDistanceMoved || 0) > 0.2 || (range.metrics?.totalSpawned || 0) > 0;
           const errors = [...new Set([
             ...(range.errors || []),

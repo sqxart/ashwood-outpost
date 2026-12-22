@@ -1797,8 +1797,8 @@ html[data-touch-mode="1"] .v4-map-drawer {
 }
 #mobileControlsRoot #mobilePauseBtn {
   position: fixed;
-  right: max(12px, env(safe-area-inset-right, 0px));
-  top: calc(max(var(--hud-map-top, 10px), env(safe-area-inset-top, 0px)) + 190px);
+  right: calc(var(--hud-right-inset, 0px) + 8px);
+  top: calc(var(--hud-top-inset, var(--toy-hud-top, env(safe-area-inset-top, 0px))) + var(--hud-map-top, 4px) + var(--hud-map-width, 82px) + 74px);
   z-index: 9;
   min-block-size: 30px;
   min-inline-size: 68px;
