@@ -110,10 +110,10 @@ test('旧 configure 契约与已有运行时覆盖同步生效', async t => {
     else process.env.DASHSCOPE_API_KEY = previous;
   });
   isolated.updateModelSettings({ model: selectedModel, reasoningEffort: 'low' });
-  isolated.configure('dashscope', 'qwen3.7-plus');
-  assert.equal(isolated.modelState().model, 'qwen3.7-plus');
+  isolated.configure('dashscope', 'qwen3.8-flash');
+  assert.equal(isolated.modelState().model, 'qwen3.8-flash');
   assert.equal(isolated.modelState().reasoningEffort, 'low');
-  assert.equal(JSON.parse(readFileSync(isolatedSettings, 'utf8')).model, 'qwen3.7-plus');
+  assert.equal(JSON.parse(readFileSync(isolatedSettings, 'utf8')).model, 'qwen3.8-flash');
 });
 
 test('千问 Token Plan 与 OpenAI Responses API 使用默认设置、复杂任务与第 5 轮规则，以及显式强度', async t => {

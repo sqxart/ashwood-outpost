@@ -31,7 +31,7 @@ export const providers = {
   dashscope: {
     name: '通义千问', env: 'DASHSCOPE_API_KEY', base: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     model: 'deepseek-v4.1-flash',
-    models: ['deepseek-v4.1-flash', 'qwen3.7-flash', 'qwen-plus', 'qwen3.8-max', 'qwen3.7-plus', 'qwen4-max', 'qwen-flash', 'qwen3-coder-flash', 'deepseek-v4-pro'],
+    models: ['deepseek-v4.1-flash-1017', 'deepseek-v4.1-flash-1214', 'deepseek-v4.1-flash', 'deepseek-v4-pro', 'qwen3.8-flash', 'qwen-plus', 'qwen3.8-max', 'qwen4-max', 'qwen-flash', 'qwen3-coder-flash'],
     fallbackProvider: 'qianwen-plan', docs: 'https://help.aliyun.com/zh/model-studio/qwen-api-via-openai-chat-completions',
   },
   'qianwen-plan': {
@@ -291,7 +291,7 @@ const ALTERNATE_MODELS = {
   'volcengine-agent': 'ark-code-latest',
   deepseek: 'deepseek-chat',
   gemini: 'gemini-3.6-flash',
-  dashscope: 'qwen3.7-flash',
+  dashscope: 'deepseek-v4.1-flash-1214',
   'qianwen-plan': 'deepseek-v4.1-flash',
 };
 

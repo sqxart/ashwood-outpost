@@ -296,9 +296,12 @@ test('正式包通过预检，内容哈希确定且所有模型及模拟资源�
   assert.ok(entries.includes('index.html'));
   assert.deepEqual(entries.filter(name => !extname(name) || extname(name).toLowerCase() === '.mjs'), []);
   assert.ok(entries.includes('vendor/three/LICENSE.txt'));
+  assert.equal(entries.includes('assets/mps-beian-badge.png'), false);
+  assert.equal(entries.includes('assets/guide/t1-barrel.png'), false);
   assert.ok(statSync(join(outDir, 'index.html')).size <= 1048576);
   const read = file => readFileSync(join(outDir, file), 'utf8');
   const appJs = findHashed('app.js');
+  assert.equal(read(appJs).includes('mps-beian-badge'), false);
   const styleCss = findHashed('style.css');
   const mobileCss = findHashed('mobile.css');
   const themeCss = findHashed('assets/outpost-theme.css');

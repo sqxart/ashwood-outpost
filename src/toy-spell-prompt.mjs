@@ -102,7 +102,12 @@ export function buildToySpellMessages({ request, tier = 2, mode = 'create', base
   if (!cleaned) throw new Error('请输入法术构思描述');
   const lines = [
     `目标阶位：Tier ${safeTier}（${safeTier <= 1 ? '仅限前 7 个基础原语，manaCost<=35，duration<=4' : '可使用全部 12 原语及 shift'}）`,
-    ...(safeTier <= 1 ? ['【一阶铁律】仅可用 projectile/steer/despawn/marker/burst/beam/end，严禁输出 field/status/push/shield/decoy/shift！若玩家描述涉及旋涡/领域/护盾/闪现/图腾/印记，请用 burst（可设负 impulse 聚怪或正 impulse 震退）、beam 或多发 projectile 近似实现并保留对应元素，切勿使用二阶原语！'] : []),
+    ...(safeTier <= 1
+      ? ['【一阶铁律】仅可用 projectile/steer/despawn/marker/burst/beam/end，严禁输出 field/status/push/shield/decoy/shift！若玩家描述涉及旋涡/领域/护盾/闪现/图腾/印记，请用 burst（可设负 impulse 聚怪或正 impulse 震退）、beam 或多发 projectile 近似实现并保留对应元素，切勿使用二阶原语！']
+      : [
+        '【二阶补充】view.hero.lastHit 为 {time,amount}|null（含护盾承伤）；若含「受击/挨打后反震」，在 tick 比对 view.hero.lastHit && view.hero.lastHit.time !== memory.lastReactAt 后于 hero.x,y 发一次 burst 并写回 memory.lastReactAt（勿监听 impact 或 cast 直接炸）。',
+        "status 的 {type:'status',targetId,key,consume:true} 自带按剩余秒*damage*1.25即时引爆；若含「挂印记过N秒引爆」，cast 挂足额 duration(>=N+2) 后在 tick 用 event.elapsed >= N 发一次 consume:true 并记 memory.consumed=true。",
+      ]),
     `模式：${mode === 'revise' || mode === 'reforge' ? '修改并强化既有法术（保留核心手感，按玩家需求升级）' : mode === 'fusion' ? '双系融合（保留两系元素特征与核心动作，融合成单槽复合法术）' : '从零新建'}`,
     `玩家构思：${cleaned}`,
   ];

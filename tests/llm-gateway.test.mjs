@@ -608,7 +608,7 @@ test('探测接口拒绝内网，列出对话模型并用两路请求验证工�
   assert.ok(stats.providers.every(p => !p.apiKey));
 });
 
-test('Gemini 兼容端点、自定义回退链 openai->gemini->dashscope 与 qwen3.7-flash 兜底', async t => {
+test('Gemini 兼容端点、自定义回退链 openai->gemini->dashscope 与 deepseek-v4.1-flash-1214 兜底', async t => {
   const geminiKey = 'fake-gemini-key-abc', dashKey = 'fake-dashscope-key-xyz', openaiKey = 'fake-openai-402';
   environment(t, {
     OPENAI_API_KEY: openaiKey,
@@ -623,7 +623,9 @@ test('Gemini 兼容端点、自定义回退链 openai->gemini->dashscope 与 qwe
   assert.equal(gemini.host, 'generativelanguage.googleapis.com');
   assert.equal(gemini.fallbackProvider, 'dashscope');
   const dash = list.find(p => p.id === 'dashscope');
-  assert.ok(dash.models.includes('qwen3.7-flash'));
+  assert.ok(dash.models.includes('deepseek-v4.1-flash-1017'));
+  assert.ok(dash.models.includes('deepseek-v4.1-flash-1214'));
+  assert.ok(dash.models.includes('qwen3.8-flash'));
   assert.ok(dash.models.includes('qwen3.8-max'));
   assert.equal(dash.fallbackProvider, null);
   assert.equal(JSON.stringify(list).includes(geminiKey), false);
@@ -641,12 +643,12 @@ test('Gemini 兼容端点、自定义回退链 openai->gemini->dashscope 与 qwe
 
   const routed = await complete({ provider: 'openai', model: 'gpt-6.2-sol', prompt: '三级回退试验' });
   assert.equal(routed.provider, 'dashscope');
-  assert.equal(routed.model, 'qwen3.7-flash');
+  assert.equal(routed.model, 'deepseek-v4.1-flash-1214');
   assert.deepEqual(trace.map(item => [item.model, item.auth]), [
     ['gpt-6.2-sol', 'Bearer ' + openaiKey],
     ['gemini-3.8-flash', 'Bearer ' + geminiKey],
     ['deepseek-v4.1-flash', 'Bearer ' + dashKey],
-    ['qwen3.7-flash', 'Bearer ' + dashKey],
+    ['deepseek-v4.1-flash-1214', 'Bearer ' + dashKey],
   ]);
   assert.equal(trace[1].url, 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions');
   assert.equal('enable_thinking' in trace[1].body, false);

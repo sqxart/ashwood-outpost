@@ -25,7 +25,7 @@ const requiredGameFiles = [
 ];
 const sharedFiles = ['generator', 'space', 'structures', 'economy', 'movement', 'entity-kinds', 'pieces',
   'ruin-dag', 'field-sites', 'spell-share', 'content-guard', 'toy-spell-prompt', 'offline-spell-compiler'];
-const TOY_EXCLUDED_PUBLIC = new Set(['review.html', 'review.mjs', 'local-ollama-bridge.mjs']);
+const TOY_EXCLUDED_PUBLIC = new Set(['review.html', 'review.mjs', 'local-ollama-bridge.mjs', 'assets/mps-beian-badge.png', 'assets/guide/t1-barrel.png']);
 
 function walk(dir, prefix = '') {
   return readdirSync(join(dir, prefix), { withFileTypes: true }).flatMap(entry => {
@@ -132,7 +132,7 @@ function transform(name, text) {
       .replace(/<input id="raidBlueprintPrompt"[^>]*>/, '')
       .replace(/<label>[^<]*<input id="worldBlueprintPrompt"[^>]*><\/label>/, '');
   }
-  if (name === 'workshop-ui.mjs') {
+  if (name === 'workshop-ui.mjs' || name === 'app.mjs') {
     text = text.replace(/\/\* TOY_STRIP_START \*\/[\s\S]*?\/\* TOY_STRIP_END \*\//g, '');
   }
   if (name === 'shared/generator.mjs') text = text.replace('../public/monster-catalog.mjs', '../monster-catalog.mjs');
@@ -325,6 +325,7 @@ export function verifyToyBundle(dir, zipPath, { probe = false } = {}) {
       throw new Error('正式包缺少输入安全检测接入');
     }
     if (allFiles.some(name => /local-ollama-bridge/i.test(name))) throw new Error('正式包禁止包含 local-ollama-bridge');
+    if (allFiles.some(name => /mps-beian-badge/i.test(name))) throw new Error('正式包禁止包含独立站公安备案图标');
     for (const name of allFiles) {
       if (!/\.(?:html?|css|js|json)$/i.test(name) || name.startsWith('vendor/')) continue;
       const text = readFileSync(join(dir, name), 'utf8');

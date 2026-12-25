@@ -173,6 +173,7 @@ test('V5.3B 样式守门：触屏无全局粘黄 hover、按钮留白收紧、To
   assert.match(mobileCss, /\.rune-chip\s*\{[\s\S]*?min-block-size:\s*28px\s*!important;/);
   assert.match(mobileCss, /\.v4-workshop-tabs\s*\{[\s\S]*?grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/);
   assert.match(mobileCss, /body:not\(\.in-world\) #event\s*\{[\s\S]*?position:\s*fixed;/);
+  assert.match(mobileCss, /html\[data-touch-mode="1"\]:not\(\[data-toy-mode="1"\]\) body:not\(\.in-world\):has\(> footer a, > footer #siteNoticeBanner:not\(\[hidden\]\)\) #event\s*\{[\s\S]*?bottom:\s*calc\(var\(--screen-bottom, 0px\) \+ 36px\);/);
 });
 
 test('PC Toy 模式新手指引直指造法工坊 AI/本地生成，不再误导至旧 Phase A 刻录入库', () => {

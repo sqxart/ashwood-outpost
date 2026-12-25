@@ -178,6 +178,16 @@ test('工坊刷新保留额度引导，公告按纯文本展示，两项引导�
   assert.equal($('siteNoticeBanner').textContent,'<b>公告</b>');
   assert.equal(footer.children.length,1);
   assert.equal(footer.children[0].rel,'noopener noreferrer');
+  ctx.renderPublicConfig({enableReview:false,mpsNumber:'贵公网安备示例号',mpsUrl:'https://beian.mps.gov.cn/#/query/webSearch?code=123456'});
+  assert.equal(footer.children.length,2);
+  const mpsLink=footer.children[1];
+  assert.equal(mpsLink.className,'footer-mps-link');
+  assert.equal(mpsLink.rel,'noopener noreferrer');
+  assert.equal(mpsLink.textContent,'贵公网安备示例号');
+  const mpsBadge=mpsLink.querySelector('img');
+  assert.ok(mpsBadge);
+  assert.equal(mpsBadge.src,'/assets/mps-beian-badge.png');
+  assert.equal(mpsBadge.getAttribute('aria-hidden'),'true');
   ctx.renderWorkshopQuota();ctx.updateResearch();
   assert.match($('researchStatus').textContent,/免费造法次数已用尽/);
   assert.match($('researchQuotaLine').textContent,/0 \/ 2/);
@@ -272,4 +282,12 @@ test('POST /api/create 在首次写盘与已建档路径均校验 blueprintPromp
   const singleState = await (await single.get('/api/state')).json();
   assert.deepEqual(singleState.worlds.map(w => w.id), []);
   assert.equal(singleState.blueprintForge?.status, 'idle');
+});
+
+test('PC 局内提示条 .event 样式不泄露营地白字且显式声明深色字体与边框', () => {
+  const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /(?<!body:not\(\.in-world\)\s)\.camp-panel~\.event/);
+  assert.match(css, /body:not\(\.in-world\)\s+\.camp-panel~\.event\{/);
+  const inWorldEventBlocks = [...css.matchAll(/body\.in-world\s+\.event\s*\{([^}]*)\}/g)].map(m => m[1]);
+  assert.ok(inWorldEventBlocks.some(block => /color\s*:\s*var\(--aw-ink\)/.test(block)), 'body.in-world .event 须显式声明深色字体');
 });

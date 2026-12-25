@@ -824,12 +824,23 @@ function renderPublicConfig(config){
     banner.textContent=config.siteNotice;
     banner.hidden=false;
   }
-  for(const [number,url] of [[config.icpNumber,config.icpUrl],[config.mpsNumber,config.mpsUrl]]){
+  /* TOY_STRIP_START */
+  for(const [number,url,isMps] of [[config.icpNumber,config.icpUrl,false],[config.mpsNumber,config.mpsUrl,true]]){
     if(!number || !/^https:\/\//i.test(url))continue;
     const link=document.createElement('a');
     link.href=url;link.textContent=number;link.target='_blank';link.rel='noopener noreferrer';
+    if(isMps){
+      link.className='footer-mps-link';
+      const badge=document.createElement('img');
+      badge.className='footer-mps-badge';
+      badge.src='/assets/mps-beian-badge.png';
+      badge.alt='';badge.width=14;badge.height=15;
+      badge.setAttribute('aria-hidden','true');
+      link.insertBefore(badge,link.firstChild);
+    }
     document.querySelector('footer').append(link);
   }
+  /* TOY_STRIP_END */
 }
 function renderWorkshopQuota(){
   if(!workshopQuota)return;

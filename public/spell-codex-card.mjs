@@ -4,9 +4,9 @@
  */
 
 export const ELEMENT_THEMES = Object.freeze({
-  fire: { label: '炽焰', color: '#e85d22', tint: '#fff1eb', accent: '#ffb703' },
-  wind: { label: '狂岚', color: '#1b9aaa', tint: '#ecf9fb', accent: '#7ce0d3' },
-  lightning: { label: '狂雷', color: '#c48f00', tint: '#fffbe6', accent: '#fffa00' },
+  fire: { label: '炽焰', color: '#c2410c', tint: '#fff1eb', accent: '#ffb703' },
+  wind: { label: '狂岚', color: '#0e7490', tint: '#ecf9fb', accent: '#7ce0d3' },
+  lightning: { label: '狂雷', color: '#926200', tint: '#fffbe6', accent: '#fffa00' },
   ice: { label: '玄冰', color: '#2b7de9', tint: '#edf5ff', accent: '#8ecae6' },
   plant: { label: '植物', color: '#2f855a', tint: '#eefaf2', accent: '#81c784' },
   space: { label: '空间', color: '#6b21a8', tint: '#f6effd', accent: '#00d4ff' },
