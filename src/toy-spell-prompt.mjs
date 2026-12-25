@@ -37,7 +37,7 @@ JSON({"spaceVersion":2,"name":"2-10字","description":"10-60字无代码词","el
 10.push:{type:'push',targetId,dx,dy,force(0.2..3)}。
 11.shield:{type:'shield',amount(1..60),duration(0.5..12)}。
 12.decoy:{type:'decoy',x,y,duration(2..8),radius?(0.3..1.2),element,surfaceId?} 24HP图腾。
-13.buff:{type:'buff',kind,amount?,duration(0.5..30),element?} kind:empower|haste|rapid|manaRegen|area|regen|lifesteal|ward|thorns|undying|chrono|stealth|overdrive|echo|multishot|homing|ricochet|bloodpact|phase|stack|rewind|clone|absorb|prism|auraRepel|levitate|fortune。
+13.buff:{type:'buff',kind,amount?,duration(0.5..30),element?} 省amount用默认倍率;kind:empower|haste|rapid|manaRegen|area|regen|lifesteal|ward|thorns|undying|chrono|stealth|overdrive|echo|multishot|homing|ricochet|bloodpact|phase|stack|rewind|clone|absorb|prism|auraRepel|levitate|fortune。
 shift:{type:'shift',x,y,mode?:'blink'|'dash',surfaceId?} 0.5..6m,max2次。
 
 红线：
@@ -145,7 +145,7 @@ export function buildToySpellMessages({ request, tier = 2, mode = 'create', base
     ...(safeTier <= 1
       ? ['【一阶铁律】仅可用 projectile/steer/despawn/marker/burst/beam/end，严禁输出 field/status/push/shield/decoy/shift/buff！若玩家描述涉及旋涡/领域/护盾/闪现/图腾/增益，请用 burst、beam 或多发 projectile 近似实现并保留对应元素。']
       : [
-        '【二阶补充】自身增益/回魔/吸血/再生/减CD/移速/扩域/双重施法/弹幕分裂/制导/反弹/血祭/子弹时间/隐身/名刀/闪避留痕/击杀叠层（杀人书）统一使用 {type:\'buff\',kind:\'...\',amount?,duration?,element?}！',
+        '【二阶补充】自身增益/回魔/吸血/再生/减CD/移速/扩域/双重施法/弹幕分裂/制导/反弹/血祭/子弹时间/隐身/名刀/闪避留痕/击杀叠层（杀人书）/时光回溯/镜像残影/吸伤反爆/万象共鸣/斥力弹反/浮空/丰饶统一使用 {type:\'buff\',kind:\'...\',duration?,element?}！建议省略 amount 以采用默认倍率（切勿给 absorb/auraRepel/empower 等倍率型增益填入 30 等固定盾量/血量数值）。',
         'view.hero.lastHit 为 {time,amount}|null；受击反震在 tick 比对 view.hero.lastHit.time !== memory.lastReactAt 后发一次 burst。',
       ]),
     `模式：${mode === 'revise' || mode === 'reforge' ? '修改并强化既有法术（保留核心手感，按玩家需求升级）' : mode === 'fusion' ? '双系融合（保留两系元素特征与核心动作，融合成单槽复合法术）' : '从零新建'}`,
@@ -162,7 +162,7 @@ export function buildToySpellMessages({ request, tier = 2, mode = 'create', base
 }
 
 /** 构造第 2 轮自动修复消息（精简报错摘要 + 原输出），严格 <= 20,000 字符。 */
-export function buildToyRepairMessages({ request, tier = 2, previousOutput = '', errorSummary = '' } = {}) {
+export function buildToyRepairMessages({ request, tier = 2, previousOutput = '', errorSummary = '', forbidden = false } = {}) {
   const safeTier = Math.max(1, Math.min(5, Math.floor(Number(tier) || 2)));
   const extraHints = [];
   if (/未产生有效伤害|未造成有效/.test(errorSummary)) {
@@ -195,12 +195,18 @@ export function buildToyRepairMessages({ request, tier = 2, previousOutput = '',
   if (/cannot read property|TypeError/i.test(errorSummary)) {
     extraHints.push('特别检查：view 仅包含 hero/aim/target/enemies/bolts，没有 view.fields/markers/decoys，切勿调用不存在字段的方法！');
   }
+  if (/强度超出范围|增益持续时间超出范围/.test(errorSummary)) {
+    extraHints.push(`特别检查：buff.amount 是倍率/每秒值而非固定护盾量（切勿填 30/50 等固定值）；请直接省略 amount 使用默认倍率，或保持在契约区间内；buff.duration 须在 0.5..${forbidden ? 120 : 30} 之间！`);
+  }
+  const budgetHint = forbidden
+    ? '禁忌模式已解除功率预算限制'
+    : '常规功率预算=manaCost*3.5+max(0,cooldown-6)*8';
   const userContent = [
     `目标阶位：Tier ${safeTier}`,
     `原始需求：${clampText(request, 800)}`,
     `上轮试演/校验报错摘要：${clampText(errorSummary, 1000)}`,
     ...extraHints,
-    '请修复以下输出中的问题，特别检查世界坐标基准、对象冒号语法、原语参数范围、功率预算(<=manaCost*2)、Tier 权限及合法 JSON 转义。只输出修复后的单个 JSON 对象。',
+    `请修复以下输出中的问题，特别检查世界坐标基准、对象冒号语法、原语参数范围、${budgetHint}、Tier 权限及合法 JSON 转义。只输出修复后的单个 JSON 对象。`,
     `上轮输出：\n${clampText(previousOutput, 4500)}`,
   ].join('\n');
   return enforceMessageBudget([

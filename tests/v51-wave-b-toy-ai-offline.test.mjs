@@ -516,7 +516,7 @@ test('V5.4 AI 造法成功率强化：宽松 JSON 提取、辅助变量放行与
   assert.equal(res.autoHealed, true);
   assert.equal(llmCalls, 1);
   assert.equal(seenTrials.length, 3);
-  assert.equal(seenTrials[1].manaCost, 60);
+  assert.equal(seenTrials[1].manaCost, 80);
 
   // 5. 可读中文失败原因映射
   assert.equal(formatForgeErrorReason('本次能力的总作用超过已约定的魔力预算', 'invalid_output'), '威力超出魔力预算');

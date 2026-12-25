@@ -10,6 +10,8 @@ import { WorldStore } from '../src/store.mjs';
 import { runWorkshopRangeTrial } from '../trial.mjs';
 import { compileOfflineSpellFromText } from '../src/offline-spell-compiler.mjs';
 import { TOY_SPELL_SYSTEM_PROMPT, TOY_PROMPT_MAX_CHARS } from '../src/toy-spell-prompt.mjs';
+import { healSpellCandidate, wrapStepWithSafeClamps } from '../public/toy-spell-forge.mjs';
+import { normalizeSharedSpell } from '../src/spell-share.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const BATCH3_KINDS = ['rewind', 'clone', 'absorb', 'prism', 'auraRepel', 'levitate', 'fortune'];
@@ -212,4 +214,37 @@ test('fortune：击杀双倍掉落、拾取增益与 StreamingWorld 残骸回收
   } finally {
     store.close();
   }
+});
+
+test('0 Token 自愈：buff.amount 越界（absorb:30 / auraRepel:3）自动收敛并安全规整壳保留 buff', () => {
+  const absorbRaw = normalizeSharedSpell(buffSpell('absorb', {
+    manaCost: 40,
+    cooldown: 18,
+    source: "function step(v,e,m){return e.type==='cast'?{ops:[{type:'buff',kind:'absorb',amount:30,duration:15,element:'shadow'},{type:'buff',kind:'clone',duration:15,element:'shadow'}],memory:m}:{ops:[],memory:m};}",
+  }));
+  const absorbErr = runWorkshopRangeTrial(absorbRaw, { tier: 2 });
+  assert.equal(absorbErr.ok, false);
+  const absorbHeal = healSpellCandidate(absorbRaw, absorbErr.errors.join('；'), 2);
+  assert.equal(absorbHeal?.kind, 'numeric_clamp');
+  assert.match(absorbHeal.candidate.source, /amount:1\.5/);
+  assert.equal(runWorkshopRangeTrial(normalizeSharedSpell(absorbHeal.candidate), { tier: 2 }).ok, true);
+
+  const repelRaw = normalizeSharedSpell(buffSpell('auraRepel', {
+    manaCost: 45,
+    cooldown: 18,
+    source: "function step(v,e,m){return e.type==='cast'?{ops:[{type:'buff',kind:'levitate',duration:12,element:'wind'},{type:'buff',kind:'auraRepel',amount:3,duration:12,element:'wind'},{type:'buff',kind:'fortune',duration:12,element:'wind'}],memory:m}:{ops:[],memory:m};}",
+  }));
+  const repelErr = runWorkshopRangeTrial(repelRaw, { tier: 2 });
+  assert.equal(repelErr.ok, false);
+  const repelHeal = healSpellCandidate(repelRaw, repelErr.errors.join('；'), 2);
+  assert.equal(repelHeal?.kind, 'numeric_clamp');
+  assert.match(repelHeal.candidate.source, /amount:2\b/);
+  assert.equal(runWorkshopRangeTrial(normalizeSharedSpell(repelHeal.candidate), { tier: 2 }).ok, true);
+
+  const wrappedSrc = wrapStepWithSafeClamps(absorbRaw.source, { tier: 2 });
+  assert.ok(wrappedSrc, 'wrapStepWithSafeClamps 应生成包装源码');
+  const wrappedSpell = normalizeSharedSpell({ ...absorbRaw, source: wrappedSrc });
+  const wrappedTrial = runWorkshopRangeTrial(wrappedSpell, { tier: 2 });
+  assert.equal(wrappedTrial.ok, true, JSON.stringify(wrappedTrial.errors));
+  assert.ok((wrappedTrial.summary.heroBuffsApplied || 0) >= 2, '安全规整壳应保留并生效 buff 原语');
 });

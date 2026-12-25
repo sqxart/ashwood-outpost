@@ -5,6 +5,9 @@ const { TOY_MAX_TOKENS, buildToySpellMessages, buildToyRepairMessages, extractSp
 const { checkContentGuard } = await import(
   import.meta.url.startsWith('file:') ? '../src/content-guard.mjs' : '/shared/content-guard.mjs'
 );
+const { HERO_BUFF_SPECS } = await import(
+  import.meta.url.startsWith('file:') ? '../src/hero-buffs.mjs' : '/shared/hero-buffs.mjs'
+);
 
 /**
  * B 站 Toy `toy.llmChat` 真·AI 自由造法闭环：
@@ -156,7 +159,7 @@ function wrapStepEnsureMemory(source) {
  * - 零随机、零全局副作用，计数器全部写入 memory，保证 JSON restore 回放 100% 一致；
  * - 绝不包含禁用标识符，绝不在非 ops 对象字面量写 `type:` 键名，100% 通过 spell-share 静态校验。
  */
-export function wrapStepWithSafeClamps(source, { tier = 2, preferDashShift = false, powerScale = 1 } = {}) {
+export function wrapStepWithSafeClamps(source, { tier = 2, preferDashShift = false, powerScale = 1, forbidden = false } = {}) {
   const src = String(source || '');
   if (!src.trim() || src.includes('__awSafeOrig') || !/\bfunction\s+step\s*\(/.test(src)) return null;
   const baseBody = src.includes('__awOrig') ? src : src.replace(/\bfunction\s+step\s*\(/, 'function __awSafeOrig(');
@@ -166,8 +169,12 @@ export function wrapStepWithSafeClamps(source, { tier = 2, preferDashShift = fal
   const maxRange = safeTier >= 2 ? 15.2 : 7.6;
   const maxRadius = safeTier >= 2 ? 5.6 : 2.8;
   const maxLife = safeTier >= 2 ? 11.5 : 7.5;
-  const maxBolts = safeTier >= 2 ? 30 : 11;
+  const maxBolts = forbidden ? 60 : safeTier >= 2 ? 30 : 11;
   const maxDur = safeTier >= 2 ? 4 : 3.8;
+  const maxBuffDur = forbidden ? 120 : 30;
+  const buffSpecMap = Object.fromEntries(
+    Object.entries(HERO_BUFF_SPECS).map(([k, s]) => [k, [s.min, forbidden ? s.fMax : s.max, s.def]]),
+  );
   const ps = Math.max(0.45, Math.min(1, Number(powerScale) || 1));
   const dashFlag = preferDashShift ? 'true' : 'false';
   const tier2Ok = safeTier >= 2 ? 'true' : 'false';
@@ -188,7 +195,8 @@ const _aim=view&&view.aim||{x:1,y:0};
 const _amx=_fin(_aim.x)?_aim.x:1,_amy=_fin(_aim.y)?_aim.y:0;
 const _ad=Math.hypot(_amx,_amy)||1;
 const _ux=_amx/_ad,_uy=_amy/_ad;
-const _maxR=${maxRange},_maxRad=${maxRadius},_maxLife=${maxLife},_maxBolts=${maxBolts},_maxDur=${maxDur},_ps=${ps},_dashOnly=${dashFlag},_t2=${tier2Ok};
+const _maxR=${maxRange},_maxRad=${maxRadius},_maxLife=${maxLife},_maxBolts=${maxBolts},_maxDur=${maxDur},_maxBuffDur=${maxBuffDur},_ps=${ps},_dashOnly=${dashFlag},_t2=${tier2Ok};
+const _bs=${JSON.stringify(buffSpecMap)};
 const _usedTags=Object.create(null);
 const _bolts=view&&Array.isArray(view.bolts)?view.bolts:[];
 let _live=_bolts.length;
@@ -202,7 +210,7 @@ const _pullPt=(tx,ty,cap)=>{const dx=tx-_hx,dy=ty-_hy,d=Math.hypot(dx,dy);if(d<=
 const _absPt=(tx,ty,cap)=>{if(_isHitPt(tx,ty))return {x:tx,y:ty};const dHero=Math.hypot(tx-_hx,ty-_hy);if(dHero>cap&&Math.hypot(tx,ty)<=cap+0.6){return _pullPt(_hx+tx,_hy+ty,cap);}return _pullPt(tx,ty,cap);};
 const _isHitPt=(tx,ty)=>{if(!event||event.type!=='impact'||!Array.isArray(event.hits))return false;for(let k=0;k<event.hits.length;k++){const h=event.hits[k];if(h&&Math.hypot((h.x||0)-tx,(h.y||0)-ty)<0.15)return true;}return false;};
 const _out=[];
-const _t2Set={field:1,status:1,push:1,decoy:1,shield:1,shift:1};
+const _t2Set={field:1,status:1,push:1,decoy:1,shield:1,shift:1,buff:1};
 const _cost=(kind,o)=>{
   if(kind==='projectile')return (o.damage||1)*(o.pierce?1.6:1);
   if(kind==='burst')return (o.damage||1)*(1+(o.radius||1)*0.6)+Math.abs(o.impulse||0)*(1+(o.radius||1)*0.4)*2.5;
@@ -370,7 +378,11 @@ for(let i=0;i<_inOps.length&&_out.length<20;i++){
     o.key=o.key.trim().slice(0,32);
     if(o.label!==undefined){if(typeof o.label!=='string'||!o.label.trim())delete o.label;else o.label=o.label.trim().slice(0,32);}
     o.element=_okEl(o.element);
-    if(o.consume!==true){o.damage=_cl(o.damage*_psStep,0.1,5,0.5);o.duration=_cl(o.duration,0.1,8,2.5);}
+    if(o.consume!==true){
+      if(o.effect)o.damage=_cl(o.damage*_psStep,0,5,0);
+      else o.damage=_cl(o.damage*_psStep,0.1,5,0.5);
+      o.duration=_cl(o.duration,0.1,8,2.5);
+    }
     const fitted=_fitCost(k,o,_rem);if(!fitted)continue;
     _rem-=_cost(k,fitted);_out.push(fitted);
   }else if(k==='push'){
@@ -389,6 +401,12 @@ for(let i=0;i<_inOps.length&&_out.length<20;i++){
     o.amount=_cl(o.amount*_psStep,1,30,12);o.duration=_cl(o.duration,0.5,6,3);
     const fitted=_fitCost(k,o,_rem,_out.length===0);if(!fitted)continue;
     _rem-=_cost(k,fitted);_out.push(fitted);
+  }else if(k==='buff'){
+    const sp=_bs[o.kind];if(!sp)continue;
+    if(o.amount!==undefined)o.amount=_cl(o.amount,sp[0],sp[1],sp[2]);
+    o.duration=_cl(o.duration,0.5,_maxBuffDur,12);
+    if(o.element!==undefined)o.element=_okEl(o.element);
+    _out.push(o);
   }else if(k==='end'){
     _out.push(o);
   }
@@ -416,11 +434,37 @@ function patchStatusDamage(source) {
   return changed ? patched : null;
 }
 
-function patchNumericBounds(source, errorText, tier) {
+function patchNumericBounds(source, errorText, tier, forbidden = false) {
   let next = String(source || '');
   const maxRange = tier >= 2 ? 15.5 : 7.5;
   const maxRadius = tier >= 2 ? 5.8 : 2.9;
   const maxLife = tier >= 2 ? 11.5 : 7.5;
+  if (/强度超出范围|增益持续时间超出范围/.test(errorText)) {
+    const maxBuffDur = forbidden ? 120 : 30;
+    next = next.replace(/\{[^{}]*\btype\s*:\s*['"]buff['"][^{}]*\}/g, obj => {
+      let out = obj;
+      const kindM = /\bkind\s*:\s*['"]([a-zA-Z]+)['"]/.exec(out);
+      const spec = kindM ? HERO_BUFF_SPECS[kindM[1]] : null;
+      if (spec) {
+        const hi = forbidden ? spec.fMax : spec.max;
+        out = out.replace(/\bamount\s*:\s*(-?\d+(?:\.\d+)?)/, (m, v) => {
+          const n = Number(v);
+          if (!Number.isFinite(n)) return `amount:${spec.def}`;
+          if (n > hi) return `amount:${hi}`;
+          if (n < spec.min) return `amount:${spec.min}`;
+          return m;
+        });
+      }
+      out = out.replace(/\bduration\s*:\s*(-?\d+(?:\.\d+)?)/, (m, v) => {
+        const n = Number(v);
+        if (!Number.isFinite(n)) return 'duration:12';
+        if (n > maxBuffDur) return `duration:${maxBuffDur}`;
+        if (n < 0.5) return 'duration:0.5';
+        return m;
+      });
+      return out;
+    });
+  }
   if (/光束长度/.test(errorText)) {
     next = next.replace(/\*\s*(?:1[6-9]|2\d)(?:\.\d+)?\b/g, `*${maxRange}`);
     if (tier < 2) next = next.replace(/\*\s*(?:[89]|1[0-5])(?:\.\d+)?\b/g, `*${maxRange}`);
@@ -584,7 +628,7 @@ function downgradeTier2OpsForT1(source, fallbackElement = 'fire') {
   });
 
   // 2. 删除其余二阶专属原语
-  const restRe = /ops\.push\(\s*\{[^{}]*\btype\s*:\s*['"](?:status|push|shield|decoy|shift)['"][^{}]*\}\s*\)\s*;?/g;
+  const restRe = /ops\.push\(\s*\{[^{}]*\btype\s*:\s*['"](?:status|push|shield|decoy|shift|buff)['"][^{}]*\}\s*\)\s*;?/g;
   if (restRe.test(fixed)) {
     restRe.lastIndex = 0;
     fixed = fixed.replace(restRe, '');
@@ -617,7 +661,8 @@ function downgradeTier2OpsForT1(source, fallbackElement = 'fire') {
 export function healSpellCandidate(candidate, errorText = '', tier = 2) {
   if (!candidate || typeof candidate !== 'object') return null;
   const err = String(errorText || '');
-  const maxMana = tier >= 2 ? 60 : 35;
+  const forbidden = candidate.forbidden === true;
+  const maxMana = forbidden ? 100 : (Number(candidate.budgetVersion) >= 2 ? (tier >= 2 ? 80 : 45) : (tier >= 2 ? 60 : 35));
 
   // 0. 对象字面量语法误写（如 x=h.x 写成等号导致 expecting '}'）
   if (/expecting\s+['"]?[:}]|SyntaxError/i.test(err)) {
@@ -663,9 +708,9 @@ export function healSpellCandidate(candidate, errorText = '', tier = 2) {
     }
   }
 
-  // 3. 轻度数值越界（光束长度/速度/伤害/半径/持续时间/护盾）
+  // 3. 轻度数值越界（光束长度/速度/伤害/半径/持续时间/护盾/自身增益）
   if (/超出范围|光束长度|速度不超过12|速度.*12|速度无效/.test(err)) {
-    const patched = patchNumericBounds(candidate.source, err, tier);
+    const patched = patchNumericBounds(candidate.source, err, tier, forbidden);
     if (patched) {
       return { candidate: { ...candidate, source: patched }, kind: 'numeric_clamp', progress: '自动收敛越界数值并重验…' };
     }
@@ -681,7 +726,7 @@ export function healSpellCandidate(candidate, errorText = '', tier = 2) {
         progress: `功率偏高，自动调整魔耗至 ${maxMana} 重验…`,
       };
     }
-    const wrapped = wrapStepWithSafeClamps(candidate.source, { tier, powerScale: 0.9 });
+    const wrapped = wrapStepWithSafeClamps(candidate.source, { tier, powerScale: 0.9, forbidden });
     if (wrapped) {
       return {
         candidate: { ...candidate, source: wrapped },
@@ -707,6 +752,7 @@ export function healSpellCandidate(candidate, errorText = '', tier = 2) {
       tier,
       preferDashShift: preferDash,
       powerScale: 1,
+      forbidden,
     });
     if (wrapped) {
       return {
@@ -788,7 +834,7 @@ export async function forgeToyAiSpell({
     onProgress(round === 1 ? 'AI 正在构筑术式（第 1/2 轮）…' : '自动验术发现问题，正在修复（第 2/2 轮）…');
     const messages = round === 1
       ? buildToySpellMessages({ request: cleaned, tier, mode, baseSpell, secondarySpell, forbidden: Boolean(forbidden) })
-      : buildToyRepairMessages({ request: cleaned, tier, previousOutput, errorSummary: lastError });
+      : buildToyRepairMessages({ request: cleaned, tier, previousOutput, errorSummary: lastError, forbidden: Boolean(forbidden) });
     let rawOutput = '';
     try {
       const response = await toy.llmChat({ messages, maxTokens: cappedTokens });
