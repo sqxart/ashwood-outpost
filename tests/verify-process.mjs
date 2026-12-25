@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -6,6 +7,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, openSync, closeSync, rea
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DatabaseSync } from 'node:sqlite';
+import { normalizeDataDir } from '../src/data-lock.mjs';
 import assert from 'node:assert/strict';
 
 const root=fileURLToPath(new URL('..',import.meta.url));
@@ -42,8 +44,14 @@ export async function startTestServer(directory, options = {}) {
         const response = await fetch(base + '/api/health', { signal: AbortSignal.timeout(3000) });
         assert.equal(response.status, 200);
         const health = await response.json();
-        if (options.ASHWOOD_MULTIUSER === '1') assert.equal(health.multiuser, true);
-        else assert.equal(health.pid, child.pid, '健康接口的 PID 与测试子进程不符');
+        if (options.ASHWOOD_MULTIUSER === '1') {
+          assert.equal(health.multiuser, true);
+          assert.equal(health.ok, true);
+        } else {
+          const expectedFp = createHash('sha256').update(normalizeDataDir(directory).toLowerCase()).digest('hex').slice(0, 16);
+          assert.equal(health.ok, true, '健康接口应返回 ok=true');
+          assert.equal(health.saveFingerprint, expectedFp, '健康接口存档指纹与测试目录不符');
+        }
         return { child, base, health, log };
       }
       await delay(25);

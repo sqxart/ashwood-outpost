@@ -700,7 +700,10 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       return;
     }
     if (hallError) {
-      hallGrid.innerHTML = `<p class="hall-empty">秘典加载失败：${hallError}</p>`;
+      const msg = doc.createElement('p');
+      msg.className = 'hall-empty';
+      msg.textContent = `秘典加载失败：${hallError}`;
+      hallGrid.replaceChildren(msg);
       if (hallCountNode) hallCountNode.textContent = '加载失败';
       return;
     }
@@ -1047,6 +1050,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       '立一个植物图腾吸引怪物，自动发射追踪雷弹',
       '在目标脚下召唤范围轰炸，把敌人往中心聚拢并燃烧',
       '放出四把环绕身边的风刃飞剑，自动切割靠近的敌人',
+      '展开护盾吸收伤害，挨打时向周围释放暗影反震并挂易伤',
     ];
     let lastIdeaIndex = -1;
     const rollIdeaBtn = $('rollIdeaBtn');
@@ -1111,6 +1115,39 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       syncModeUi();
     }
 
+    const isForbiddenUnlocked = (state = lastState) => {
+      const p = state?.profile;
+      if ((p?.tier ?? 0) >= 1) return true;
+      const trials = p?.trials || {};
+      if (trials.T1?.cleared || trials.T1?.skipped || trials.T5?.skipped) return true;
+      try {
+        const raw = globalThis.localStorage?.getItem('ashwood.onboarding.v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed?.step === 'complete' || parsed?.step === 'skipped') return true;
+        }
+      } catch {}
+      return false;
+    };
+
+    const forbiddenWrap = doc.createElement('label');
+    forbiddenWrap.id = 'forbiddenWorkshopWrap';
+    forbiddenWrap.className = 'forbidden-workshop-toggle';
+    const forbiddenCheck = doc.createElement('input');
+    forbiddenCheck.id = 'forbiddenWorkshopToggle';
+    forbiddenCheck.type = 'checkbox';
+    forbiddenCheck.checked = false;
+    if (forbiddenCheck.style) forbiddenCheck.style.cssText = 'width:15px;height:15px;margin:0;padding:0;flex:0 0 auto;';
+    const forbiddenText = doc.createElement('span');
+    forbiddenText.textContent = '禁忌工坊（解除强度合理性限制）';
+    forbiddenWrap.append(forbiddenCheck, forbiddenText);
+    const syncForbiddenUi = (state = lastState) => {
+      const unlocked = isForbiddenUnlocked(state);
+      forbiddenWrap.hidden = !unlocked;
+      if (!unlocked) forbiddenCheck.checked = false;
+    };
+    const isForbiddenActive = () => !forbiddenWrap.hidden && forbiddenCheck.checked === true;
+
     const runOfflineTextCompile = async () => {
       const text = reqInput?.value?.trim() || '';
       if (!text) {
@@ -1121,9 +1158,17 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       }
       try {
         fallbackBar.hidden = true;
+        const forbidden = isForbiddenActive();
+        const { detectUnsupportedSpellMechanic } = await loadToyPromptModule();
+        const capability = detectUnsupportedSpellMechanic(text, { forbidden });
+        if (!capability.supported) {
+          if (statusNode) statusNode.textContent = '';
+          showFallbackGuide(`${capability.message}${capability.suggestion}`, 'unsupported_mechanic', '', { canFallbackOffline: false });
+          return;
+        }
         if (statusNode) statusNode.textContent = '正在快速生成并自动校验…';
         const { compileOfflineSpellFromText } = await loadOfflineCompiler();
-        const candidate = compileOfflineSpellFromText(text, { tier: resolveTier() });
+        const candidate = compileOfflineSpellFromText(text, { tier: resolveTier(), forbidden });
         const res = await runTrialSpell(candidate, { tier: resolveTier(), commit: true });
         if (res?.ok && res.entry) {
           if (statusNode) statusNode.textContent = '';
@@ -1137,14 +1182,37 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       }
     };
 
-    const showFallbackGuide = (errMsg, errCode, reasonHint = '') => {
+    const showFallbackGuide = (errMsg, errCode, reasonHint = '', options = {}) => {
+      const allowOffline = errCode !== 'unsupported_mechanic' && options.canFallbackOffline !== false;
       resultBar.hidden = true;
       fallbackBar.hidden = false;
       const tip = doc.createElement('span');
       const suffix = reasonHint
         ? `（${reasonHint}）`
-        : (errCode && errCode !== 'empty' && errCode !== 'invalid_output' ? `（${errCode}）` : '');
+        : (errCode && errCode !== 'empty' && errCode !== 'invalid_output' && errCode !== 'unsupported_mechanic' ? `（${errCode}）` : '');
       tip.textContent = `${errMsg}${suffix}`;
+      if (!allowOffline) {
+        const ideaBtn = doc.createElement('button');
+        ideaBtn.type = 'button';
+        ideaBtn.id = 'switchIdeaForgeBtn';
+        ideaBtn.textContent = '换个灵感';
+        ideaBtn.onclick = () => {
+          fallbackBar.hidden = true;
+          rollIdeaBtn?.click?.();
+        };
+        const runeBtn = doc.createElement('button');
+        runeBtn.type = 'button';
+        runeBtn.id = 'switchOfflineForgeBtn';
+        runeBtn.textContent = '展开选标签拼魔法';
+        runeBtn.onclick = () => {
+          fallbackBar.hidden = true;
+          const panel = $('runeBuilderPanel');
+          if (panel) { panel.open = true; panel.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' }); }
+          if (statusNode) statusNode.textContent = '';
+        };
+        fallbackBar.replaceChildren(tip, ideaBtn, runeBtn);
+        return;
+      }
       const btn = doc.createElement('button');
       btn.type = 'button';
       btn.id = 'switchOfflineForgeBtn';
@@ -1161,6 +1229,13 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       fallbackBar.replaceChildren(tip, btn);
     };
 
+    if (reqInput?.after && !$('forbiddenWorkshopWrap')) {
+      reqInput.after(forbiddenWrap);
+    } else if (actionsRow?.before && !$('forbiddenWorkshopWrap')) {
+      actionsRow.before(forbiddenWrap);
+    }
+    syncForbiddenUi(lastState);
+
     if (actionsRow && !$('offlineForgeBtn')) {
       const offBtn = doc.createElement('button');
       offBtn.id = 'offlineForgeBtn';
@@ -1176,6 +1251,8 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
 
     globalThis.__ashwoodWorkshopForge = {
       syncModeUi,
+      syncForbiddenUi,
+      isForbiddenActive,
       async runToyAi(requestText, opts = {}) {
         const cleaned = String(requestText ?? '').trim();
         if (cleaned.length < 2) {
@@ -1187,6 +1264,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
         try {
           fallbackBar.hidden = true;
           const tier = resolveTier();
+          const forbidden = Boolean(opts.forbidden ?? isForbiddenActive());
           const { forgeToyAiSpell } = await loadToyForgeModule();
           const res = await forgeToyAiSpell({
             request: cleaned,
@@ -1194,6 +1272,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
             mode: opts.mode || 'create',
             baseSpell: opts.baseSpell || null,
             secondarySpell: opts.secondarySpell || null,
+            forbidden,
             trialSpell: runTrialSpell,
             onProgress: msg => { if (statusNode) statusNode.textContent = msg; },
           });
@@ -1209,7 +1288,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
             showResult(res.entry);
           } else {
             if (statusNode) statusNode.textContent = '';
-            showFallbackGuide(res.errorMessage, res.errorCode, res.reasonHint || '');
+            showFallbackGuide(res.errorMessage, res.errorCode, res.reasonHint || '', { canFallbackOffline: res.canFallbackOffline });
           }
           return res;
         } catch (error) {
@@ -1572,6 +1651,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
   function renderLibrary(state){
   lastState = state;
   mountSharePanel();mountByokPanel();mountWaveBForgeControls();mountHallSection();
+  globalThis.__ashwoodWorkshopForge?.syncForbiddenUi?.(state);
   if (hallSpells) renderHallCards();
   const p=state?.profile,equipped=p?.equipped||{},tier=p?.tier??0,tagLabels=new Map((p?.inspirationTags||[]).map(t=>[t.id,t.label]));
   const inDurableWorld = state?.location === 'world' && state?.mission?.kind !== 'range';
@@ -1608,6 +1688,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     const title=document.createElement('h3');title.textContent=skill.name;
     const ver=document.createElement('span');ver.className='version-badge';ver.textContent=`v${skill.version||1}`;
     head.append(title,ver);
+    if(skill.forbidden){const fb=document.createElement('span');fb.className='fusion-badge forbidden-badge';fb.textContent='禁忌';head.append(fb);}
     const fusion=fusionBadge(skill);if(fusion)head.append(fusion);
     if(index===0)head.append(latestBadge());
     if(skill.parentName){const parent=document.createElement('span');parent.className='parent-badge';parent.textContent=`衍生自 ${skill.parentName}`;head.append(parent);}

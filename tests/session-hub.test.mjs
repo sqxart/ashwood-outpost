@@ -424,7 +424,7 @@ async function boot(t, overrides = {}, prepare = null, entry = 'server.mjs') {
 test('multiuser HTTP enforces Origin, lazy cookies, health/error privacy, switch/export/revoke and VIP limits', async t => {
   const { request, directory } = await boot(t);
   const health = await request('/api/health');
-  assert.deepEqual(Object.keys(health.data).sort(), ['activeSessions', 'app', 'maxActive', 'multiuser', 'port']);
+  assert.deepEqual(Object.keys(health.data).sort(), ['activeSessions', 'app', 'maxActive', 'multiuser', 'ok', 'port']);
   assert.equal(health.data.activeSessions, 0);
   assert.equal((await request('/api/save', { method: 'POST', origin: null })).status, 403);
   assert.equal((await request('/api/save', { method: 'POST', origin: 'https://evil.example' })).status, 403);

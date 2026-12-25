@@ -3,6 +3,7 @@ import { mkdtempSync,rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import { resolveChromePath } from './lib/chrome-path.mjs';
 import { startTestServer,stopTestChild } from '../tests/verify-process.mjs';
 
 const directory=mkdtempSync(join(tmpdir(),'ashwood-world-management-'));
@@ -11,7 +12,7 @@ try{
   process.env.TEMP=process.env.TMP=process.env.TMPDIR=directory;
   server=await startTestServer(directory,{ASHWOOD_START_TIER:'4'});
   browser=await chromium.launch({
-    executablePath:process.env.CHROME_PATH||'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    executablePath:resolveChromePath(),
     args:['--use-gl=angle','--use-angle=swiftshader','--enable-webgl'],headless:true,
   });
   const page=await browser.newPage({viewport:{width:1280,height:800}});

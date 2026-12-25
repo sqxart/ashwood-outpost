@@ -184,7 +184,9 @@ export function trialAbility(candidate,tier=2,scenario={},options={}){
   const casterKind=options.casterKind??scenario.casterKind??'hero';
   const trackControls=Boolean(options.trackControls);
   const trackPeakShield=Boolean(options.trackPeakShield);
+  const trackBuffs=Boolean(options.trackBuffs);
   let peakHeroShield=0;
+  const buffSet=trackBuffs?new Set():null;
   const controlSets=trackControls?{frozen:new Set(),chilled:new Set(),rooted:new Set(),vulnerable:new Set()}:null;
   const report={passed:false,sourceHash:sha256Hex(String(candidate?.source||'')),scenario:null,errors:[],checks:[],metrics:{},trace:[],events:[]};
   // Measure actual HP changes every simulation step, independently of agent-written checks.
@@ -233,7 +235,7 @@ export function trialAbility(candidate,tier=2,scenario={},options={}){
       for(const b of bolts){seenBolts.add(b.id);report.metrics.maxHeight=Math.max(report.metrics.maxHeight,b.z??.6);}
       report.metrics.maxLiveProjectiles=Math.max(report.metrics.maxLiveProjectiles,bolts.length);
       if(trackPeakShield)peakHeroShield=Math.max(peakHeroShield,world.player.shield||0);
-      for(const ev of world.events||[]){if(seenEvents.has(ev.id))continue;seenEvents.add(ev.id);if(ev.type==='projectile-spawn')seenBolts.add(ev.projectileId||ev.id);if(ev.abilityId)report.events.push(clone(ev));if(ev.z!==undefined)report.metrics.maxHeight=Math.max(report.metrics.maxHeight,ev.z);}
+      for(const ev of world.events||[]){if(seenEvents.has(ev.id))continue;seenEvents.add(ev.id);if(ev.type==='projectile-spawn')seenBolts.add(ev.projectileId||ev.id);if(ev.type==='hero-buff'&&buffSet)buffSet.add(ev.kind);if(ev.abilityId)report.events.push(clone(ev));if(ev.z!==undefined)report.metrics.maxHeight=Math.max(report.metrics.maxHeight,ev.z);}
       for(const fx of world.effects){if(seenFx.has(fx.id))continue;seenFx.add(fx.id);if(fx.kind==='burst')report.events.push({id:fx.id,time:rounded(world.time),type:'burst',x:fx.x,y:fx.y,radius:fx.radius,element:fx.element});}
       if(includeFrame)report.trace.push(frame(world,ctx.team));
     }
@@ -306,7 +308,7 @@ export function trialAbility(candidate,tier=2,scenario={},options={}){
     const damageDurationByTarget=Object.fromEntries([...healthChanges.values()].map(c=>[c.id,c.firstAt===null?0:rounded(c.lastAt-c.firstAt)]));
     const statusCount=type=>Object.fromEntries(spec.enemies.map(e=>[e.id,report.events.filter(ev=>ev.type===type&&ev.targetId===e.id).length]));
     const statusDamageByTarget=Object.fromEntries(spec.enemies.map(e=>[e.id,rounded(w.stats.statusDamageByTarget?.[e.id]||0)]));
-    Object.assign(report.metrics,{totalDamage:rounded(w.stats.createdDamage),damageByTarget,damageTicksByTarget,damageDurationByTarget,statusDamageByTarget,statusesAppliedByTarget:statusCount('status-applied'),statusesRefreshedByTarget:statusCount('status-refreshed'),statusExpirationsByTarget:statusCount('status-expired'),hits:w.stats.createdHits,uniqueTargetsHit:Object.values(damageByTarget).filter(d=>d>0).length,totalSpawned:seenBolts.size,remainingProjectiles:w.projectiles.filter(b=>b.team===ctx.team).length,remainingActive:w.active.length,remainingFields:w.fields.length,burstCount:report.events.filter(e=>e.type==='burst').length,groundImpacts:report.events.filter(e=>e.type==='impact'&&e.kind==='ground').length,heroDistanceMoved:rounded(Math.hypot(w.player.x-spec.hero.x,w.player.y-spec.hero.y)),heroHp:rounded(w.player.hp),heroShield:rounded(w.player.shield),defeated:w.defeated,elapsed:rounded(w.time),restoreMatches,...(controlSets?{controlTargets:{frozen:controlSets.frozen.size,chilled:controlSets.chilled.size,rooted:controlSets.rooted.size,vulnerable:controlSets.vulnerable.size}}:{}),...(trackPeakShield?{maxHeroShield:rounded(peakHeroShield)}:{})});
+    Object.assign(report.metrics,{totalDamage:rounded(w.stats.createdDamage),damageByTarget,damageTicksByTarget,damageDurationByTarget,statusDamageByTarget,statusesAppliedByTarget:statusCount('status-applied'),statusesRefreshedByTarget:statusCount('status-refreshed'),statusExpirationsByTarget:statusCount('status-expired'),hits:w.stats.createdHits,uniqueTargetsHit:Object.values(damageByTarget).filter(d=>d>0).length,totalSpawned:seenBolts.size,remainingProjectiles:w.projectiles.filter(b=>b.team===ctx.team).length,remainingActive:w.active.length,remainingFields:w.fields.length,burstCount:report.events.filter(e=>e.type==='burst').length,groundImpacts:report.events.filter(e=>e.type==='impact'&&e.kind==='ground').length,heroDistanceMoved:rounded(Math.hypot(w.player.x-spec.hero.x,w.player.y-spec.hero.y)),heroHp:rounded(w.player.hp),heroShield:rounded(w.player.shield),defeated:w.defeated,elapsed:rounded(w.time),restoreMatches,...(controlSets?{controlTargets:{frozen:controlSets.frozen.size,chilled:controlSets.chilled.size,rooted:controlSets.rooted.size,vulnerable:controlSets.vulnerable.size}}:{}),...(trackPeakShield?{maxHeroShield:rounded(peakHeroShield)}:{}),...(buffSet?{heroBuffsApplied:buffSet.size,heroHealed:rounded(w.stats.heroHealed||0)}:{})});
     if(casterKind!=='hero'){
       report.metrics.heroDamageTaken=rounded(w.stats.damageTaken);
       report.metrics.totalDamage=rounded(Object.values(damageByTarget).reduce((sum,value)=>sum+value,0)+w.stats.damageTaken);
@@ -368,18 +370,18 @@ export function runWorkshopRangeTrial(candidate, options = {}) {
       ...normalizeAbility(clone(candidate), tier),
       ...(ELEMENTS.includes(candidate?.element) ? { element: candidate.element } : {}),
     };
-    report = trialAbility(normalized, tier, workshopRangeScenario(candidate, options), { trackControls: true, trackPeakShield: true });
+    report = trialAbility(normalized, tier, workshopRangeScenario(candidate, options), { trackControls: true, trackPeakShield: true, trackBuffs: true });
   } catch (error) {
     report = { passed: false, errors: [error.message], description: `试演发现问题：${error.message}`,
       metrics: {}, trace: [], events: [] };
   }
   const { passed, errors, description, metrics, trace, events } = report;
   const { manaSpent = 0, totalDamage = 0, uniqueTargetsHit = 0, hits = 0, heroShield = 0,
-    heroDistanceMoved = 0, elapsed = 0, damageByTarget = {},
+    heroDistanceMoved = 0, elapsed = 0, damageByTarget = {}, heroBuffsApplied = 0, heroHealed = 0,
     controlTargets = { frozen: 0, chilled: 0, rooted: 0, vulnerable: 0 } } = metrics;
   return { ok: passed, passed, errors, description,
     summary: { manaSpent, totalDamage, uniqueTargetsHit, hits, heroShield, heroDistanceMoved, elapsed,
-      damageByTarget, controlTargets }, metrics, trace, events };
+      damageByTarget, controlTargets, heroBuffsApplied, heroHealed }, metrics, trace, events };
 }
 
 export function createRangeSandbox(candidate, options = {}) {

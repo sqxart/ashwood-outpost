@@ -14,7 +14,7 @@ import { readFile, lstat } from 'node:fs/promises';
 import { resolve, join, extname, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WorldStore } from './src/store.mjs';
-import { acquireDataDirLock } from './src/data-lock.mjs';
+import { acquireDataDirLock, normalizeDataDir } from './src/data-lock.mjs';
 import { prepareAbilityRuntime, compileCheckAbility } from './ability.mjs';
 import { StreamingWorld, registerWorldSystems } from './src/world.mjs';
 import { BlueprintForge } from './src/world-blueprint.mjs';
@@ -146,7 +146,18 @@ async function serveAcceptance(res, pathname) {
   res.writeHead(200, { 'Content-Type': contentType, 'Cache-Control': 'no-cache' });
   res.end(bytes);
 }
+const saveFingerprint = multiuser ? null : createHash('sha256').update(normalizeDataDir(dirname(dbPath)).toLowerCase()).digest('hex').slice(0, 16);
+function assertJsonContentType(req) {
+  const ct = String(req.headers['content-type'] || '').toLowerCase();
+  if (!ct.includes('application/json')) {
+    const err = new Error('仅接受 application/json 请求体');
+    err.status = 415;
+    err.publicMessage = '仅接受 application/json 请求体';
+    throw err;
+  }
+}
 async function body(req) {
+  assertJsonContentType(req);
   const chunks=[];let size=0;
   for await (const part of req) { size+=part.length;if(size>32768)throw new Error('请求过大');chunks.push(part); }
   return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
@@ -897,6 +908,7 @@ export const SIM_SRC_ALLOWLIST = new Set([
   'evolution.mjs',
   'field-sites.mjs',
   'generator.mjs',
+  'hero-buffs.mjs',
   'inspection-adapter.mjs',
   'inspector.mjs',
   'memory-store.mjs',
@@ -1012,10 +1024,16 @@ function serveBytes(req, res, filename, bytes, cacheControl = 'no-cache') {
 /** 静态页面及共享模块直接读盘，无须打开或驱逐游戏会话。 */
 async function serveStatic(req, res, url) {
   let filename;
-  if (['generator.mjs','space.mjs','structures.mjs','economy.mjs','movement.mjs','entity-kinds.mjs','pieces.mjs','ruin-dag.mjs','field-sites.mjs','spell-share.mjs','content-guard.mjs','toy-spell-prompt.mjs','offline-spell-compiler.mjs'].some(f=>url.pathname==='/shared/'+f)) filename=join(root,'src',url.pathname.split('/').at(-1));
+  if (['generator.mjs','space.mjs','structures.mjs','economy.mjs','movement.mjs','entity-kinds.mjs','pieces.mjs','ruin-dag.mjs','field-sites.mjs','spell-share.mjs','content-guard.mjs','toy-spell-prompt.mjs','offline-spell-compiler.mjs','hero-buffs.mjs'].some(f=>url.pathname==='/shared/'+f)) filename=join(root,'src',url.pathname.split('/').at(-1));
   else if(url.pathname==='/public/monster-catalog.mjs') filename=join(root,'public','monster-catalog.mjs');
   else {
-    const relative = decodeURIComponent(url.pathname === '/' ? '/index.html' : (url.pathname === '/review' || url.pathname === '/review/') ? '/review.html' : url.pathname);
+    let relative;
+    try {
+      relative = decodeURIComponent(url.pathname === '/' ? '/index.html' : (url.pathname === '/review' || url.pathname === '/review/') ? '/review.html' : url.pathname);
+    } catch (error) {
+      if (error instanceof URIError) return json(res, 400, { error: '请求路径编码无效' });
+      throw error;
+    }
     filename = resolve(root, 'public', '.' + relative);
     if (!filename.startsWith(join(root, 'public') + sep)) return json(res, 403, { error: '路径不在静态目录中' });
   }
@@ -1031,11 +1049,17 @@ export const server = createServer(async (req, res) => {
   activeRequests.add(requestDone.promise);
   req.socket?.setNoDelay?.(true);
   try {
+    let hostHeaderCount = 0;
+    for (let i = 0; i < (req.rawHeaders?.length || 0); i += 2) {
+      if (req.rawHeaders[i]?.toLowerCase() === 'host') hostHeaderCount++;
+    }
+    if (hostHeaderCount !== 1) return json(res, 403, { error: '禁止非法 Host 访问' });
+    const hostHeader = req.headers.host?.toLowerCase();
     if (multiuser) {
-      if (!hosts().has(req.headers.host?.toLowerCase())) return json(res,403,{error:'禁止非法 Host 访问'});
+      if (!hosts().has(hostHeader)) return json(res,403,{error:'禁止非法 Host 访问'});
       if (req.method === 'POST' && !origins().has(req.headers.origin)) return json(res,403,{error:'请求来源不受信任'});
     } else {
-      if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(req.headers.host)) return json(res, 403, { error: '禁止非法 Host 访问' });
+      if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(hostHeader)) return json(res, 403, { error: '禁止非法 Host 访问' });
       if (req.method === 'POST' && req.headers.origin && !origins().has(req.headers.origin)) return json(res, 403, { error: '请求来源不受信任' });
     }
     const url = new URL(req.url, `http://127.0.0.1:${port}`);
@@ -1066,8 +1090,9 @@ export const server = createServer(async (req, res) => {
     if (!enableReview && (reviewRoutes.has(url.pathname) || ['/review','/review/','/review.html'].includes(url.pathname))) return json(res, 404, { error: '文件不存在' });
     if (!allowServerSim && url.pathname === '/api/stream') return json(res, 403, { error: '当前公网模式仅支持浏览器本地模拟' });
     if (url.pathname === '/api/health') return json(res, 200, multiuser
-      ? { app: 'greywood-layers', port, multiuser: true, activeSessions: hub.activeSessions, maxActive: hub.maxActive }
-      : { app: 'greywood-layers', port, pid: process.pid, saveDirectory: dirname(dbPath) });
+      ? { app: 'greywood-layers', ok: true, port, multiuser: true, activeSessions: hub.activeSessions, maxActive: hub.maxActive }
+      : { app: 'greywood-layers', ok: true, port, multiuser: false, saveFingerprint });
+    if (req.method === 'POST' && url.pathname.startsWith('/api/')) assertJsonContentType(req);
     if (url.pathname === '/api/byok-probe' && req.method === 'POST') {
       if (hub) {
         hub.limiter.check(hub.limiter.ip(req), 'ai');

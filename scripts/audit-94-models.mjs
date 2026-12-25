@@ -4,13 +4,14 @@ import { createServer } from 'node:http';
 import { isAbsolute, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { resolveChromePath } from './lib/chrome-path.mjs';
 
 const expectedSlots = 94;
 const slotsPerPage = 24;
 const publicDir = fileURLToPath(new URL('../public/', import.meta.url));
 const evidenceDir = fileURLToPath(new URL('../evidence/v45-model-audit/', import.meta.url));
 const manifestPath = '/assets/models/manifest.json';
-const chromePath = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const chromePath = resolveChromePath();
 const coreViews = new Set([
   'hero', 'rusher', 'ranger', 'elite', 'companion', 'defector',
   'boss-skybridge', 'boss-aqueduct', 'boss-observatory', 'boss-abyss',

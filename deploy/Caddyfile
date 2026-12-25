@@ -10,6 +10,8 @@ www.{$ASHWOOD_DOMAIN:example.com} {
 	header {
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options "SAMEORIGIN"
+		Content-Security-Policy "frame-ancestors 'self'"
 	}
 	handle /api/stream {
 		reverse_proxy app:63941 {

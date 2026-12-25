@@ -1,6 +1,7 @@
 import * as space from './space.mjs';
 import { ELEMENTS } from './economy.mjs';
 import { emitSimSpellOp } from './sim-hooks.mjs';
+import { applyHeroBuff, getBuffPower, resolveBuffSpec, resolveStatusEffect } from './hero-buffs.mjs';
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,(a.z??0)-(b.z??0));
 const unit=(x,y)=>{const n=Math.hypot(x,y)||1;return{x:x/n,y:y/n};};
@@ -27,32 +28,54 @@ function segmentDistance(px,py,x1,y1,x2,y2){
   const dx=x2-x1,dy=y2-y1,len2=dx*dx+dy*dy,t=len2?clamp(((px-x1)*dx+(py-y1)*dy)/len2,0,1):0;
   return {distance:Math.hypot(px-x1-dx*t,py-y1-dy*t),t};
 }
-function spend(active,cost){if(!finite(cost)||cost<0)throw new Error('能力消耗无效');if(active.power+.0001<cost)throw new Error('本次能力的总作用超过已约定的魔力预算');active.power-=cost;}
+function spend(active,cost){if(active.forbidden)return;if(!finite(cost)||cost<0)throw new Error('能力消耗无效');if(active.power+.0001<cost)throw new Error('本次能力的总作用超过已约定的魔力预算');active.power-=cost;}
 function bounded(n,min,max,name){if(!Number.isFinite(n)||n<min||n>max)throw new Error(`${name}超出范围${min}—${max}`);return n;}
 function handleProjectile(w,active,op,event,{p,caster,range,maxRadius,areaScale,shieldCap,abilityId,source}){
+      const isForbidden=Boolean(active.forbidden),isV2=Number(active.budgetVersion)>=2;
+      const maxSpeed=isForbidden?22:12,maxDmg=isForbidden?100:(isV2?32:14),maxLife=isForbidden?20:(caster.tier>=2?12:8);
+      const maxRad=isForbidden?1.0:0.4,maxBolts=caster.tier>=2?(isForbidden?64:32):12;
       if(typeof op.tag!=='string'||op.tag.length>32||w.projectiles.some(b=>b.owner===active.id&&b.tag===op.tag))throw new Error('同次施放的火弹标记必须唯一');
       const dx=op.dx??0,dy=op.dy??0,vx=op.vx??0,vy=op.vy??0,absolute=op.x!==undefined||op.y!==undefined;
       const x=absolute?op.x:p.x+dx,y=absolute?op.y:p.y+dy;
       const origin=absolute?specialOrigin(w,active,event,x,y):null;
       const at=!absolute?{x,y,z:p.z??0,surfaceId:p.surfaceId}:origin?{x,y,z:origin.point.z??0,surfaceId:origin.point.surfaceId}:finite(x,y)?anchorPoint(w,active,op,p):null;
-      if(!finite(dx,dy,x,y,vx,vy)||(!absolute&&Math.hypot(dx,dy)>2.5)||(!origin&&distance(p,at)>range)||Math.hypot(vx,vy)>12)throw new Error(`弹体起点须在身边${range}格内（相对偏移不超过2.5），速度不超过12`);
-      const dmg=bounded(op.damage,1,14,'弹体伤害'),ttl=bounded(op.life,.2,caster.tier>=2?12:8,'弹体持续'),radius=bounded(op.radius??.17,.1,.4,'弹体大小');
+      if(!finite(dx,dy,x,y,vx,vy)||(!absolute&&Math.hypot(dx,dy)>2.5)||(!origin&&distance(p,at)>range)||Math.hypot(vx,vy)>maxSpeed)throw new Error(`弹体起点须在身边${range}格内（相对偏移不超过2.5），速度不超过${maxSpeed}`);
+      const dmg=bounded(op.damage,1,maxDmg,'弹体伤害'),ttl=bounded(op.life,.2,maxLife,'弹体持续'),radius=bounded(op.radius??.17,.1,maxRad,'弹体大小');
       if(w.space?.arenaBounds&&!space.inside({x,y},w.space.arenaBounds,radius*.25))return false;
       const base=w.space?(absolute?at.z:p.z??0):0;
       const z=op.worldZ!==undefined?bounded(op.worldZ,-20,32,'世界高度'):base+bounded(op.z??.6,0,12,'弹体高度'),vz=bounded(op.vz??0,-12,12,'垂直速度'),gravity=bounded(op.gravity??0,0,20,'重力');
       if(op.collision!==undefined&&!['targets','ground'].includes(op.collision))throw new Error('弹体碰撞模式无效');
-      if(w.projectiles.filter(b=>b.owner===active.id).length>=(caster.tier>=2?32:12))throw new Error('同时维持的弹体数量超过当前权限');
+      const liveOwned=w.projectiles.filter(b=>b.owner===active.id).length;
+      if(liveOwned>=maxBolts)throw new Error('同时维持的弹体数量超过当前权限');
       spend(active,dmg*(op.pierce?1.6:1));
       // 碰撞回调点可能恰好处在墙面内，允许生成后由飞行方向决定下一次碰撞。
       const ignoreNearbyWalls=op.ignoreWalls===true&&Math.hypot(x-p.x,y-p.y)<=2.8;
       if(w.space){if(!origin&&!ignoreNearbyWalls&&space.bodyBlocked(w.space,{x,y,z},.06,.1)||absolute&&!origin&&!lineClear(w,p,at))return false; if(!absolute&&!ignoreNearbyWalls&&space.trace(w.space,space.eye(p),{x,y,z}))return false;}else if(!origin&&!ignoreNearbyWalls&&wall(w,x,y,.06)||absolute&&!origin&&!lineClear(w,p,{x,y}))return false;
-      const bolt={id:id(w,'b'),owner:active.id,tag:op.tag,x,y,z,sx:x,sy:y,surfaceId:(absolute?at.surfaceId:p.surfaceId)??null,vx,vy,vz,gravity,ignoreWalls:op.ignoreWalls===true,collision:op.collision||'targets',damage:dmg,radius,until:w.time+ttl,...source,element:ELEMENTS.includes(op.element)?op.element:'fire',pierce:op.pierce===true,hitIds:[],overcharged:active.overcharged,abilityId:abilityId};
+      const homingSpeed=caster.kind==='hero'?getBuffPower(p,'homing',w.time):0;
+      const ricochetCount=caster.kind==='hero'?Math.round(getBuffPower(p,'ricochet',w.time)):0;
+      const bolt={id:id(w,'b'),owner:active.id,tag:op.tag,x,y,z,sx:x,sy:y,surfaceId:(absolute?at.surfaceId:p.surfaceId)??null,vx,vy,vz,gravity,ignoreWalls:op.ignoreWalls===true,collision:op.collision||'targets',damage:dmg,radius,until:w.time+ttl,...source,element:ELEMENTS.includes(op.element)?op.element:'fire',pierce:op.pierce===true,hitIds:[],overcharged:active.overcharged,abilityId:abilityId,
+        ...(homingSpeed>0?{homingSpeed}:{}),
+        ...(ricochetCount>0?{bounces:ricochetCount}:{})};
       w.projectiles.push(bolt);eventRecord(w,'projectile-spawn',{projectileId:bolt.id,tag:bolt.tag,x,y,z,vx,vy,vz,overcharged:active.overcharged,abilityId:abilityId});
+      // 弹幕分裂增益：自动从主弹体角度对称派生额外副弹（不占主技能功率预算）。
+      if(caster.kind==='hero'&&op.collision!=='ground'){
+        const extra=Math.round(getBuffPower(p,'multishot',w.time));
+        let curCount=liveOwned+1;
+        for(let i=1;i<=extra&&curCount<maxBolts;i++){
+          const side=i%2===1?1:-1,step=Math.ceil(i/2),ang=side*step*0.18,ca=Math.cos(ang),sa=Math.sin(ang);
+          const svx=vx*ca-vy*sa,svy=vx*sa+vy*ca,subTag=`${op.tag}_m${i}`;
+          if(w.projectiles.some(b=>b.owner===active.id&&b.tag===subTag))continue;
+          const subBolt={...bolt,id:id(w,'b'),tag:subTag,vx:svx,vy:svy,hitIds:[],damage:Math.max(1,+(dmg*0.85).toFixed(2))};
+          w.projectiles.push(subBolt);eventRecord(w,'projectile-spawn',{projectileId:subBolt.id,tag:subBolt.tag,x,y,z,vx:svx,vy:svy,vz,overcharged:active.overcharged,abilityId});
+          curCount++;
+        }
+      }
 
   return true;
 }
 function handleSteer(w,active,op,event,{p,caster,range,maxRadius,areaScale,shieldCap,abilityId,source}){
-      if(!finite(op.vx,op.vy)||Math.hypot(op.vx,op.vy)>12)throw new Error('火弹速度不超过12');
+      const maxSpeed=active.forbidden?22:12;
+      if(!finite(op.vx,op.vy)||Math.hypot(op.vx,op.vy)>maxSpeed)throw new Error(`火弹速度不超过${maxSpeed}`);
       if(op.vz!==undefined)bounded(op.vz,-12,12,'垂直速度');
       const bolt=w.projectiles.find(b=>b.owner===active.id&&b.tag===op.tag);if(!bolt)return false;
       bolt.vx=op.vx;bolt.vy=op.vy;if(op.vz!==undefined)bolt.vz=op.vz;
@@ -90,12 +113,14 @@ function handleBurstField(w,active,op,event,{p,caster,range,maxRadius,areaScale,
           if(!finite(x,y)||!origin&&distance(p,at)>range)throw new Error('领域位置超出范围');if(!origin&&!lineClear(w,p,at))return false;Object.assign(existing,at);}
         return true;
       }
-      const x=op.x,y=op.y,r=bounded(op.radius,.3,maxRadius,'作用半径'),effR=+(r*areaScale*(active.overcharged?1.25:1)).toFixed(3);
+      const isForbidden=Boolean(active.forbidden),isV2=Number(active.budgetVersion)>=2;
+      const maxFieldDur=isForbidden?20:(isV2?10:4);
+      const x=op.x,y=op.y,r=bounded(op.radius,.3,isForbidden?Math.max(maxRadius,14):maxRadius,'作用半径'),effR=+(r*areaScale*(active.overcharged?1.25:1)).toFixed(3);
       const origin=specialOrigin(w,active,event,x,y),at=origin?{x,y,z:origin.point.z??0,surfaceId:origin.point.surfaceId}:anchorPoint(w,active,op,p);
       if(!finite(x,y)||(!origin&&distance(p,at)>range))throw new Error(`作用中心须在身边${range}格内，或位于本次真实命中点`);
       if(!origin&&!lineClear(w,p,at))return false;
       if(op.type==='burst'){
-        const dmg=bounded(op.damage,1,18,'爆发伤害'),impulse=op.impulse===undefined?0:bounded(op.impulse,-3,3,'爆发冲量');spend(active,dmg*(1+r*.6)+Math.abs(impulse)*(1+r*.4)*2.5);
+        const dmg=bounded(op.damage,1,isForbidden?160:(isV2?40:18),'爆发伤害'),impulse=op.impulse===undefined?0:bounded(op.impulse,isForbidden?-6:-3,isForbidden?6:3,'爆发冲量');spend(active,dmg*(1+r*.6)+Math.abs(impulse)*(1+r*.4)*2.5);
         fx(w,'burst',x,y,{...at,...source,abilityId,radius:effR,element:ELEMENTS.includes(op.element)?op.element:'fire',until:w.time+.55});
         for(const e of targetsFor(w,caster.team))if(e.hp>0&&distance(e,at)<effR&&lineClear(w,at,e)){
           damage(w,e,dmg*(active.overcharged?1.35:1),{overcharged:active.overcharged,abilityId:abilityId,...source,element:ELEMENTS.includes(op.element)?op.element:'fire',center:at});
@@ -103,11 +128,12 @@ function handleBurstField(w,active,op,event,{p,caster,range,maxRadius,areaScale,
             pushTarget(w,e,dir.x*travel,dir.y*travel,8);e.windup=0;e.rush=0;e.stunUntil=Math.max(e.stunUntil||0,w.time+.35);}
         }
       }else{
-        const dps=bounded(op.damage,1,5,'区域每秒伤害'),duration=bounded(op.duration,.5,4,'区域持续');
-        if((op.vx!==undefined||op.vy!==undefined)&&(!finite(op.vx===undefined?0:op.vx,op.vy===undefined?0:op.vy)||Math.hypot(op.vx??0,op.vy??0)>10))throw new Error('领域速度无效或超过10');
-        if(op.pull!==undefined)bounded(op.pull,0,4,'牵引速度');
-        spend(active,dps*duration*(1+r*.5)*(1+(op.pull||0)*.25));
-        w.fields.push({id:id(w,'g'),owner:active.id,...(tagged?{tag:op.tag}:{}),...at,exposure:op.exposure==='sky'?'sky':'surface',radius:effR,dps:dps*(active.overcharged?1.35:1),vx:op.vx??0,vy:op.vy??0,pull:op.pull??0,start:w.time,lastTick:w.time,hitTargetIds:[],until:w.time+duration,...source,element:ELEMENTS.includes(op.element)?op.element:'fire',overcharged:active.overcharged,abilityId:abilityId});
+        const dps=bounded(op.damage,1,isForbidden?40:(isV2?12:5),'区域每秒伤害'),duration=bounded(op.duration,.5,maxFieldDur,'区域持续');
+        if((op.vx!==undefined||op.vy!==undefined)&&(!finite(op.vx===undefined?0:op.vx,op.vy===undefined?0:op.vy)||Math.hypot(op.vx??0,op.vy??0)>(isForbidden?18:10)))throw new Error('领域速度无效或超过10');
+        if(op.pull!==undefined)bounded(op.pull,0,isForbidden?10:4,'牵引速度');
+        const reflect=op.reflect===true;
+        spend(active,dps*duration*(1+r*.5)*(1+(op.pull||0)*.25)+(reflect&&!isForbidden?12:0));
+        w.fields.push({id:id(w,'g'),owner:active.id,...(tagged?{tag:op.tag}:{}),...at,exposure:op.exposure==='sky'?'sky':'surface',radius:effR,dps:dps*(active.overcharged?1.35:1),vx:op.vx??0,vy:op.vy??0,pull:op.pull??0,start:w.time,lastTick:w.time,hitTargetIds:[],until:w.time+duration,...source,element:ELEMENTS.includes(op.element)?op.element:'fire',overcharged:active.overcharged,abilityId:abilityId,...(reflect?{reflect:true}:{})});
       }
 
   return true;
@@ -119,7 +145,8 @@ function handleBeam(w,active,op,event,{p,caster,range,maxRadius,areaScale,shield
       let origin=specialOrigin(w,active,event,x1,y1);
       if(!origin){const bolt=w.projectiles.find(b=>b.owner===active.id&&b.until>w.time&&Math.hypot(b.x-x1,b.y-y1)<=.5);if(bolt)origin={kind:'projectile',point:bolt};}
       if((op.x1!==undefined||op.y1!==undefined)&&!origin&&Math.hypot(x1-p.x,y1-p.y)>2.5)throw new Error('光束起点超出范围');
-      const rawLen=bounded(Math.hypot(x2-x1,y2-y1),.2,range,'光束长度'),width=bounded(op.width??.25,.15,.8,'光束宽度'),dmg=bounded(op.damage,1,14,'光束伤害'),push=op.push===undefined?0:bounded(op.push,-2,2,'光束推力'),element=ELEMENTS.includes(op.element)?op.element:'fire';
+      const isForbidden=Boolean(active.forbidden),isV2=Number(active.budgetVersion)>=2;
+      const rawLen=bounded(Math.hypot(x2-x1,y2-y1),.2,range,'光束长度'),width=bounded(op.width??.25,.15,isForbidden?2.0:.8,'光束宽度'),dmg=bounded(op.damage,1,isForbidden?120:(isV2?32:14),'光束伤害'),push=op.push===undefined?0:bounded(op.push,isForbidden?-5:-2,isForbidden?5:2,'光束推力'),element=ELEMENTS.includes(op.element)?op.element:'fire';
       const startZ=origin?.point?.z??(p.z??0),startSurfaceId=origin?.point?.surfaceId??p.surfaceId,startAt={x:x1,y:y1,z:startZ,surfaceId:startSurfaceId};
       if(!origin&&!lineClear(w,p,startAt))return false;
       let actualEnd={x:x2,y:y2};
@@ -219,21 +246,33 @@ function handleStatus(w,active,op,event,{p,caster,range,maxRadius,areaScale,shie
         damage(w,target,rem*previous.dps*1.25*(active.overcharged?1.35:1),{overcharged:active.overcharged,abilityId:abilityId,...source,element:previous.element,center:target});
         fx(w,'burst',target.x,target.y,{...source,abilityId,z:target.z??0,surfaceId:target.surfaceId,radius:.9,element:previous.element,until:w.time+.4});return true;
       }
-      const dps=bounded(op.damage,.1,5,'状态每秒伤害'),duration=bounded(op.duration,.1,8,'状态持续');
+      const isForbidden=Boolean(active.forbidden),isV2=Number(active.budgetVersion)>=2;
+      const effSpec=resolveStatusEffect(op,{forbidden:isForbidden});
+      const minDps=effSpec?0:0.1;
+      const dps=bounded(op.damage===undefined&&effSpec?0:op.damage,minDps,isForbidden?40:(isV2?12:5),'状态每秒伤害'),duration=bounded(op.duration,.1,isForbidden?30:(isV2?16:8),'状态持续');
+      const applyEffectTimers=()=>{
+        if(!effSpec||target===w.player&&caster.preventHardControl)return;
+        const until=w.time+duration;
+        if(effSpec.effect==='charm'){target.charmUntil=Math.max(target.charmUntil||0,until);target.windup=0;target.rush=0;}
+        else if(effSpec.effect==='stun'){target.stunUntil=Math.max(target.stunUntil||0,until);target.windup=0;target.rush=0;}
+        else if(effSpec.effect==='weaken'){target.weakenUntil=Math.max(target.weakenUntil||0,until);target.weakenScale=Math.min(target.weakenScale??1,effSpec.weakenMult);}
+      };
       if(previous){
         const nextDps=Math.max(previous.dps,dps),until=Math.max(previous.until,w.time+duration),extension=until-previous.until;
-        const elementChanged=element!==previous.element,dpsUpgraded=nextDps>previous.dps+1e-9;
-        if(!dpsUpgraded&&extension<=1e-9&&!elementChanged)return false;
+        const elementChanged=element!==previous.element,dpsUpgraded=nextDps>previous.dps+1e-9,effectChanged=Boolean(effSpec&&previous.effect!==effSpec.effect);
+        if(!dpsUpgraded&&extension<=1e-9&&!elementChanged&&!effectChanged)return false;
         const oldRemaining=Math.max(0,previous.until-w.time),newRemaining=Math.max(0,until-w.time);
-        const cost=dpsUpgraded?Math.max(0,nextDps*newRemaining-previous.dps*oldRemaining):(extension>1e-9?previous.dps*extension:0);
+        const cost=(dpsUpgraded?Math.max(0,nextDps*newRemaining-previous.dps*oldRemaining):(extension>1e-9?previous.dps*extension:0))+(effectChanged?effSpec.cost:0);
         if(cost>0)spend(active,cost);
-        Object.assign(previous,{dps:nextDps,until,element,...(op.label?{label}:{})});
+        Object.assign(previous,{dps:nextDps,until,element,...(op.label?{label}:{}),...(effSpec?{effect:effSpec.effect,...(effSpec.executeThreshold!==null?{executeThreshold:effSpec.executeThreshold}:{})}:{})});
+        applyEffectTimers();
         statusEvent(w,'status-refreshed',target,previous,{extension:Math.max(0,extension),cost});
       }else{
         if((target.statuses||[]).filter(s=>s.until>w.time).length>=16)throw new Error('同一目标同时最多维持16项状态');
-        spend(active,dps*duration);
-        const status={id:id(w,'status'),...source,key:op.key,label,element,dps,startedAt:w.time,lastTick:w.time,until:w.time+duration,overcharged:active.overcharged,abilityId};
-        (target.statuses??=[]).push(status);statusEvent(w,'status-applied',target,status,{cost:dps*duration});
+        const totalCost=dps*duration+(effSpec?effSpec.cost:0);
+        spend(active,totalCost);
+        const status={id:id(w,'status'),...source,key:op.key,label:op.label||effSpec?.label||label,element,dps,startedAt:w.time,lastTick:w.time,until:w.time+duration,overcharged:active.overcharged,abilityId,...(effSpec?{effect:effSpec.effect,spreadGen:0,...(effSpec.executeThreshold!==null?{executeThreshold:effSpec.executeThreshold}:{})}:{})};
+        (target.statuses??=[]).push(status);applyEffectTimers();statusEvent(w,'status-applied',target,status,{cost:totalCost});
       }
 
   return true;
@@ -279,12 +318,23 @@ function handleDecoy(w,active,op,event,{p,caster,range,maxRadius,areaScale,shiel
   return true;
 }
 function handleShield(w,active,op,event,{p,caster,range,maxRadius,areaScale,shieldCap,abilityId,source}){
-      const amount=bounded(op.amount,1,30,'护盾'),duration=bounded(op.duration,.5,6,'护盾持续');spend(active,amount*.8);
-      p.shield=Math.min(shieldCap,(p.shield??0)+amount);p.shieldUntil=Math.max(p.shieldUntil??0,w.time+duration);fx(w,'shield',p.x,p.y,{...source,abilityId,z:p.z??0,surfaceId:p.surfaceId??null,radius:1.1});
+      const isForbidden=Boolean(active.forbidden),isV2=Number(active.budgetVersion)>=2;
+      const cap=isForbidden?Math.max(shieldCap,300):shieldCap;
+      const amount=bounded(op.amount,1,isForbidden?200:(isV2?60:30),'护盾'),duration=bounded(op.duration,.5,isForbidden?30:(isV2?12:6),'护盾持续');spend(active,amount*.8);
+      p.shield=Math.min(cap,(p.shield??0)+amount);p.shieldUntil=Math.max(p.shieldUntil??0,w.time+duration);fx(w,'shield',p.x,p.y,{...source,abilityId,z:p.z??0,surfaceId:p.surfaceId??null,radius:1.1});
 
   return true;
 }
-const OP_HANDLERS={projectile:handleProjectile,steer:handleSteer,despawn:handleDespawn,marker:handleMarker,burst:handleBurstField,field:handleBurstField,beam:handleBeam,shift:handleShift,status:handleStatus,push:handlePush,decoy:handleDecoy,shield:handleShield};
+function handleBuff(w,active,op,event,{p,caster,range,maxRadius,areaScale,shieldCap,abilityId,source}){
+      if((active.caster?.kind??'hero')!=='hero')throw new Error('仅玩家施法者可使用自身增益');
+      const spec=resolveBuffSpec(op,{forbidden:Boolean(active.forbidden)});
+      spend(active,spec.cost);
+      applyHeroBuff(p,w.time,spec,{abilityId,forbidden:Boolean(active.forbidden)});
+      fx(w,'shield',p.x,p.y,{...source,abilityId,z:p.z??0,surfaceId:p.surfaceId??null,radius:1.25,element:spec.element||'space'});
+      eventRecord(w,'hero-buff',{kind:spec.kind,label:spec.label,amount:spec.amount,duration:spec.duration,element:spec.element,abilityId});
+      return true;
+}
+const OP_HANDLERS={projectile:handleProjectile,steer:handleSteer,despawn:handleDespawn,marker:handleMarker,burst:handleBurstField,field:handleBurstField,beam:handleBeam,shift:handleShift,status:handleStatus,push:handlePush,decoy:handleDecoy,shield:handleShield,buff:handleBuff};
 return function applyOps(w,active,ops,event){
   const p=resolveCasterEntity(w,active.caster);
   // 停机期间禁止持续控制，已经发出的弹体仍按 impact 契约结算。
@@ -294,11 +344,13 @@ return function applyOps(w,active,ops,event){
     if(!p||p.stasis||!(p.hp>0||liveBeacon))return;
   }
   if(!p)throw new Error('施法者已不在当前世界');
-  const caster=active.caster??buildCasterContext('hero',p),{range,maxRadius,areaScale,shieldCap}=caster,abilityId=active.abilityId??active.skillId;
+  const caster=active.caster??buildCasterContext('hero',p),{range,maxRadius,shieldCap}=caster,abilityId=active.abilityId??active.skillId;
+  const heroAreaBonus=caster.kind==='hero'?getBuffPower(p,'area',w.time):0;
+  const areaScale=caster.areaScale*(1+heroAreaBonus);
   const source={castId:active.id,team:caster.team,casterKind:caster.kind,...(caster.kind!=='hero'&&p.id?{casterEntityId:p.id}:{}),damageScale:caster.damageScale,heroDamageCapPerCast:caster.heroDamageCapPerCast,preventHardControl:caster.preventHardControl};
   for(const op of ops){
     if(!op||typeof op.type!=='string')throw new Error('能力动作不完整');
-    const available=caster.tier>=2?['projectile','steer','despawn','marker','burst','beam','shift','field','status','push','shield','decoy','end']:['projectile','steer','despawn','marker','burst','beam','end'];
+    const available=caster.tier>=2?['projectile','steer','despawn','marker','burst','beam','shift','field','status','push','shield','decoy','buff','end']:['projectile','steer','despawn','marker','burst','beam','end'];
     if(op.type==='end'){active.finished=true;emitSimSpellOp(w,active,op,{applied:true,abilityId});continue;}
     if(!available.includes(op.type)||caster.allowedOps&&!caster.allowedOps.includes(op.type))throw new Error('当前成长阶段尚不支持这个作用：'+op.type);
     if(!Object.hasOwn(OP_HANDLERS,op.type))throw new Error('未知能力动作：'+op.type);

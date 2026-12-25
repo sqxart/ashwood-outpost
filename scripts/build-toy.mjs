@@ -24,7 +24,7 @@ const requiredGameFiles = [
   'assets/codex/spells-v1.json', 'sim/vendor/quickjs/release-sync/emscripten-module.wasm',
 ];
 const sharedFiles = ['generator', 'space', 'structures', 'economy', 'movement', 'entity-kinds', 'pieces',
-  'ruin-dag', 'field-sites', 'spell-share', 'content-guard', 'toy-spell-prompt', 'offline-spell-compiler'];
+  'ruin-dag', 'field-sites', 'spell-share', 'content-guard', 'toy-spell-prompt', 'offline-spell-compiler', 'hero-buffs'];
 const TOY_EXCLUDED_PUBLIC = new Set(['review.html', 'review.mjs', 'local-ollama-bridge.mjs', 'assets/mps-beian-badge.png', 'assets/guide/t1-barrel.png']);
 
 function walk(dir, prefix = '') {

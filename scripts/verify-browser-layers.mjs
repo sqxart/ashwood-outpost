@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
+import { resolveChromePath } from './lib/chrome-path.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const evidenceDir = root + 'evidence/';
@@ -70,7 +71,7 @@ try {
   server = await startTestServer(dataDir, { ASHWOOD_START_TIER: '4' });
   const { base } = server;
   browser = await chromium.launch({
-    executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    executablePath: resolveChromePath(),
     headless: true,
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl']
   });

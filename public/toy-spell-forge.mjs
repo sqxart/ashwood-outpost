@@ -1,5 +1,5 @@
 import { checkToyInputSafety, isStaticToyMode } from './toy-bridge.mjs';
-const { TOY_MAX_TOKENS, buildToySpellMessages, buildToyRepairMessages, extractSpellJson } = await import(
+const { TOY_MAX_TOKENS, buildToySpellMessages, buildToyRepairMessages, extractSpellJson, detectUnsupportedSpellMechanic } = await import(
   import.meta.url.startsWith('file:') ? '../src/toy-spell-prompt.mjs' : '/shared/toy-spell-prompt.mjs'
 );
 const { checkContentGuard } = await import(
@@ -18,6 +18,7 @@ const ERROR_MESSAGES = {
   rate_limited: { message: '操作太频繁，请稍后再试，或先点「快速本地生成」。', canFallbackOffline: true },
   up_quota_exceeded: { message: '今日 AI 生成额度已用完，明日 0 点恢复；现在可点「快速本地生成」。', canFallbackOffline: true },
   content_rejected: { message: '输入或生成内容未通过安全检测，请调整为游戏内魔法描述后重试。', canFallbackOffline: true },
+  unsupported_mechanic: { message: '当前法术工坊暂不支持该核心机制；可改用护盾盾反、暗影易伤、印记引爆或元素图腾等玩法。', canFallbackOffline: false },
   invalid_key: { message: 'AI 生成服务凭证暂不可用，请稍后重试或点「快速本地生成」。', canFallbackOffline: true },
   insufficient_quota: { message: 'AI 生成额度已耗尽，可先点「快速本地生成」。', canFallbackOffline: true },
   model_unavailable: { message: 'AI 生成服务暂不可用，请稍后重试或点「快速本地生成」。', canFallbackOffline: true },
@@ -730,6 +731,7 @@ export async function forgeToyAiSpell({
   baseSpell = null,
   secondarySpell = null,
   equipSlot = null,
+  forbidden = false,
   toy = globalThis.window?.toy,
   toyMode = isStaticToyMode(),
   trialSpell,
@@ -748,6 +750,19 @@ export async function forgeToyAiSpell({
   const localGuard = checkContentGuard(cleaned, { field: '法术构思' });
   if (!localGuard.ok) {
     return { ok: false, errorCode: 'content_rejected', errorMessage: localGuard.message, canFallbackOffline: true, rounds: 0 };
+  }
+
+  // 第一道半：本地能力边界预检（区分安全违规与不支持机制，零额度直拒且不降级糊弄）
+  const capability = detectUnsupportedSpellMechanic(cleaned, { forbidden: Boolean(forbidden) });
+  if (!capability.supported) {
+    return {
+      ok: false,
+      errorCode: 'unsupported_mechanic',
+      errorMessage: `${capability.message}${capability.suggestion}`,
+      unsupportedCategory: capability.category,
+      canFallbackOffline: false,
+      rounds: 0,
+    };
   }
 
   const avail = await getToyLlmAvailability(toy);
@@ -772,7 +787,7 @@ export async function forgeToyAiSpell({
   for (let round = 1; round <= 2; round++) {
     onProgress(round === 1 ? 'AI 正在构筑术式（第 1/2 轮）…' : '自动验术发现问题，正在修复（第 2/2 轮）…');
     const messages = round === 1
-      ? buildToySpellMessages({ request: cleaned, tier, mode, baseSpell, secondarySpell })
+      ? buildToySpellMessages({ request: cleaned, tier, mode, baseSpell, secondarySpell, forbidden: Boolean(forbidden) })
       : buildToyRepairMessages({ request: cleaned, tier, previousOutput, errorSummary: lastError });
     let rawOutput = '';
     try {
@@ -786,8 +801,17 @@ export async function forgeToyAiSpell({
 
     let candidate;
     try {
-      candidate = extractSpellJson(rawOutput, { defaultTier: tier });
+      candidate = extractSpellJson(rawOutput, { defaultTier: tier, forbidden: Boolean(forbidden) });
     } catch (error) {
+      if (error?.code === 'unsupported_mechanic') {
+        return {
+          ok: false,
+          errorCode: 'unsupported_mechanic',
+          errorMessage: error.message || ERROR_MESSAGES.unsupported_mechanic.message,
+          canFallbackOffline: false,
+          rounds: round,
+        };
+      }
       if (error?.code === 'content_rejected') {
         const mapped = mapToyLlmError(error);
         return { ok: false, errorCode: mapped.code, errorMessage: mapped.message, canFallbackOffline: true, rounds: round };

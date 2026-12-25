@@ -525,7 +525,7 @@ test('HTTP 难度切换即时回读，拒绝未知档，重开服务保留选择
       assert.equal(response.status,200);
       assert.equal((await(await fetch(server.address+'/api/state')).json()).profile.difficulty,key);
     }
-    const rejected=await fetch(server.address+'/api/difficulty',{method:'POST',body:JSON.stringify({key:'constructor'})});
+    const rejected=await fetch(server.address+'/api/difficulty',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({key:'constructor'})});
     assert.equal(rejected.status,400);
   }finally{await server.close();}
   server=await start();

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { resolveChromePath } from './lib/chrome-path.mjs';
 import { WorldStore } from '../src/store.mjs';
 import { StreamingWorld } from '../src/world.mjs';
 import { isSolidObstacle, moveOnSurfaces, sameSurface, visible } from '../src/space.mjs';
@@ -894,7 +895,7 @@ try {
   prepareSave(directory);
   server = await startTestServer(directory, { ASHWOOD_START_TIER: '4', ASHWOOD_ENABLE_ACCEPTANCE: '0' });
   browser = await chromium.launch({
-    executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    executablePath: resolveChromePath(),
     headless: true,
     args: ['--headless=new', '--no-first-run', '--no-default-browser-check', '--enable-webgl',
       '--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=d3d11'],

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { resolveChromePath } from './lib/chrome-path.mjs';
 import { stopTestChild } from '../tests/verify-process.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -151,7 +152,7 @@ try {
   const fd = openSync(log, 'w');
   try {
     chrome = spawn(
-      'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+      resolveChromePath(),
       ['--headless=new', '--no-first-run', '--no-default-browser-check', '--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--remote-debugging-port=0', '--user-data-dir=' + profile],
       { windowsHide: true, stdio: ['ignore', fd, fd] }
     );

@@ -200,7 +200,7 @@ body.in-world .event{bottom:88px}
 .weapon-card span{margin-top:4px;font-size:12px;font-weight:500}
 @media(min-width:761px) and (max-width:1100px){.action-strip{width:max-content;max-width:97%;flex-wrap:wrap;justify-content:center}}
 .combat-badge{padding:4px 7px;border:1px solid #63776c;border-radius:0;background:#172821e8;color:#e6eee5;font-size:12px;line-height:1.4}
-.combat-badge.is-ready{border-color:#e4c46c;color:#ffdf83}.combat-badge.enchant{border-color:#91b6ae}.combat-badge.last-cast{border-color:#ac98c8}
+.combat-badge.is-ready{border-color:#e4c46c;color:#ffdf83}.combat-badge.enchant{border-color:#91b6ae}.combat-badge.last-cast{border-color:#ac98c8}.combat-badge.hero-buff{border-color:#78c6a3;color:#d6ffe9;background:#102920}
 .magic-bar button.is-charging{outline:2px solid #90d8d2;animation:charge-breathe .7s ease-in-out infinite}
 .magic-bar button.is-overcharged-ready{outline:3px solid #ffe399;background:#fff1a6;box-shadow:0 0 18px #ffd95d;animation:overcharge-ready .45s ease-in-out infinite alternate}
 @keyframes charge-breathe{50%{box-shadow:0 0 12px #81d4ca}}
@@ -1776,10 +1776,10 @@ body.v4-minimal-hud .v4-quick-secondary,
 .workshop-guide-popover { position: relative; margin: 0; }
 .workshop-guide-popover summary { list-style: none; cursor: pointer; font-size: 12px; font-weight: 700; padding: 4px 9px; border: 1px solid var(--aw-rule); background: #fff; color: var(--aw-ink-2); white-space: nowrap; }
 .workshop-guide-popover summary::-webkit-details-marker { display: none; }
-.workshop-guide-body { margin-top: 6px; padding: 10px 12px; border: 1px solid var(--aw-ink); background: #fafaf8; font-size: 12px; line-height: 1.55; }
-.workshop-guide-body h4 { margin: 6px 0 2px; font-size: 12px; }
+.workshop-guide-body { margin-top: 6px; padding: 8px 11px; border: 1px solid var(--aw-ink); background: #fafaf8; font-size: 12px; line-height: 1.42; max-height: 52vh; overflow-y: auto; }
+.workshop-guide-body h4 { margin: 5px 0 1px; font-size: 12px; }
 .workshop-guide-body h4:first-child { margin-top: 0; }
-.workshop-guide-body p { margin: 0 0 4px; font-size: 12px; }
+.workshop-guide-body p { margin: 0 0 3px; font-size: 12px; }
 .workshop-mode-desc { margin: 0 0 8px; padding: 5px 9px; background: #f4f4f0; border-left: 3px solid var(--aw-purple); font-size: 12px; color: var(--aw-ink-2); }
 .workshop-input-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 4px; }
 .workshop-input-head label { margin: 0; font-weight: 700; font-size: 13px; }
@@ -2302,4 +2302,33 @@ footer a.footer-mps-link { display: inline-flex; align-items: center; gap: 4px; 
 :root[data-touch-mode="1"] .v4-vital-panel,
 :root[data-touch-mode="1"] body.in-world .event {
   background: rgba(244, 244, 242, 0.92);
+}
+.forbidden-workshop-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  max-width: 100%;
+  margin-top: 8px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #5b21b6;
+  background: rgba(124, 58, 237, 0.08);
+  border: 1px solid rgba(124, 58, 237, 0.28);
+  cursor: pointer;
+}
+.forbidden-workshop-toggle[hidden] {
+  display: none;
+}
+.forbidden-workshop-toggle input[type="checkbox"] {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  min-width: 15px;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0;
+  accent-color: #7c3aed;
 }

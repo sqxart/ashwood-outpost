@@ -387,6 +387,13 @@ function updateCombatStatus(){
   if(p.enchant)items.push(['enchant',`剑魔附魔 · ${names[p.enchant.element]} ${p.enchant.remaining.toFixed(1)}s`]);
   if(p.altarBoon?.until>state.time)items.push(['enchant',`${names[p.altarBoon.element]}祭坛 · 冷却 −25% / 源系伤害 +20% · ${Math.ceil(p.altarBoon.until-state.time)}s`]);
   if(p.forgedSwordUntil>state.time)items.push(['enchant',`淬炼 · 剑伤 +25% · ${Math.ceil(p.forgedSwordUntil-state.time)}s`]);
+  if(p.spellStacks?.count>0)items.push(['hero-buff',`噬魂叠层 ${p.spellStacks.count}层 (+${Math.round(p.spellStacks.count*(p.spellStacks.bonusPerStack||0)*100)}%)`]);
+  if(Array.isArray(p.activeBuffs)&&p.activeBuffs.length){
+    for(const b of p.activeBuffs.slice(0,6)){
+      const extra=b.kind==='absorb'&&b.stored>0?` 蓄${Math.round(b.stored)}`:'';
+      items.push(['hero-buff',`${b.label}${extra} · ${Math.ceil(b.remaining)}s`]);
+    }
+  }
   if(p.lastCast)items.push(['last-cast',`星轨余韵 · ${names[p.lastCast.element]} ${p.lastCast.remaining.toFixed(1)}s`]);
   const vision=state.combat?.vision;
   if(vision&&(vision.inMist||vision.underground||vision.watchtowerVision))items.push(['vision',`${vision.watchtowerVision?'烽火瞭望':vision.enchantedBoost>0?'附魔破雾':vision.inMist?'浓雾受限':'地底微光'} · 视野 ${vision.radius.toFixed(1)}m`]);
@@ -725,13 +732,15 @@ function handleInputAction(action,data){
   }
 }
 window.addEventListener('pagehide', () => {
-  navigator.sendBeacon?.('/api/input', JSON.stringify({ movement: movement.packet(), paused: true }));
+  const payload = JSON.stringify({ movement: movement.packet(), paused: true });
+  navigator.sendBeacon?.('/api/input', typeof Blob === 'function' ? new Blob([payload], { type: 'application/json' }) : payload);
   sendSaveBeacon();
 });
 let lastSaveBeaconAt = -Infinity;
 function sendSaveBeacon() {
   const now = Date.now();
-  if (now - lastSaveBeaconAt >= 1000 && navigator.sendBeacon?.('/api/save', '{}')) lastSaveBeaconAt = now;
+  const body = typeof Blob === 'function' ? new Blob(['{}'], { type: 'application/json' }) : '{}';
+  if (now - lastSaveBeaconAt >= 1000 && navigator.sendBeacon?.('/api/save', body)) lastSaveBeaconAt = now;
 }
 globalThis.document?.addEventListener?.('visibilitychange', () => {
   if (document.hidden && state?.location === 'world') sendSaveBeacon();

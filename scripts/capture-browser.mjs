@@ -1,11 +1,13 @@
 import fs from 'node:fs';
-import {DatabaseSync} from 'node:sqlite';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 const name=process.argv[2]||'browser-state';
 const base='http://127.0.0.1:63942';
 const health=await(await fetch(base+'/api/health')).json();
 if(health.app!=='greywood-layers')throw Error('Wrong application');
 const state=await(await fetch(base+'/api/state')).json();
-const db=new DatabaseSync(health.saveDirectory+'/worlds.sqlite',{readOnly:true});
+const dataDir=process.env.LAYERS_DATA_DIR||join(process.cwd(),'data');
+const db=new DatabaseSync(join(dataDir,'worlds.sqlite'),{readOnly:true});
 const persisted={worlds:db.prepare('SELECT * FROM worlds ORDER BY id').all().map(r=>({...r,state:JSON.parse(r.state)})),entities:db.prepare('SELECT world_id,id,state FROM entities ORDER BY world_id,id').all().map(r=>({...r,state:JSON.parse(r.state)}))};db.close();
 fs.writeFileSync(new URL('../evidence/'+name+'.json',import.meta.url),JSON.stringify({health,state,persisted},null,2));
 console.log(JSON.stringify({name,world:state.world,worlds:state.worlds,stats:state.stats},null,2));

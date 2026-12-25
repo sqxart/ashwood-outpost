@@ -272,7 +272,7 @@ test('旁观页单点激活按钮携带接管凭据，由服务端确认新控�
   const {base,child}=await startTestServer(dir,{ASHWOOD_START_TIER:'4'});
   t.after(async()=>{await stopTestChild(child);rmSync(dir,{recursive:true,force:true});});
   const fetchApi=globalThis.fetch;
-  const send=async(action,data)=>(await fetchApi(base+'/api/'+action,{method:'POST',body:JSON.stringify(data)})).json();
+  const send=async(action,data)=>(await fetchApi(base+'/api/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})).json();
   await send('enter',{id:'T1'});
   const initial=await (await fetchApi(base+'/api/state')).json();
   const owner=new MovementPrediction('owner');

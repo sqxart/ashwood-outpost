@@ -39,7 +39,11 @@ test('T1 固定模型响应经过真实 HTTP/Worker/试演/入库/装配/施法�
       if(child.exitCode!==null)throw Error(logs);
       if(!base)await delay();
     }
-    assert.equal((await (await fetch(base+'/api/health')).json()).pid,child.pid);
+    const health=await (await fetch(base+'/api/health')).json();
+    assert.equal(health.ok,true);
+    assert.equal(health.app,'greywood-layers');
+    assert.equal('saveDirectory' in health,false);
+    assert.equal('pid' in health,false);
     await post('enter',{id:'T1'});assert.deepEqual((await state()).library,[]);
     const waitJob=async()=>{for(let i=0;i<500;i++){const s=await state();if(s.research.jobs.at(-1)?.status!=='running')return s;await delay();}throw Error('Worker did not finish: '+readFileSync(log,'utf8'));};
     await post('research',{request:'在目标位置造成小范围火焰伤害',mode:'create'});

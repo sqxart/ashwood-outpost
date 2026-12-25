@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { startTestServer, stopTestChild } from '../tests/verify-process.mjs';
 import { chromium } from 'playwright-core';
+import { resolveChromePath } from './lib/chrome-path.mjs';
 import { WorldStore } from '../src/store.mjs';
 import { StreamingWorld } from '../src/world.mjs';
 import { structuresFor } from '../src/generator.mjs';
@@ -56,7 +57,7 @@ try{
   const {base}=server,profile=join(directory,'chrome');
   const log=join(directory,'chrome.log'),fd=openSync(log,'w');
   try{
-    chrome=spawn('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',['--headless=new','--no-first-run','--no-default-browser-check','--use-gl=angle','--use-angle=swiftshader','--enable-webgl','--remote-debugging-port=0','--user-data-dir='+profile],{windowsHide:true,stdio:['ignore',fd,fd]});
+    chrome=spawn(resolveChromePath(),['--headless=new','--no-first-run','--no-default-browser-check','--use-gl=angle','--use-angle=swiftshader','--enable-webgl','--remote-debugging-port=0','--user-data-dir='+profile],{windowsHide:true,stdio:['ignore',fd,fd]});
   }finally{closeSync(fd);}
   await once(chrome,'spawn');
   browser=await chromium.connectOverCDP(await devToolsEndpoint(chrome, profile, log),{artifactsDir:directory});

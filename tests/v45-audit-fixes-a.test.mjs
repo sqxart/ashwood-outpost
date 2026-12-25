@@ -336,7 +336,7 @@ test('回放报告写失败仍逐一清理资源，空间修订失败仍运行�
     revisionFs:{readFileSync:()=>JSON.stringify([{name:'烬落火雨'},{name:'灼焰领域'}]),writeFileSync(){}},
     async revision({previous}){jobs.push(previous.name);if(jobs.length===1)throw Error('模拟失败');return {};},
   };
-  t.mock.method(globalThis,'fetch',async()=>Response.json({pid:1}));
+  t.mock.method(globalThis,'fetch',async()=>Response.json({ok:true,app:'greywood-layers'}));
   try{
     await assert.rejects(import(verify),/无法写报告/);
     assert.deepEqual(calls,['close','kill','remove']);

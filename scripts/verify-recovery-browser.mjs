@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { resolveChromePath } from './lib/chrome-path.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url)),directory=mkdtempSync(join(tmpdir(),'ashwood-replay-'));
 const evidence=join(root,'evidence','recovery');mkdirSync(evidence,{recursive:true});
 const soakOnly=process.env.RECOVERY_SOAK_ONLY==='1',reportFile=soakOnly?'soak.json':'playthrough.json';
@@ -75,8 +76,8 @@ async function upperRoom(id){await moveTo(id==='T5'?10.5:17.0,7);await moveTo(id
 async function basementRoom(id){await moveTo(19,23);await moveTo(19,18);await moveTo(id!=='T2'?23:19,18);await moveTo(id!=='T2'?23:19,3);await moveTo(8.5,3);await moveTo(8.5,17.5);await moveTo(23.5,17.5);await moveTo(23.5,3);await moveTo(20,3);await clearRoom();if(id==='T2'){await moveTo(13,3);await moveTo(12,3.8);}else await moveTo(18,7);await clearRoom();}
 try{
   child=spawn(process.execPath,['--import','./tests/fixtures/offline-model.mjs','server.mjs'],{cwd:root,windowsHide:true,env:{...process.env,LAYERS_PORT:'63950',LAYERS_DATA_DIR:directory,ASHWOOD_START_TIER:soakOnly?'4':'0',ASHWOOD_EMPTY_LIBRARY:soakOnly?'0':'1',ASHWOOD_USAGE_DIR:directory,ASHWOOD_GENERATED_DIR:join(directory,'generated')},stdio:['ignore','pipe','pipe']});child.stderr.on('data',b=>logs+=b);child.stdout.on('data',b=>logs+=b);await once(child,'spawn');
-  for(let i=0;i<100;i++){try{const h=await(await fetch(base+'/api/health')).json();if(h.pid===child.pid){report.health=h;break;}}catch{}await delay(50);}assert.ok(report.health,logs);
-  browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,args:['--enable-webgl']});page=await browser.newPage({viewport:{width:1280,height:720}});page.on('pageerror',e=>report.errors.push(e.message));
+  for(let i=0;i<100;i++){try{const h=await(await fetch(base+'/api/health')).json();if(h.ok&&h.app==='greywood-layers'){report.health=h;break;}}catch{}await delay(50);}assert.ok(report.health,logs);
+  browser=await chromium.launch({executablePath:resolveChromePath(),headless:true,args:['--enable-webgl']});page=await browser.newPage({viewport:{width:1280,height:720}});page.on('pageerror',e=>report.errors.push(e.message));
   const source=readFileSync(join(root,'public/app.mjs'),'utf8');await page.route('**/app.mjs',route=>route.fulfill({contentType:'text/javascript',body:source+"\nwindow.replayPoint=(x,y,z)=>{const p=scene.project(x,y,z),r=scene.canvasRect;return{x:p.x+r.left,y:p.y+r.top}};"}));
   await page.goto(base);await page.locator('[data-hub-tab="armory"]').click();await page.locator('.weapon-card').getByText('灰林重剑',{exact:false}).click();await page.locator('[data-hub-tab="rift"]').click();
   for(const id of (soakOnly?[]:['T1','T2','T3','T4','T5'])){

@@ -200,20 +200,52 @@ function runnerFor(context, source) {
 export function normalizeAbility(value, tier=1) {
   if (!value || typeof value.source !== 'string' || !value.source.trim() || value.source.length > 24000) throw new Error('没有完整的能力程序');
   for (const key of ['name','description']) if(typeof value[key] !== 'string' || !value[key].trim() || value[key].length > 400) throw new Error('能力说明不完整');
-  for (const [key,min,max] of [['manaCost',8,tier>=2?60:35],['cooldown',3,16],['duration',0.1,tier>=2?16:4]]) {
+  const forbidden = value.forbidden === true;
+  const budgetVersion = value.budgetVersion === 2 ? 2 : 1;
+  const ranges = forbidden
+    ? [['manaCost',1,100],['cooldown',0.5,30],['duration',0.1,60]]
+    : budgetVersion >= 2
+      ? [['manaCost',6,tier>=2?80:45],['cooldown',2,24],['duration',0.1,tier>=2?30:8]]
+      : [['manaCost',8,tier>=2?60:35],['cooldown',3,16],['duration',0.1,tier>=2?16:4]];
+  for (const [key,min,max] of ranges) {
     if(!Number.isFinite(value[key]) || value[key]<min || value[key]>max) throw new Error(`${key}须在${min}—${max}之间`);
   }
-  return {spaceVersion:value.spaceVersion??1,name:value.name,description:value.description,source:value.source,manaCost:value.manaCost,cooldown:value.cooldown,duration:value.duration,tier};
+  return {
+    spaceVersion:value.spaceVersion??1,
+    name:value.name,
+    description:value.description,
+    source:value.source,
+    manaCost:value.manaCost,
+    cooldown:value.cooldown,
+    duration:value.duration,
+    tier,
+    ...(budgetVersion >= 2 ? { budgetVersion: 2 } : {}),
+    ...(forbidden ? { forbidden: true } : {}),
+  };
 }
 
 /** 仅在 QuickJS 隔离运行时内检验法术源码语法，不执行任何语句；无运行时则回退跳过。 */
 export function compileCheckAbility(source) {
   if (typeof source !== 'string' || !source.trim()) throw new Error('法术源码不能为空');
+  if (source.length > 24000) throw new Error('法术源码超过 24000 字符上限');
   if (!QuickJS) return;
   prepareAbilityRuntime();
   const context = sharedContext;
-  takeValue(context, context.evalCode('"use strict";\n' + source, 'ability.js',
-    { type: 'global', compileOnly: true })).dispose();
+  let failed = true;
+  try {
+    currentDeadline = Date.now() + 15;
+    takeValue(context, context.evalCode('"use strict";\n' + source, 'ability.js',
+      { type: 'global', compileOnly: true })).dispose();
+    failed = false;
+  } finally {
+    currentDeadline = Infinity;
+    if (sharedRuntime?.hasPendingJob?.()) {
+      disposeContext();
+      sharedRuntime.dispose();
+      sharedRuntime = null;
+      if (!failed) throw new Error('语法检查不能留下待处理的微任务');
+    } else if (failed) replaceContext();
+  }
 }
 
 /** 每次调用使用新的法术词法帧；异常退出时回收整个上下文。 */

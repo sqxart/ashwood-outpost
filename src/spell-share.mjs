@@ -9,7 +9,7 @@ const forbidden = new Set([
   'fetch', 'XMLHttpRequest', 'WebSocket', 'localStorage', 'sessionStorage', 'setTimeout', 'setInterval',
   'Proxy', 'Reflect', 'AsyncFunction', 'Promise', '__proto__',
 ]);
-const tierTwoOps = new Set(['shift', 'field', 'status', 'push', 'decoy', 'shield']);
+const tierTwoOps = new Set(['shift', 'field', 'status', 'push', 'decoy', 'shield', 'buff']);
 const allowedOps = new Set(['projectile', 'steer', 'despawn', 'marker', 'burst', 'beam', ...tierTwoOps, 'end']);
 
 function checkShareObject(raw) {
@@ -279,9 +279,11 @@ export function normalizeSharedSpell(raw) {
   if (spaceVersion !== 1 && spaceVersion !== 2) throw new Error('空间版本须为 1 或 2');
   const name = checkedText(read('name'), 60, '法术名称');
   const description = checkedText(read('description'), 400, '法术描述');
-  const manaCost = checkedNumber(read('manaCost'), 8, tier >= 2 ? 60 : 35, '魔力消耗');
-  const cooldown = checkedNumber(read('cooldown'), 3, 16, '冷却时间');
-  const duration = checkedNumber(read('duration'), 0.1, tier >= 2 ? 16 : 4, '持续时间');
+  const forbidden = read('forbidden') === true;
+  const budgetVersion = read('budgetVersion') === 2 ? 2 : (read('budgetVersion') === undefined ? 1 : (() => { throw new Error('预算版本须为 1 或 2'); })());
+  const manaCost = checkedNumber(read('manaCost'), forbidden ? 1 : (budgetVersion >= 2 ? 6 : 8), forbidden ? 100 : (budgetVersion >= 2 ? (tier >= 2 ? 80 : 45) : (tier >= 2 ? 60 : 35)), '魔力消耗');
+  const cooldown = checkedNumber(read('cooldown'), forbidden ? 0.5 : (budgetVersion >= 2 ? 2 : 3), forbidden ? 30 : (budgetVersion >= 2 ? 24 : 16), '冷却时间');
+  const duration = checkedNumber(read('duration'), 0.1, forbidden ? 60 : (budgetVersion >= 2 ? (tier >= 2 ? 30 : 8) : (tier >= 2 ? 16 : 4)), '持续时间');
   assertContentAllowed(name, { field: '法术名称' });
   assertContentAllowed(description, { field: '法术描述' });
   const source = read('source');
@@ -299,7 +301,9 @@ export function normalizeSharedSpell(raw) {
   for (const text of requirements) assertContentAllowed(text, { field: '法术需求' });
   for (const text of assumptions) assertContentAllowed(text, { field: '法术假设' });
   return { spaceVersion, tier, name, description, element, ...(fusionElements.length ? { fusionElements } : {}),
-    manaCost, cooldown, duration, requirements, assumptions, source };
+    manaCost, cooldown, duration, requirements, assumptions, source,
+    ...(budgetVersion >= 2 ? { budgetVersion: 2 } : {}),
+    ...(forbidden ? { forbidden: true } : {}) };
 }
 
 function crc32(bytes) {
@@ -319,10 +323,13 @@ function base64Url(bytes) {
 
 export function encodeSpellShareCode(spell) {
   const { name, description, element, fusionElements, tier, manaCost, cooldown, duration, spaceVersion,
-    requirements, assumptions, source } = normalizeSharedSpell(spell);
+    requirements, assumptions, source, budgetVersion, forbidden } = normalizeSharedSpell(spell);
   const payload = { v: 1, n: name, d: description, e: element, ...(fusionElements?.length ? { fe: fusionElements } : {}),
     t: tier, m: manaCost, c: cooldown, u: duration, sv: spaceVersion, ...(requirements.length ? { r: requirements } : {}),
-    ...(assumptions.length ? { a: assumptions } : {}), s: source };
+    ...(assumptions.length ? { a: assumptions } : {}),
+    ...(budgetVersion >= 2 ? { bv: 2 } : {}),
+    ...(forbidden ? { fb: 1 } : {}),
+    s: source };
   const bytes = new TextEncoder().encode(JSON.stringify(payload));
   const code = `${SPELL_SHARE_PREFIX}${base64Url(bytes)}.${crc32(bytes)}`;
   // 服务端对整个 JSON 请求体按 UTF-8 字节限长。
@@ -352,11 +359,13 @@ export function decodeSpellShareCode(code) {
     throw new Error('分享码内容不是有效的 UTF-8 JSON');
   }
   checkShareObject(decoded);
-  const { v, n, d, e, fe, t, m, c, u, sv, r, a, s } = decoded;
+  const { v, n, d, e, fe, t, m, c, u, sv, r, a, s, bv, fb } = decoded;
   if (v !== 1) throw new Error('分享码版本无效');
   return normalizeSharedSpell({ name: n, description: d, ...(Object.hasOwn(decoded, 'e') ? { element: e } : {}),
     fusionElements: fe, tier: t, manaCost: m, cooldown: c, duration: u, spaceVersion: sv,
-    requirements: r, assumptions: a, source: s });
+    requirements: r, assumptions: a, source: s,
+    ...(bv === 2 ? { budgetVersion: 2 } : {}),
+    ...(fb === 1 || fb === true ? { forbidden: true } : {}) });
 }
 
 export function validateSpellShareCode(code) {

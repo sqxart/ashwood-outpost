@@ -5,6 +5,7 @@ import { pullEnemyTargets, slowEnemyTarget } from './src/enemy-primitives.mjs';
 import { markMilestone } from './src/progression.mjs';
 import { cloneSpellState, commitSpellState } from './src/spell-state.mjs';
 import { createSpellExecutor } from './src/spell-ops.mjs';
+import { computeSpellPowerBudget, getBuffPower, getHeroBuffEntry, getHeroStacks, observedHeroBuffs, recordHeroKillStack, clearRunSpellStacks, stepHeroBuffs, triggerRewindBuff } from './src/hero-buffs.mjs';
 import { entityMeta } from './src/entity-kinds.mjs';
 import { emitSimStep, emitSimDamage, emitSimHit, selectSimEnemyTarget } from './src/sim-hooks.mjs';
 import * as space from './src/space.mjs';
@@ -152,7 +153,8 @@ export function observation(w,active,dt=DT){
       if(!geo){geo=space.observedGeometry(w.space,p);byCaster.set(cacheKey,geo);}
     }else geo=space.observedGeometry(w.space,p);
   }
-  return {time:w.time-(active.timeOffset||0),dt,tier,hero:{x:p.x,y:p.y,z:p.z??0,surfaceId:p.surfaceId,layer:p.layer,hp:p.hp,maxHp:p.maxHp,mana:p.mana,shield:p.shield||0,...combatStatus(w,p),lastHit:p.lastHitAt>active.start?{time:+(p.lastHitAt-(active.timeOffset||0)).toFixed(3),amount:p.lastHitAmount||0}:null},aim:active.aim,target:active.target||{x:p.x+active.aim.x*6,y:p.y+active.aim.y*6,z:p.z??0,id:null},
+  const heroBuffs=observedHeroBuffs(p,w.time),heroStacks=getHeroStacks(w);
+  return {time:w.time-(active.timeOffset||0),dt,tier,hero:{x:p.x,y:p.y,z:p.z??0,surfaceId:p.surfaceId,layer:p.layer,hp:p.hp,maxHp:p.maxHp,mana:p.mana,shield:p.shield||0,...combatStatus(w,p),lastHit:p.lastHitAt>active.start?{time:+(p.lastHitAt-(active.timeOffset||0)).toFixed(3),amount:p.lastHitAmount||0}:null,...(heroBuffs?{buffs:heroBuffs}:{}),...(heroStacks?{stacks:heroStacks.count}:{})},aim:active.aim,target:active.target||{x:p.x+active.aim.x*6,y:p.y+active.aim.y*6,z:p.z??0,id:null},
   enemies:enemies.filter(e=>inRange(e,enemyRange)).map(e=>({id:e.id,kind:e.kind,x:e.x,y:e.y,z:e.z??0,surfaceId:e.surfaceId,layer:e.layer,hp:e.hp,windup:e.windup>w.time,statuses:observedStatuses(w,e)})),
   objects:objects.filter(e=>inRange(e,objectRange)).map(e=>({id:e.id,kind:e.kind,x:e.x,y:e.y,z:e.z??0,surfaceId:e.surfaceId,layer:e.layer,hp:e.hp,statuses:observedStatuses(w,e)})),
   bolts:w.projectiles.filter(e=>e.owner===active.id).map(({tag,x,y,z=.6,surfaceId,vx,vy,vz=0,gravity=0})=>({tag,x,y,z,surfaceId,vx,vy,vz,gravity})),remainingPower:active.power,
@@ -191,6 +193,7 @@ const settledDeaths=new WeakSet();
 /** 结算伤害、源系命中与击毁；弧光限制为一次，避免递归。 */
 export function damage(w,target,amount,source={}){
   if(source.team==='enemy' && !source.scaledDamage)amount*=w.combatTuning?.dmgMult??1;
+  if(source.team==='enemy' && source.damageMult!==undefined && Number.isFinite(source.damageMult))amount*=source.damageMult;
   if(Number.isFinite(source.damageScale)&&source.damageScale!==1)amount*=source.damageScale;
   const playerSource=!source.casterKind||source.casterKind==='hero';
   if(playerSource&&source.element&&target!==w.player&&!(w.companions||[]).includes(target)){
@@ -199,6 +202,18 @@ export function damage(w,target,amount,source={}){
     if(Number.isFinite(bonusElemMult)&&bonusElemMult!==1)amount*=bonusElemMult;
     if(Number.isFinite(elemMult)&&elemMult!==1)amount*=elemMult;
     if(source.team==='hero' && w.player.altarBoon?.until>w.time && w.player.altarBoon.element===source.element)amount*=1.2;
+  }
+  if(playerSource&&target!==w.player&&!(w.companions||[]).includes(target)&&source.team!=='enemy'&&source.team!=='environment'&&w.player?.buffs){
+    const empower=getBuffPower(w.player,'empower',w.time);
+    const bloodpact=getBuffPower(w.player,'bloodpact',w.time);
+    const stealth=!source.periodic?getBuffPower(w.player,'stealth',w.time):0;
+    if(empower>0)amount*=1+empower;
+    if(bloodpact>0)amount*=1+bloodpact;
+    if(stealth>0){amount*=1+stealth;delete w.player.buffs.stealth;}
+  }
+  if(playerSource&&target!==w.player&&!(w.companions||[]).includes(target)&&source.team!=='enemy'&&source.team!=='environment'&&w.ext?.spellStacks?.count>0){
+    const st=w.ext.spellStacks;
+    amount*=1+st.count*(st.bonusPerStack||0);
   }
   if(!target||target.hp<=0||amount<=0||target.burrowedUntil>w.time)return;
   settledDeaths.delete(target);
@@ -220,11 +235,33 @@ export function damage(w,target,amount,source={}){
       if(amount<=0)return;
       ledger[source.castId]=used+amount;
     }
+    const ward=target.buffs?getBuffPower(target,'ward',w.time):0;
+    if(ward>0)amount*=Math.max(0.08,1-Math.min(0.92,ward));
     const blocked=Math.min(target.shield,amount);target.shield-=blocked;amount-=blocked;
     const dealt=Math.min(amount,target.hp);
     if(blocked+amount>0){target.lastHitAt=w.time;target.lastHitAmount=+(blocked+amount).toFixed(2);}
+    const ab=target.buffs&&!source.thorns?getHeroBuffEntry(target,'absorb',w.time):null;
+    if(ab&&blocked+amount>0){
+      const cap=ab.forbidden?400:120;
+      ab.stored=Math.min(cap,+(((ab.stored||0)+(blocked+amount)*ab.amount).toFixed(2)));
+    }
     if(amount>0){target.hp=Math.max(0,target.hp-amount);w.stats.damageTaken+=amount;if(!source.periodic)target.invulnerable=w.time+.18;target.feedbackDamage=(target.feedbackDamage||0)+amount;if(target.feedbackDamage>=1&&(w.time>=(target.feedbackAt||0)||amount>=1)){fx(w,'hurt',target.x,target.y,{amount:Math.round(target.feedbackDamage)});target.feedbackDamage=0;target.feedbackAt=w.time+.4;}}
-    if(target.hp<=0)preventLethal(w);
+    const thorns=!source.thorns&&target.buffs?getBuffPower(target,'thorns',w.time):0;
+    if(thorns>0&&blocked+amount>0){
+      const nearEnemy=w.enemies.filter(e=>e.hp>0&&distance(e,target)<=4.5&&(!w.space||space.sameSurface(e,target))).sort((a,b)=>distance(a,target)-distance(b,target))[0];
+      if(nearEnemy){damage(w,nearEnemy,Math.max(1,(blocked+amount)*thorns),{team:'hero',element:getHeroBuffEntry(target,'thorns',w.time)?.element||'plant',thorns:true,scaledDamage:true});}
+    }
+    if(target.hp<=0&&target.buffs&&getHeroBuffEntry(target,'rewind',w.time)){
+      if(triggerRewindBuff(w)){
+        fx(w,'resonance',target.x,target.y,{z:target.z??0,radius:2.2,element:'space'});
+        note(w,'时光回溯生效！已回到锚点并恢复生命与魔力。','combat');
+      }
+    }else if(target.hp<=0&&target.buffs&&getHeroBuffEntry(target,'undying',w.time)){
+      target.hp=1;target.invulnerable=Math.max(target.invulnerable||0,w.time+1.2);
+      delete target.buffs.undying;
+      fx(w,'resonance',target.x,target.y,{z:target.z??0,radius:2.2,element:'space'});
+      note(w,'名刀免死生效！锁血并获得短暂无敌。','combat');
+    }else if(target.hp<=0)preventLethal(w);
     if(dealt>0)elementHit(w,target,dealt,source);
     emitSimDamage(w,target,dealt,source);
     return;
@@ -293,21 +330,82 @@ export function damage(w,target,amount,source={}){
   }
   else if(!source.abilityId&&source.team==='hero'&&playerSource)w.stats.basicHits++;
   if(w.enemies.includes(target))elementHit(w,target,dealt,source);
+  if(dealt>0&&!source.linkPropagated&&w.enemies.includes(target)&&target.statuses?.length){
+    for(const st of target.statuses){
+      if(st.effect==='link'&&st.until>w.time){
+        for(const other of w.enemies){
+          if(other.id===target.id||!(other.hp>0)||!other.statuses?.some(os=>os.effect==='link'&&os.until>w.time&&os.abilityId===st.abilityId&&os.key===st.key))continue;
+          fx(w,'beam',(target.x+other.x)/2,(target.y+other.y)/2,{x1:target.x,y1:target.y,x2:other.x,y2:other.y,z:target.z??0,surfaceId:target.surfaceId,width:.2,length:Math.max(.2,distance(target,other)),angle:Math.atan2(other.y-target.y,other.x-target.x),element:st.element||'space',until:w.time+.25});
+          damage(w,other,dealt*0.65,{team:'hero',element:st.element||'space',linkPropagated:true,scaledDamage:true});
+        }
+      }
+    }
+  }
+  if(target.hp>0&&!source.executed&&w.enemies.includes(target)&&target.statuses?.length){
+    const execSt=target.statuses.find(st=>st.effect==='execute'&&st.until>w.time);
+    if(execSt){
+      const rawTh=Number.isFinite(execSt.executeThreshold)?execSt.executeThreshold:0.2;
+      const effTh=(target.boss||target.elite)?rawTh*0.5:rawTh;
+      if(target.maxHp>0&&target.hp/target.maxHp<=effTh){
+        fx(w,'burst',target.x,target.y,{z:target.z??0,surfaceId:target.surfaceId,radius:1.6,element:execSt.element||'shadow',until:w.time+.5});
+        note(w,`${target.name}已被斩杀处决！`,'combat');
+        damage(w,target,target.hp+1,{team:'hero',element:execSt.element||'shadow',executed:true,linkPropagated:true,scaledDamage:true});
+      }
+    }
+  }
+  if(playerSource&&dealt>0&&w.enemies.includes(target)&&w.player.hp>0&&w.player.buffs){
+    const steal=getBuffPower(w.player,'lifesteal',w.time);
+    if(steal>0&&w.player.hp<w.player.maxHp){
+      const healed=Math.min(w.player.maxHp-w.player.hp,dealt*steal);
+      w.player.hp+=healed;w.stats.heroHealed=(w.stats.heroHealed||0)+healed;
+    }
+  }
   emitSimDamage(w,target,dealt,adaptive ? {...source,_abyssMitigated:true} : source);
   if(breakBonus>0)emitSimDamage(w,target,breakBonus,{...source,evolutionBonus:true});
   if(target.hp<=0&&!settledDeaths.has(target)){
     // 内层致死伤害先结算，外层钩子返回后只复核最终生命。
     settledDeaths.add(target);
-    const meta=entityMeta(target.kind);
+    if(w.enemies.includes(target)&&target.statuses?.length){
+      const activeSt=target.statuses.filter(st=>st.until>w.time);
+      const volDepth=source.volatileDepth||0;
+      if(volDepth<4){
+        const vol=activeSt.find(st=>st.effect==='volatile');
+        if(vol){
+          const boomDmg=Math.max(12,(target.maxHp||30)*0.35);
+          fx(w,'burst',target.x,target.y,{z:target.z??0,surfaceId:target.surfaceId,radius:3.2,element:vol.element||'fire',until:w.time+.6});
+          for(const other of w.enemies){
+            if(other.id===target.id||!(other.hp>0)||distance(other,target)>3.2||(w.space&&!space.sameSurface(other,target)))continue;
+            damage(w,other,boomDmg,{team:'hero',element:vol.element||'fire',volatileDepth:volDepth+1,scaledDamage:true});
+          }
+        }
+      }
+      const cont=activeSt.find(st=>st.effect==='contagion'&&(st.spreadGen||0)<3);
+      if(cont){
+        const nextGen=(cont.spreadGen||0)+1;
+        const near=w.enemies.filter(other=>other.id!==target.id&&other.hp>0&&distance(other,target)<=4.5&&(!w.space||space.sameSurface(other,target))).sort((a,b)=>distance(a,target)-distance(b,target)).slice(0,4);
+        for(const other of near){
+          for(const st of activeSt){
+            if(other.statuses?.some(os=>os.until>w.time&&os.abilityId===st.abilityId&&os.key===st.key))continue;
+            const copySt={...st,id:id(w,'status'),startedAt:w.time,lastTick:w.time,until:Math.max(w.time+1,st.until),spreadGen:nextGen,hitTargetIds:[]};
+            (other.statuses??=[]).push(copySt);
+            if(copySt.effect==='charm')other.charmUntil=Math.max(other.charmUntil||0,copySt.until);
+            if(copySt.effect==='stun')other.stunUntil=Math.max(other.stunUntil||0,copySt.until);
+            if(copySt.effect==='weaken'){other.weakenUntil=Math.max(other.weakenUntil||0,copySt.until);other.weakenScale=Math.min(other.weakenScale??1,0.6);}
+            statusEvent(w,'status-applied',other,copySt,{spread:true});
+          }
+        }
+      }
+    }
+    const meta=entityMeta(target.kind),fortune=w.player?.buffs?getBuffPower(w.player,'fortune',w.time):0;
     if(meta?.salvage&&(target.kind==='rusher'||target.kind==='ranger')){
-      w.stats.kills++;w.drops.push({id:id(w,'d'),x:target.x,y:target.y,z:target.z??0,surfaceId:target.surfaceId,kind:'supply'});fx(w,'defeat',target.x,target.y);note(w,`${target.name}已被击退。`,'combat');
+      w.stats.kills++;recordHeroKillStack(w,w.time);w.drops.push({id:id(w,'d'),x:target.x,y:target.y,z:target.z??0,surfaceId:target.surfaceId,kind:'supply'});if(fortune>0)w.drops.push({id:id(w,'d'),x:target.x+.35,y:target.y,z:target.z??0,surfaceId:target.surfaceId,kind:'supply'});fx(w,'defeat',target.x,target.y);note(w,`${target.name}已被击退。`,'combat');
     }else if(target.kind==='barrel'){
       markMilestone(w,'barrel');
       fx(w,'explosion',target.x,target.y,{radius:2.3,until:w.time+.65});
       for(const e of targetsFor(w,'environment'))if(e.id!==target.id&&e.hp>0&&distance(e,target)<2.3&&lineClear(w,target,e))damage(w,e,16,{...source,element:'fire'});
       w.fields.push({id:id(w,'g'),x:target.x,y:target.y,z:target.z??0,surfaceId:target.surfaceId,radius:1.5,dps:3,start:w.time,lastTick:w.time,hitTargetIds:[],until:w.time+3,team:'environment',element:'fire',abilityId:source.abilityId,...spellDamageSource(source)});
     // 保留旧版 elite 和未知类型的掉落兜底，友方实体倒地不生成补给。
-    }else if(target.kind!=='decoy'&&meta?.team!=='hero')w.drops.push({id:id(w,'d'),x:target.x,y:target.y,z:target.z??0,surfaceId:target.surfaceId,kind:'supply'});
+    }else if(target.kind!=='decoy'&&meta?.team!=='hero'){w.drops.push({id:id(w,'d'),x:target.x,y:target.y,z:target.z??0,surfaceId:target.surfaceId,kind:'supply'});if(fortune>0)w.drops.push({id:id(w,'d'),x:target.x+.35,y:target.y,z:target.z??0,surfaceId:target.surfaceId,kind:'supply'});}
   }
   if(branded)detonateBrand(w,target);
 }
@@ -342,13 +440,47 @@ export function resolveSkillElement(skill){
   return String(skill.source||'').match(/\b(fire|wind|lightning|ice|plant|space|shadow)\b/)?.[1]||'fire';
 }
 
+/** 释放吸伤反爆积蓄能量并回复少量魔力。 */
+function releaseAbsorb(w,element){
+  const p=w.player,ab=p?.buffs?getHeroBuffEntry(p,'absorb',w.time):null;
+  if(!ab||!(ab.stored>=1))return;
+  const dmg=ab.stored,el=ab.element||element||'fire';
+  ab.stored=0;
+  p.mana=Math.min(p.maxMana,p.mana+Math.min(15,dmg*0.25));
+  fx(w,'burst',p.x,p.y,{z:p.z??0,surfaceId:p.surfaceId,radius:3.8,element:el,until:w.time+.55});
+  for(const e of w.enemies){
+    if(e.hp>0&&distance(e,p)<=3.8&&(!w.space||space.sameSurface(e,p))){
+      damage(w,e,dmg,{team:'hero',element:el,center:p,absorbRelease:true,scaledDamage:true});
+    }
+  }
+}
+/** 镜像残影在侧翼同步发射追踪元素影弹。 */
+function spawnCloneBolt(w,direction,element){
+  const p=w.player,cl=p?.buffs?getHeroBuffEntry(p,'clone',w.time):null;
+  if(!cl||(cl.lastFireAt!==undefined&&w.time<cl.lastFireAt+0.25))return;
+  cl.lastFireAt=w.time;
+  const dir=unit(direction?.x??p.aimX,direction?.y??p.aimY);
+  const ox=p.x-dir.y*0.85,oy=p.y+dir.x*0.85,el=cl.element||element||'shadow';
+  w.projectiles.push({id:id(w,'b'),tag:'clone-bolt',x:ox,y:oy,...(w.space?{z:(p.z??0)+1,vz:0,surfaceId:p.surfaceId}:{}),vx:dir.x*11,vy:dir.y*11,damage:+(14*cl.amount).toFixed(2),radius:.24,life:1.8,until:w.time+1.8,team:'hero',element:el,turnRate:8,pierce:false,hitIds:[]});
+  fx(w,'cast',ox,oy,{z:p.z??0,radius:.7,element:el});
+}
 /** 结算跨槽余韵复合脉冲，并保存施法位置和四秒剑魔附魔。 */
 function resonate(w,element,slot,target,skillId=null){
   const p=w.player,last=p.lastCast;
   const diffSlot=last&&(last.slot!==slot||slot==='borrowed'&&last.skillId&&skillId&&last.skillId!==skillId);
+  let pair=null;
   if(last&&w.time-last.time<=2.5&&diffSlot&&last.element!==element){
+    pair=[last.element,element].sort().join('+');
+  }else if(p.buffs){
+    const prism=getHeroBuffEntry(p,'prism',w.time);
+    if(prism&&(prism.lastTriggerAt===undefined||w.time>=prism.lastTriggerAt+0.45)){
+      const nextEl=ELEMENTS[(ELEMENTS.indexOf(element)+1)%ELEMENTS.length];
+      prism.lastTriggerAt=w.time;
+      pair=[nextEl,element].sort().join('+');
+    }
+  }
+  if(pair){
     if(w.mission?.id==='T5')((w.ext??={}).resonanceFloors??={})[p.layer||'ground']=true;
-    const pair=[last.element,element].sort().join('+');
     const names={'fire+wind':'爆燃聚拢爆破','ice+lightning':'超导碎冰暴','fire+plant':'焦木爆燃','lightning+shadow':'幽冥裁决'};
     const name=names[pair]||'异系共鸣脉冲';
     fx(w,'resonance',target.x,target.y,{...target,radius:3.5,element,pair,until:w.time+.8});
@@ -366,7 +498,7 @@ function resonate(w,element,slot,target,skillId=null){
   p.lastCast={element,slot,skillId,time:w.time,...target,z:target.z??0};p.enchant={element,until:w.time+4};
 }
 
-function observedStatuses(w,target){return (target.statuses||[]).filter(s=>s.until>w.time).map(({id,key,label,element,dps,until,abilityId})=>({id,key,label,element,dps,remaining:until-w.time,abilityId}));}
+function observedStatuses(w,target){return (target.statuses||[]).filter(s=>s.until>w.time).map(({id,key,label,element,dps,until,abilityId,effect})=>({id,key,label,element,dps,remaining:until-w.time,abilityId,...(effect?{effect}:{})}));}
 /** 向法术观察与玩家界面提供同一份有效状态和剩余秒数。 */
 export function combatStatus(w,p=w.player){
   const focusRemaining=Math.max(0,(p.focusUntil||0)-w.time);
@@ -482,26 +614,43 @@ function capturedTarget(w,aim,direction,caster){
 export function cast(w,slot,aim={x:w.player.aimX,y:w.player.aimY},options={}){
   const borrowed=w.player.borrowed;
   const borrowedValid=slot==='borrowed'&&borrowed&&(borrowed.until==null||borrowed.until>w.time)&&borrowed.skill;
-  const skill=slot==='borrowed'?borrowedValid:w.skills.find(s=>s.slot===slot&&s.id&&typeof s.source==='string'&&s.source.trim());
+  const isEcho=options.isEcho===true;
+  const skill=isEcho&&options.skillOverride?options.skillOverride:(slot==='borrowed'?borrowedValid:w.skills.find(s=>s.slot===slot&&s.id&&typeof s.source==='string'&&s.source.trim()));
   if(!skill)throw new Error(slot==='borrowed'?'先在试炼石碑按 F 借用临时秘典':'先创造并装备这项能力');
-  const p=w.player,requiredSlot=slot==='borrowed'?null:slot;
-  if(requiredSlot&&!unlockedSlots(p).includes(requiredSlot))throw new Error('法术槽尚未解锁');if(p.mana<skill.manaCost)throw new Error('魔力不足，稍等恢复或回营地休整');
+  const p=w.player,requiredSlot=isEcho||slot==='borrowed'?null:slot;
+  const bloodpact=!isEcho&&p.buffs?getBuffPower(p,'bloodpact',w.time):0;
+  const hpCost=bloodpact>0?Math.max(1,Math.round(skill.manaCost*0.2)):0;
+  if(requiredSlot&&!unlockedSlots(p).includes(requiredSlot))throw new Error('法术槽尚未解锁');
+  if(!isEcho&&!(bloodpact>0)&&p.mana<skill.manaCost)throw new Error('魔力不足，稍等恢复或回营地休整');
   const cdKey=slot==='borrowed'?'borrowed:'+skill.id:slot;
-  if((p.cooldowns[cdKey]??(slot==='borrowed'?0:p.cooldowns[slot])??0)>w.time)throw new Error('能力还在恢复');
-  if(w.active.some(a=>(a.abilityId??a.skillId)===skill.id&&!a.finished))throw new Error('这项能力仍在维持');
+  if(!isEcho&&(p.cooldowns[cdKey]??(slot==='borrowed'?0:p.cooldowns[slot])??0)>w.time)throw new Error('能力还在恢复');
+  if(!isEcho&&w.active.some(a=>(a.abilityId??a.skillId)===skill.id&&!a.finished))throw new Error('这项能力仍在维持');
   const backupRefs={...w},draft=cloneSpellState(w),dp=draft.player,direction=finite(aim.x,aim.y)?unit(aim.x,aim.y):{x:dp.aimX,y:dp.aimY};
-  const charged=instantCharge(draft,slot);
-  const focused=dp.focusUntil>draft.time&&dp.focusStacks>=3,overcharged=options.overcharged===true||focused||charged;
+  const charged=!isEcho&&instantCharge(draft,slot);
+  const focused=!isEcho&&dp.focusUntil>draft.time&&dp.focusStacks>=3,overcharged=options.overcharged===true||focused||charged;
   const caster=buildCasterContext('hero',dp);
-  const active={id:id(draft,'a'),skillId:skill.id,abilityId:skill.id,caster,source:skill.source,spaceVersion:skill.spaceVersion??1,start:draft.time,until:draft.time+skill.duration,memory:{},pendingHits:[],aim:direction,target:capturedTarget(draft,aim,direction,caster),overcharged,power:skill.manaCost*2*(overcharged?1.35:1),operations:0,finished:false};
+  const active={id:id(draft,'a'),skillId:skill.id,abilityId:skill.id,caster,source:skill.source,spaceVersion:skill.spaceVersion??1,start:draft.time,until:draft.time+skill.duration,memory:{},pendingHits:[],aim:direction,target:capturedTarget(draft,aim,direction,caster),overcharged,power:computeSpellPowerBudget(skill,overcharged),operations:0,finished:false,
+    ...(skill.budgetVersion>=2?{budgetVersion:2}:{}),
+    ...(skill.forbidden?{forbidden:true}:{})};
   const zoneCd=dp.zone?.cooldownScale;
   const altarScale=dp.altarBoon?.until > draft.time ? .75 : 1;
+  const rapid=dp.buffs?getBuffPower(dp,'rapid',draft.time):0;
+  const rapidScale=rapid>0?Math.max(0.1,1-Math.min(0.9,rapid)):1;
   if(dp.weapon==='greatsword' && dp.parryBuffStacks>0 && dp.parryBuffUntil>draft.time){
     ((draft.ext??={}).parryCastStacks??={})[active.id]=dp.parryBuffStacks;
     dp.parryBuffStacks=0;
   }
-  const nextCd=draft.time+skill.cooldown*(dp.bonuses?.cooldownScale||1)*(Number.isFinite(zoneCd)?zoneCd:1)*altarScale;
-  draft.active.push(active);dp.mana-=skill.manaCost;dp.cooldowns[cdKey]=nextCd;
+  const nextCd=draft.time+skill.cooldown*(dp.bonuses?.cooldownScale||1)*(Number.isFinite(zoneCd)?zoneCd:1)*altarScale*rapidScale;
+  draft.active.push(active);
+  if(!isEcho){
+    if(bloodpact>0)dp.hp=Math.max(1,dp.hp-hpCost);
+    else dp.mana-=skill.manaCost;
+    dp.cooldowns[cdKey]=nextCd;
+    const echoPower=dp.buffs?getBuffPower(dp,'echo',draft.time):0;
+    if(echoPower>0&&!/\btype\s*:\s*['"]buff['"]/.test(skill.source||'')){
+      ((draft.ext??={}).echoQueue??=[]).push({at:draft.time+0.35,slot,skill:copy(skill),aim:{...aim,...direction}});
+    }
+  }
   try{invoke(draft,active,{type:'cast',elapsed:0,dt:DT},{skipClone:true});commitSpellState(w,draft);w.stats.abilityCasts++;markMilestone(w,'cast');
     if(focused){
       w.player.focusStacks-=3;
@@ -513,6 +662,7 @@ export function cast(w,slot,aim={x:w.player.aimX,y:w.player.aimY},options={}){
     if(['fire','wind'].includes(element)&&(w.player.mistCorrosion||0)>0)w.player.mistCorrosion=Math.max(0,w.player.mistCorrosion-35);
     if(element==='wind')disperseWeaverOrbs(w,w.player);
     resonate(w,element,slot,active.target,skill.id);fx(w,'cast',w.player.x,w.player.y,{radius:1,element});
+    if(!isEcho&&!options.isClone){releaseAbsorb(w,element);spawnCloneBolt(w,direction,element);}
     afterCast(w,slot,skill,active.target,charged,focused);
     w.player.combatMoveUntil=w.time+.5;
     if(backupRefs.player&&backupRefs.player!==w.player){Object.assign(backupRefs.player,w.player);w.player=backupRefs.player;}
@@ -624,7 +774,8 @@ export function swordAttack(w,aim={x:w.player.aimX,y:w.player.aimY}){
   if(!w.space&&(!finite(tx,ty)||p.tier===0||explicitFarTarget))spawnBasic(w,{...aim,...dir});
   if((p.cooldowns.melee||0)>w.time)return;
   const corrosionStage=(p.mistCorrosion||0)>=70?2:(p.mistCorrosion||0)>=30?1:0;
-  p.cooldowns.melee=w.time+weapon.cooldown*(corrosionStage===2?1.35:corrosionStage===1?1.2:1);p.aimX=dir.x;p.aimY=dir.y;
+  const rapid=p.buffs?getBuffPower(p,'rapid',w.time):0;
+  p.cooldowns.melee=w.time+weapon.cooldown*(corrosionStage===2?1.35:corrosionStage===1?1.2:1)*(rapid>0?Math.max(0.15,1-Math.min(0.85,rapid)):1);p.aimX=dir.x;p.aimY=dir.y;
   p.comboStep=p.comboUntil>w.time?(p.comboStep||0)%3+1:1;p.comboUntil=w.time+1.25;
   p.combatMoveUntil=w.time+(p.weapon==='rapier'?.18:.5);
   if(p.weapon==='greatsword')p.poiseUntil=w.time+.38;
@@ -727,6 +878,8 @@ export function swordAttack(w,aim={x:w.player.aimX,y:w.player.aimY}){
       if(element==='fire')ignite(w,e,1.5,null);
     }
   }
+  if(hitEnemy){releaseAbsorb(w,element||'fire');}
+  spawnCloneBolt(w,dir,element||'shadow');
   if(echoTarget)echoFinisher(w,echoTarget);
 }
 
@@ -761,7 +914,17 @@ function enemyStep(w,e,dt){
   if(ai&&ai!=='rusher'&&ai!=='ranger'&&ai!=='elite')return;
   if(e.hp<=0||e.stunUntil>w.time||e.freezeUntil>w.time||e.rootUntil>w.time)return;
   if(e.chillUntil>w.time)dt*=.62;
-  const decoy=selectSimEnemyTarget(w,e)||[...(w.companions||[]).filter(c=>c&&!c.stasis&&c.hp>0&&c.team==='hero'),...w.props.filter(o=>o.kind==='decoy'&&o.hp>0&&o.until>w.time)].filter(o=>distance(e,o)<=6&&(!w.space||space.sameSurface(e,o))&&lineClear(w,e,o)).sort((a,b)=>distance(e,a)-distance(e,b))[0];
+  const chrono=w.player?.buffs?getBuffPower(w.player,'chrono',w.time):0;
+  if(chrono>0)dt*=Math.max(0.1,1-Math.min(0.9,chrono));
+  const charmed=e.charmUntil>w.time;
+  const charmTarget=charmed?w.enemies.filter(o=>o.id!==e.id&&o.hp>0&&(!w.space||space.sameSurface(e,o))&&distance(e,o)<=12).sort((a,b)=>distance(e,a)-distance(e,b))[0]:null;
+  const decoy=charmed?charmTarget:(selectSimEnemyTarget(w,e)||[...(w.companions||[]).filter(c=>c&&!c.stasis&&c.hp>0&&c.team==='hero'),...w.props.filter(o=>o.kind==='decoy'&&o.hp>0&&o.until>w.time)].filter(o=>distance(e,o)<=6&&(!w.space||space.sameSurface(e,o))&&lineClear(w,e,o)).sort((a,b)=>distance(e,a)-distance(e,b))[0]);
+  if(charmed&&!charmTarget){e.windup=0;e.rush=0;return;}
+  if(!decoy&&w.player?.buffs&&getBuffPower(w.player,'stealth',w.time)>0){
+    const home={x:e.homeX,y:e.homeY,z:e.homeZ??e.z,surfaceId:e.homeSurfaceId};
+    e.windup=0;e.rush=0;if(distance(e,home)<=.3)return;
+    const dir=navigation(w,e,home);move(w,e,dir.x*dt,dir.y*dt,.3,false);return;
+  }
   const p=decoy||w.player,d=distance(e,p);
   // 封闭楼板另一侧的远处守卫保持脱战；已到归位点时不再启动寻路。
   const unseenFloor=!decoy&&!w.challenge&&w.space&&Math.abs((e.z??0)-(p.z??0))>2.2&&Math.hypot(e.x-p.x,e.y-p.y)>6.5&&!lineClear(w,e,p);
@@ -777,12 +940,14 @@ function enemyStep(w,e,dt){
   }
   if(e.archetype && stepArchetype(w,e,p,dt))return;
   const pace=monsterSpeed(w,e), interval=monsterCooldown(w,e)*(w.combatTuning?.baseCooldownMult??1);
-  if(e.rush>w.time){move(w,e,e.attackX*7*dt*pace,e.attackY*7*dt*pace,.35,false);if(distance(e,p)<.95){damage(w,p,e.elite?16:10,w.combatTuning?{team:'enemy'}:{});e.rush=0;}return;}
+  const weakenMult=e.weakenUntil>w.time?(e.weakenScale??0.6):1;
+  const hitTeam=charmed?'hero':'enemy';
+  if(e.rush>w.time){move(w,e,e.attackX*7*dt*pace,e.attackY*7*dt*pace,.35,false);if(distance(e,p)<.95){damage(w,p,(e.elite?16:10)*weakenMult,{team:hitTeam,damageMult:1,...(charmed?{charmed:true}:{})});e.rush=0;}return;}
   if(e.windup){
     if(e.windup>w.time)return;
     e.windup=0;e.cooldown=w.time+(e.kind==='ranger'?2.6:2.1)*interval;
     if(e.kind==='rusher')e.rush=w.time+.45;
-    else w.projectiles.push({id:id(w,'b'),x:e.x+e.attackX*.3,y:e.y+e.attackY*.3,...(w.space?{z:e.z+1.2,vz:e.attackZ??0,surfaceId:e.surfaceId}:{}),vx:e.attackX*5,vy:e.attackY*5,damage:9,radius:.2,until:w.time+2.4,team:'enemy',targetId:p.id,element:'thorn',hitIds:[],pierce:0});
+    else w.projectiles.push({id:id(w,'b'),x:e.x+e.attackX*.3,y:e.y+e.attackY*.3,...(w.space?{z:e.z+1.2,vz:e.attackZ??0,surfaceId:e.surfaceId}:{}),vx:e.attackX*5,vy:e.attackY*5,damage:9*weakenMult,radius:.2,until:w.time+2.4,team:hitTeam,targetId:p.id,element:'thorn',hitIds:[],pierce:0,...(charmed?{charmed:true}:{})});
     return;
   }
   if(e.cooldown<=w.time&&d<(e.kind==='rusher'?3.2:8)&&lineClear(w,e,p)){
@@ -808,15 +973,24 @@ function projectilesStep(w,dt){
     if(b.until<=w.time)continue;
     if(b.relicProjectile==='starlight-star')steerStar(w,b,dt);
     if(b.turnRate)steerMonsterBolt(w,b,dt);
+    if(b.homingSpeed>0&&b.team==='hero'){
+      const t=w.enemies.filter(e=>e.hp>0&&(!w.space||space.sameSurface(e,b))).sort((a,c)=>distance(a,b)-distance(c,b))[0];
+      if(t){const dx=t.x-b.x,dy=t.y-b.y,d=Math.hypot(dx,dy)||1;b.vx=dx/d*b.homingSpeed;b.vy=dy/d*b.homingSpeed;}
+    }
+    const chronoScale=b.team==='enemy'&&w.player?.buffs?Math.max(0.1,1-Math.min(0.9,getBuffPower(w.player,'chrono',w.time))):1;
     const subdivisions=Math.max(1,Math.ceil(Math.hypot(b.vx,b.vy,b.vz||0)*dt/.18));
     b.sx ??= b.x;b.sy ??= b.y;
     for(let i=0;i<subdivisions&&b.until>w.time;i++){
-      const h=dt/subdivisions*projectileTimeScale(w,b),previousZ=b.z??.6,previous={x:b.x,y:b.y,z:previousZ};
+      const h=dt/subdivisions*projectileTimeScale(w,b)*chronoScale,previousZ=b.z??.6,previous={x:b.x,y:b.y,z:previousZ};
       b.x+=b.vx*h;b.y+=b.vy*h;
+      if(b.team==='enemy'&&!b.reflected&&w.fields.length){
+        const rf=w.fields.find(f=>f.reflect&&f.team!=='enemy'&&f.until>w.time&&distance(f,b)<=f.radius&&(!w.space||space.sameSurface(f,b)));
+        if(rf){b.team='hero';b.reflected=true;b.turnRate=0;b.vx*=-1.4;b.vy*=-1.4;b.vz=-(b.vz||0);b.hitIds=[];fx(w,'shield',b.x,b.y,{radius:.9,element:rf.element||'space'});continue;}
+      }
       if(b.z!==undefined){b.vz=(b.vz||0)-(b.gravity||0)*h;b.z=previousZ+b.vz*h;}
       const ignoreNearbyWalls=b.ignoreWalls&&Math.hypot(b.x-b.sx,b.y-b.sy)<=2.8;
-      if(w.space){const hit=space.trace(w.space,previous,{x:b.x,y:b.y,z:b.z??.6},b.radius*.25,{ignoreWalls:ignoreNearbyWalls});if(hit){Object.assign(b,{x:hit.x,y:hit.y,z:hit.z,surfaceId:hit.surfaceId});b.until=0;projectileImpact(w,b,{kind:hit.kind==='surface'?'ground':'wall',damage:0,surfaceId:hit.surfaceId});fx(w,'landing',b.x,b.y,{z:b.z,radius:.35,element:b.element});break;}}
-      if(!w.space&&!ignoreNearbyWalls&&wall(w,b.x,b.y,b.radius*.5)){b.until=0;projectileImpact(w,b,{kind:'wall',damage:0});fx(w,'spark',b.x,b.y);break;}
+      if(w.space){const hit=space.trace(w.space,previous,{x:b.x,y:b.y,z:b.z??.6},b.radius*.25,{ignoreWalls:ignoreNearbyWalls});if(hit){if(b.bounces>0&&hit.kind!=='surface'){b.bounces--;b.x=previous.x;b.y=previous.y;const hitX=space.trace(w.space,previous,{x:previous.x+b.vx*h,y:previous.y,z:previousZ},b.radius*.25);if(hitX)b.vx=-b.vx;else b.vy=-b.vy;fx(w,'spark',b.x,b.y);continue;}Object.assign(b,{x:hit.x,y:hit.y,z:hit.z,surfaceId:hit.surfaceId});b.until=0;projectileImpact(w,b,{kind:hit.kind==='surface'?'ground':'wall',damage:0,surfaceId:hit.surfaceId});fx(w,'landing',b.x,b.y,{z:b.z,radius:.35,element:b.element});break;}}
+      if(!w.space&&!ignoreNearbyWalls&&wall(w,b.x,b.y,b.radius*.5)){if(b.bounces>0){b.bounces--;const wx=wall(w,previous.x+b.vx*h,previous.y,b.radius*.5);b.x=previous.x;b.y=previous.y;if(wx)b.vx=-b.vx;else b.vy=-b.vy;fx(w,'spark',b.x,b.y);continue;}b.until=0;projectileImpact(w,b,{kind:'wall',damage:0});fx(w,'spark',b.x,b.y);break;}
       if(!w.space&&b.z!==undefined&&b.z<=0&&(previousZ>0||b.vz<0)){
         b.z=0;b.until=0;projectileImpact(w,b,{kind:'ground',damage:0});fx(w,'landing',b.x,b.y,{radius:.35,element:b.element});break;
       }
@@ -850,7 +1024,16 @@ function projectilesStep(w,dt){
         projectileImpact(w,b,{kind:'target',targetId:e.id,targetKind:e.kind,damage:b.damage});
         if(b.element==='fire'&&e.id!=='hero')ignite(w,e,1.5,b.abilityId,b);
         if(b.pierce===true)continue;
-        if(b.pierce>0)b.pierce--;else b.until=0;
+        if(b.pierce>0)b.pierce--;
+        else if(b.bounces>0){
+          b.bounces--;
+          const next=w.enemies.filter(t=>t.hp>0&&t.id!==e.id&&!b.hitIds.includes(t.id)&&(!w.space||space.sameSurface(t,b))).sort((a,c)=>distance(a,b)-distance(c,b))[0];
+          const spd=Math.hypot(b.vx,b.vy)||10;
+          if(next){const dx=next.x-b.x,dy=next.y-b.y,d=Math.hypot(dx,dy)||1;b.vx=dx/d*spd;b.vy=dy/d*spd;}
+          else{b.vx=-b.vx;b.vy=-b.vy;}
+          break;
+        }
+        else b.until=0;
         if(b.until<=w.time)break;
       }
     }
@@ -891,16 +1074,25 @@ function pruneHeroDamageLedger(w) {
 export function stepWorld(w,input={},dt=DT,{locomotion=true}={}){
   if(w.paused||w.defeated)return w;
   const start=w.time;
-  w.time+=dt;statusStep(w);
+  w.time+=dt;statusStep(w);stepHeroBuffs(w,dt,{onRewind(){fx(w,'resonance',w.player.x,w.player.y,{z:w.player.z??0,radius:2.2,element:'space'});note(w,'时光回溯结束，已返回锚点。','combat');}});
+  if(w.ext?.echoQueue?.length){
+    const due=[],wait=[];
+    for(const item of w.ext.echoQueue)(item.at<=w.time?due:wait).push(item);
+    if(wait.length)w.ext.echoQueue=wait;else delete w.ext.echoQueue;
+    for(const item of due){
+      try{cast(w,item.slot,item.aim,{isEcho:true,skillOverride:item.skill});}catch{}
+    }
+  }
   let p=w.player;
   const aim=finite(input.aimX,input.aimY)?unit(input.aimX,input.aimY):{x:p.aimX,y:p.aimY};p.aimX=aim.x;p.aimY=aim.y;
   if(finite(input.targetX,input.targetY)){p.targetX=input.targetX;p.targetY=input.targetY;p.targetId=typeof input.targetId==='string'?input.targetId:null;}
   if(p.lift)advanceLift(p,w.time);
   stepDashState(p,w.time);
   if(locomotion)advanceMovement(w.space,p,input,dt,[],{time:start,walkSpeed:w.space?7.5:3.5,move:(dx,dy)=>move(w,p,dx,dy)});
+  const levitating=p.buffs?getBuffPower(p,'levitate',w.time)>0:false;
   if(w.space){
     const vision=space.visionState(w.space,p,[...w.enemies,...w.props],w.seed,{time:w.time,clearedMists:w.ext?.clearedMists});
-    if(vision.corrosiveMist){let rate=vision.mistSeverity>=2?24:16;if(p.enchant?.until>w.time)rate*=.5;p.mistCorrosion=clamp((p.mistCorrosion||0)+rate*dt,0,100);}
+    if(vision.corrosiveMist&&!levitating){let rate=vision.mistSeverity>=2?24:16;if(p.enchant?.until>w.time)rate*=.5;p.mistCorrosion=clamp((p.mistCorrosion||0)+rate*dt,0,100);}
     else p.mistCorrosion=Math.max(0,(p.mistCorrosion||0)-36*dt);
   }
   if(input.attack)swordAttack(w,{...aim,targetX:input.targetX,targetY:input.targetY,targetZ:input.targetZ,targetId:input.targetId,surfaceId:input.surfaceId,attackHold:Boolean(input.attackHold)});
@@ -912,6 +1104,21 @@ export function stepWorld(w,input={},dt=DT,{locomotion=true}={}){
       catch(error){stopFailedCast(w,activeId,error);}
     }
     p=w.player;
+    const repelPower=p.buffs?getBuffPower(p,'auraRepel',w.time):0;
+    if(repelPower>0){
+      for(const b of w.projectiles){
+        if(b.team==='enemy'&&!b.reflected&&b.until>w.time&&Math.hypot(b.x-p.x,b.y-p.y)<=2.8&&(!w.space||Math.abs((b.z??0.6)-((p.z??0)+0.9))<=1.6)){
+          b.vx*=-1.4;b.vy*=-1.4;if(b.vz)b.vz=-b.vz;b.team='hero';b.reflected=true;b.hitIds=[];b.turnRate=0;
+          fx(w,'parry',b.x,b.y,{z:b.z??0.6,radius:.7,element:'wind'});
+        }
+      }
+      for(const e of w.enemies){
+        if(e.hp>0&&distance(e,p)<=3.2&&(!w.space||space.sameSurface(e,p))){
+          const dir=unit(e.x-p.x,e.y-p.y),pushDist=Math.min(4,2.6*repelPower)*dt;
+          pushTarget(w,e,dir.x*pushDist,dir.y*pushDist);
+        }
+      }
+    }
     for(const e of w.enemies){fallStep(w,e,dt);enemyStep(w,e,dt);}
     projectilesStep(w,dt);
     // Deliver real hits even if the projectile outlives control ticks or killed its target.
@@ -937,6 +1144,7 @@ export function stepWorld(w,input={},dt=DT,{locomotion=true}={}){
     }
     const targets=targetsFor(w,field.team||'hero');
     for(const e of targets)if(e.hp>0&&distance(e,field)<=field.radius&&lineClear(w,field,e)&&(!w.space||space.sameSurface(field,e)&&(field.exposure!=='sky'||space.skyVisible(w.space,e)))){
+      if(e===w.player&&levitating&&field.team==='enemy')continue;
       if(field.nativeSlow)slowEnemyTarget(w,e);
       if(field.nativeRoot && !(e.invulnerable>w.time))e.rootUntil=Math.max(e.rootUntil||0,w.time+controlDuration(w,e,1.1));
       damage(w,e,field.dps*elapsed,{abilityId:field.abilityId,overcharged:field.overcharged,team:field.team,element:field.element,periodic:true,center:field,hitTargetIds:(field.hitTargetIds??=[]),...spellDamageSource(field)});
@@ -964,7 +1172,8 @@ export function stepWorld(w,input={},dt=DT,{locomotion=true}={}){
   }
   w.fields=w.fields.filter(f=>f.until>w.time);w.effects=w.effects.filter(f=>f.until>w.time);
   pruneHeroDamageLedger(w);
-  for(const drop of w.drops)if(p.hp>0&&!drop.collected&&distance(p,drop)<1){drop.collected=true;p.mana=Math.min(p.maxMana,p.mana+12);p.hp=Math.min(p.maxHp,p.hp+5);fx(w,'supply',p.x,p.y);}
+  const pickupMult=p.buffs?Math.min(3,Math.max(1,getBuffPower(p,'fortune',w.time)||1)):1;
+  for(const drop of w.drops)if(p.hp>0&&!drop.collected&&distance(p,drop)<1){drop.collected=true;p.mana=Math.min(p.maxMana,p.mana+12*pickupMult);p.hp=Math.min(p.maxHp,p.hp+5*pickupMult);fx(w,'supply',p.x,p.y);}
   w.drops=w.drops.filter(d=>!d.collected);
   const corrosion=p.mistCorrosion||0,bonusRegen=p.bonuses?.manaRegenScale,zoneRegen=p.zone?.manaRegenScale,regenScale=(corrosion>=70?.35:corrosion>=30?.65:1)*(Number.isFinite(bonusRegen)?bonusRegen:1)*(Number.isFinite(zoneRegen)?zoneRegen:1);
   p.mana=Math.min(p.maxMana,p.mana+dt*(!w.challenge&&distance(p,w.camp)<3?18:2.2)*regenScale);
@@ -985,6 +1194,13 @@ export function triggerDash(w,dir,options={}){
   if(w.paused||w.defeated||w.player.hp<=0)return false;
   const p=w.player,previous=p.perfectDodgeCooldownUntil;
   if(!startDash(p,dir,w.time,w,options.motionTime??w.time))return false;
+  const phaseDmg=p.buffs?getBuffPower(p,'phase',w.time):0;
+  if(phaseDmg>0){
+    p.dashRechargeAt=Math.max(w.time,p.dashRechargeAt-0.9);
+    const phaseEl=getHeroBuffEntry(p,'phase',w.time)?.element||'wind';
+    fx(w,'burst',p.x,p.y,{z:p.z??0,surfaceId:p.surfaceId,radius:2,element:phaseEl});
+    for(const e of w.enemies)if(e.hp>0&&distance(e,p)<=2.4&&(!w.space||space.sameSurface(e,p)))damage(w,e,phaseDmg,{team:'hero',element:phaseEl,center:p});
+  }
   fx(w,'dash',p.x,p.y,{dx:p.dashX,dy:p.dashY});
   if(previous!==p.perfectDodgeCooldownUntil){
     perfectDodgeField(w);
@@ -998,7 +1214,7 @@ export function action(w,a){
   const p=w.player;
   if(a.type==='pause'){w.paused=true;return;}
   if(a.type==='resume'){if(w.challenge&&['won','lost','retreated'].includes(w.challenge.phase))throw new Error('请从演练面板重新准备');if(w.defeated)throw new Error('先回营休整');if(w.challenge?.phase==='ready'){w.challenge.phase='fighting';w.challenge.startedAt=w.time;}w.paused=false;w.started=true;return;}
-  if(a.type==='retry'){if(w.challenge)throw new Error('请从演练面板重新准备');if(!w.defeated)throw new Error('尚未失去战斗能力，请自行返回营地');w.defeated=false;w.paused=true;p.x=w.camp.x;p.y=w.camp.y;p.hp=p.maxHp;p.mana=p.maxMana;p.shield=0;w.active=[];w.projectiles=[];w.fields=[];clearAbilityStatuses(w);note(w,'已回营休整。探索成果与能力已保留。');return;}
+  if(a.type==='retry'){if(w.challenge)throw new Error('请从演练面板重新准备');if(!w.defeated)throw new Error('尚未失去战斗能力，请自行返回营地');w.defeated=false;w.paused=true;p.x=w.camp.x;p.y=w.camp.y;p.hp=p.maxHp;p.mana=p.maxMana;p.shield=0;w.active=[];w.projectiles=[];w.fields=[];clearAbilityStatuses(w);clearRunSpellStacks(w);note(w,'已回营休整。探索成果与能力已保留。');return;}
   if(w.paused||w.defeated)throw new Error('先继续探索');
   if(a.type==='interact'){
     const near=nearby(w);if(!near)throw new Error('靠近残片、信标或营地后再交互');

@@ -318,20 +318,24 @@ export function createLocalSimEngine(deps, options = {}) {
           const sum = {
             ...(range.summary || {}),
             maxHeroShield: range.metrics?.maxHeroShield ?? 0,
+            heroBuffsApplied: range.metrics?.heroBuffsApplied ?? range.summary?.heroBuffsApplied ?? 0,
+            heroHealed: range.metrics?.heroHealed ?? range.summary?.heroHealed ?? 0,
             totalSpawned: range.metrics?.totalSpawned ?? 0,
             groundImpacts: range.metrics?.groundImpacts ?? 0,
           };
-          const hasWorldConstruct = /\btype\s*:\s*['"](?:decoy|field)['"]/.test(spell.source || '');
+          const hasWorldConstruct = /\btype\s*:\s*['"](?:decoy|field|buff|status)['"]/.test(spell.source || '');
+          const hasBuffEffect = (sum.heroBuffsApplied || 0) > 0 || (sum.heroHealed || 0) > 0;
           const aimMissed = (sum.totalSpawned || 0) > 0 && (sum.totalDamage || 0) <= 0 && (sum.groundImpacts || 0) === 0
-            && (sum.heroShield || 0) <= 0 && (sum.maxHeroShield || 0) <= 0 && (sum.heroDistanceMoved || 0) <= 0.2 && !hasWorldConstruct;
+            && (sum.heroShield || 0) <= 0 && (sum.maxHeroShield || 0) <= 0 && (sum.heroDistanceMoved || 0) <= 0.2
+            && !hasBuffEffect && !hasWorldConstruct;
           const hasEffect = (sum.totalDamage || 0) > 0 || (sum.heroShield || 0) > 0
             || (sum.maxHeroShield || 0) > 0 || (sum.heroDistanceMoved || 0) > 0.2
-            || (sum.groundImpacts || 0) > 0 || hasWorldConstruct;
+            || (sum.groundImpacts || 0) > 0 || hasBuffEffect || hasWorldConstruct;
           const errors = [...new Set([
             ...(range.errors || []),
             ...(restore.errors || []),
             ...(aimMissed && range.ok ? ['发射的弹体未命中前方目标（总伤害 0）'] : []),
-            ...(!hasEffect && !aimMissed && range.ok ? ['法术试演未产生有效伤害、护盾、位移或构筑'] : []),
+            ...(!hasEffect && !aimMissed && range.ok ? ['法术试演未产生有效伤害、增益、护盾、位移或构筑'] : []),
           ])];
           const ok = Boolean(range.ok && restore.passed && hasEffect && !errors.length);
           const errorSummary = errors.join('；').slice(0, 600);

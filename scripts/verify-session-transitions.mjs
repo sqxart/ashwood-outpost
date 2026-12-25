@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { resolveChromePath } from './lib/chrome-path.mjs';
 import { WorldStore } from '../src/store.mjs';
 import { StreamingWorld } from '../src/world.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url)),directory=mkdtempSync(join(tmpdir(),'ashwood-transitions-'));
@@ -19,7 +20,7 @@ window.transitionProbe=()=>({session:movement.session,sequence:movement.sequence
   world:state?.world,movement:state?.movement,chunks:[...scene.chunks.keys()],renderedChunks:[...scene.chunks].filter(([,c])=>c.group.visible).map(([key])=>key),effects:state?.combat?.effects.filter(e=>e.kind==='slash'),frameP95:scene.diagnostics().frameP95});
 window.transitionPoint=(x,y,z)=>{const p=scene.project(x,y,z),r=scene.canvas.getBoundingClientRect();return{x:p.x+r.left,y:p.y+r.top};};
 `;
-async function launch(){return chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,args:['--enable-webgl']});}
+async function launch(){return chromium.launch({executablePath:resolveChromePath(),headless:true,args:['--enable-webgl']});}
 async function pageFor(){
   const page=await browser.newPage({viewport:{width:1280,height:720}});
   page.on('pageerror',error=>report.errors.push(error.message));

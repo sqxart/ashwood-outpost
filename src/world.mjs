@@ -15,6 +15,7 @@ import { chestReward, chestRewardMessage, siteInteraction, useFieldSite, batheIn
 import { keyAt } from './chunk-key.mjs';
 import { visible,isSolidObstacle,supportNear,visionState,isEntityRevealed } from './space.mjs';
 import { makeWorld,stepWorld,entityCastSources,equip,cast,copy,clearAbilityStatuses,combatStatus,resolveSkillElement,triggerDash,damage,swordAttack,note,DT } from '../world.mjs';
+import { clearRunSpellStacks, getBuffPower, getHeroStacks, observedHeroBuffs } from './hero-buffs.mjs';
 import { compileCheckAbility, hasQuickJSInstance } from '../ability.mjs';
 import { decodeSpellShareCode, normalizeSharedSpell } from './spell-share.mjs';
 import { computeRelicSetBonuses } from './relic-sets.mjs';
@@ -633,6 +634,7 @@ export class StreamingWorld {
     const finish=()=>{
       this.settleMission();
       if(this.runtime){
+        clearRunSpellStacks(this.runtime);
         if(listSimSystems().some(s=>s.id===NEMESIS_SYSTEM_ID))flushNemesisCodex(this.runtime,this.profile);
         emitWorldCamp(this.runtime,{world:this.world,profile:this.profile,store:this.store,mission,dataDir:this.dataDir,sessionKey:this.sessionKey});
       }
@@ -1386,7 +1388,11 @@ export class StreamingWorld {
           message = e.name + '已清除' + (summary ? '，' + summary : '');
         }
         for (const e of batch) e.salvaged = true;
-        if (total) this.profile.grant({salvage:total}, 'salvage', `回收 ${kinds.join('、')}`);
+        if (total) {
+          const fort = this.runtime.player?.buffs ? getBuffPower(this.runtime.player, 'fortune', this.runtime.time) : 0;
+          const scaledTotal = fort > 0 ? Math.round(total * Math.min(5, fort)) : total;
+          this.profile.grant({salvage:scaledTotal}, 'salvage', `回收 ${kinds.join('、')}`);
+        }
         for (const chest of chests) {
           // 已领的挑战箱只补记通知；未领的仍使用原来的宝箱领取凭据。
           if (chest.chestState !== 'claimed') triggerChallengeChest(this.runtime, chest, {
@@ -2055,7 +2061,7 @@ export class StreamingWorld {
       worlds:sameEpoch?null:worlds,profile:projectedProfile,hub:sameProfile?null:hubEntries(this.profile.state,sameEpoch&&w?null:worlds),nearby:this.nearby(),message:this.message,savedAt:this.lastSaved,chunks:sameEpoch?null:[...this.chunks.values()],space:sameEpoch?null:(w?.space||null),entities:projectedEntities,
       evolution:w?{notifications:evolutionNotifications}:null,
       nemesis:w?{intelCards}:null,
-      combat:w?{boss:projectBossSnapshot(w),paused:Boolean(w.paused),tacticalPaused:Boolean(w.tacticalPaused),player:{...p,...combatStatus(w),...relicChargeStatus(w),debuffs:playerDebuffs(w,vision)},vision,mistEchoes,enemies:w.enemies.filter(e=>revealed.has(e)),companions:w.companions||[],props:projectedProps,projectiles:w.projectiles,fields:w.fields,effects:relicFieldEffects(w),drops:w.drops,skills:sameProfile?null:w.skills.map(skill=>{
+      combat:w?{boss:projectBossSnapshot(w),paused:Boolean(w.paused),tacticalPaused:Boolean(w.tacticalPaused),player:{...p,...combatStatus(w),...relicChargeStatus(w),debuffs:playerDebuffs(w,vision),activeBuffs:observedHeroBuffs(p,w.time)||[],spellStacks:getHeroStacks(w)},vision,mistEchoes,enemies:w.enemies.filter(e=>revealed.has(e)),companions:w.companions||[],props:projectedProps,projectiles:w.projectiles,fields:w.fields,effects:relicFieldEffects(w),drops:w.drops,skills:sameProfile?null:w.skills.map(skill=>{
         const {source,inspector,...s}=skill;
         return {...s,element:s.element||resolveSkillElement(skill)};
       }),active:w.active.map(({source,memory,...a})=>a),defeated:w.defeated,stats:w.stats,events:w.events.slice(-15)}:null,

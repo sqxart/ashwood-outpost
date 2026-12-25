@@ -11,6 +11,7 @@ import {
   buildToySpellMessages,
   buildToyRepairMessages,
   extractSpellJson,
+  detectUnsupportedSpellMechanic,
   buildExternalWebAiPrompt,
 } from '../src/toy-spell-prompt.mjs';
 import {
@@ -940,4 +941,101 @@ test('V5.7 AI 造法迭代一：field 同名更新夹紧、steer 忽略 field ta
   assert.equal(t03Trial.ok, true, (t03Trial.errors || []).join('；'));
   assert.ok((t03Trial.summary?.totalDamage || 0) > 0, `T03 补齐 view.fields 后应造成伤害，实际=${t03Trial.summary?.totalDamage}`);
   assert.match(buildToyRepairMessages({ request: '火龙卷', tier: 2, previousOutput: '{}', errorSummary: "cannot read property 'find' of undefined" })[1].content, /view\.fields/);
+});
+
+test('能力边界拒答：系统提示词预算、自身增益解禁、禁忌全放行与区分 content_rejected', async () => {
+  // 1. 提示词长度严格 <= 5000 且含 buff 原语与 unsupported 规则
+  assert.ok(TOY_SPELL_SYSTEM_PROMPT.length <= TOY_PROMPT_MAX_CHARS, `系统提示词超限：${TOY_SPELL_SYSTEM_PROMPT.length}`);
+  assert.match(TOY_SPELL_SYSTEM_PROMPT, /"unsupported":true/);
+  assert.match(TOY_SPELL_SYSTEM_PROMPT, /13\.buff:/);
+  const m1 = buildToySpellMessages({ request: '朝前方发射三道冰刃', tier: 2 });
+  assert.match(m1[1].content, /"unsupported":true/);
+  const mf = buildToySpellMessages({ request: '杀人书击杀叠层', tier: 2, forbidden: true });
+  assert.match(mf[1].content, /禁忌工坊已开启/);
+
+  // 2. 常规模式仅拦截永久拆墙/无限召唤/全屏秒杀；禁忌模式全面放行
+  const shouldRejectRegular = [
+    ['无限召唤骷髅兵', 'world_cheat'],
+    ['永久破坏墙体拆墙', 'world_cheat'],
+    ['全屏秒杀所有怪物', 'world_cheat'],
+  ];
+  for (const [text, expectedCat] of shouldRejectRegular) {
+    const res = detectUnsupportedSpellMechanic(text);
+    assert.equal(res.supported, false, `常规模式应当拦截「${text}」`);
+    assert.equal(res.category, expectedCat);
+    assert.equal(detectUnsupportedSpellMechanic(text, { forbidden: true }).supported, true, `禁忌模式应当放行「${text}」`);
+  }
+
+  // 3. 已全面解锁：击杀叠层/回血吸血/属性增益/元素技能均放行
+  const shouldAllow = [
+    '击杀敌人加一点属性',
+    '像杀人书一样击杀叠层成长',
+    '挥剑吸血并治疗自己',
+    '提高自身攻击力和攻速',
+    '施法直接回蓝加魔力',
+    '朝前方射出火属性飞弹',
+    '展开暗影黑洞吸怪并挂易伤增伤',
+    '不要拆墙，只做高伤火焰陨爆',
+  ];
+  for (const text of shouldAllow) {
+    const res = detectUnsupportedSpellMechanic(text);
+    assert.equal(res.supported, true, `不应拦截「${text}」`);
+  }
+
+  // 4. extractSpellJson 区分 content_rejected 与 unsupported_mechanic，且传递 budgetVersion/forbidden
+  assert.throws(
+    () => extractSpellJson('{"refused":true,"reason":"包含违规内容"}'),
+    err => err.code === 'content_rejected',
+  );
+  assert.throws(
+    () => extractSpellJson('{"unsupported":true,"reason":"常规模式暂不支持拆墙"}'),
+    err => err.code === 'unsupported_mechanic' && /拆墙/.test(err.message),
+  );
+  const extractedF = extractSpellJson('{"name":"禁忌陨灭","description":"超限爆发","element":"fire","manaCost":95,"cooldown":1,"duration":45,"source":"function step(v,e,m){return {ops:[],memory:m};}"}', { defaultTier: 2, forbidden: true });
+  assert.equal(extractedF.budgetVersion, 2);
+  assert.equal(extractedF.forbidden, true);
+  assert.equal(extractedF.manaCost, 95);
+  assert.equal(extractedF.duration, 45);
+
+  // 5. forgeToyAiSpell 常规模式预检拦截拆墙：0 次调用模型
+  let safetyCalls = 0;
+  let llmCalls = 0;
+  let trialCalls = 0;
+  const localBlockRes = await forgeToyAiSpell({
+    request: '永久破坏墙体拆墙',
+    tier: 2,
+    toy: {
+      isSupport: async () => true,
+      checkInputSafety: async () => { safetyCalls++; return { status: 'ok' }; },
+      llmChat: async () => { llmCalls++; return '{}'; },
+    },
+    trialSpell: async () => { trialCalls++; return { ok: true }; },
+  });
+  assert.equal(localBlockRes.ok, false);
+  assert.equal(localBlockRes.errorCode, 'unsupported_mechanic');
+  assert.equal(localBlockRes.canFallbackOffline, false);
+  assert.equal(safetyCalls, 0);
+  assert.equal(llmCalls, 0);
+  assert.equal(trialCalls, 0);
+
+  // 6. 模型主动返回 {"unsupported":true}：1 轮止损
+  let modelRounds = 0;
+  const modelBlockRes = await forgeToyAiSpell({
+    request: '把地图地板全部删掉',
+    tier: 2,
+    toy: {
+      isSupport: async () => true,
+      checkInputSafety: async () => ({ status: 'ok' }),
+      llmChat: async () => {
+        modelRounds++;
+        return JSON.stringify({ unsupported: true, reason: '暂不支持永久修改地形，可改为大范围陨爆。' });
+      },
+    },
+    trialSpell: async () => ({ ok: true }),
+  });
+  assert.equal(modelBlockRes.ok, false);
+  assert.equal(modelBlockRes.errorCode, 'unsupported_mechanic');
+  assert.equal(modelBlockRes.rounds, 1);
+  assert.equal(modelRounds, 1);
+  assert.equal(mapToyLlmError({ code: 'unsupported_mechanic' }).canFallbackOffline, false);
 });

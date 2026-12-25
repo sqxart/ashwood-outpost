@@ -1,104 +1,26 @@
 import { assertContentAllowed } from './content-guard.mjs';
 import { ELEMENTS } from './economy.mjs';
 
-/**
- * 纯前端 0 Token 确定性自由造法编译器 V1。
- * 零外部依赖（仅复用 content-guard 与 economy 常量），支持：
- * 1. 自然语言中文自由文本意图编译；
- * 2. 四段「符文积木」可视化拼装。
- */
-
+/** 纯前端 0 Token 确定性自由造法编译器。 */
 export const OFFLINE_RUNE_SLOTS = Object.freeze({
-  carriers: Object.freeze([
-    { id: 'projectile', label: '剑气弹道', hint: '高速飞弹直击前方目标' },
-    { id: 'beam', label: '穿透射线', hint: '瞬发贯穿光束斩穿直线敌群' },
-    { id: 'orbit', label: '环绕剑阵', hint: '多枚飞刃绕身旋飞切碎近敌' },
-    { id: 'meteor', label: '范围陨爆', hint: '前方坐标蓄鸣并轰然炸裂' },
-    { id: 'vortex', label: '龙卷牵引', hint: '持续旋涡拉扯并灼蚀范围内敌人' },
-    { id: 'totem', label: '图腾诱饵', hint: '立起 24HP 元素图腾吸仇并协同攻击' },
-    { id: 'shield', label: '护盾反击', hint: '展开护盾并震击周围靠近的敌人' },
-    { id: 'dash', label: '位移突袭', hint: '疾闪突进后释放范围斩击' },
-  ]),
-  elements: Object.freeze([
-    { id: 'fire', label: '炽焰', color: '#e85d22', noun: '焰' },
-    { id: 'ice', label: '玄冰', color: '#2b7de9', noun: '冰' },
-    { id: 'lightning', label: '狂雷', color: '#c48f00', noun: '雷' },
-    { id: 'wind', label: '狂岚', color: '#1b9aaa', noun: '岚' },
-    { id: 'plant', label: '藤木', color: '#2f855a', noun: '藤' },
-    { id: 'space', label: '星界', color: '#6b21a8', noun: '星' },
-    { id: 'shadow', label: '暗影', color: '#3b3248', noun: '影' },
-  ]),
-  triggers: Object.freeze([
-    { id: 'burst', label: '命中引爆', hint: '命中或落地触发二次范围爆裂' },
-    { id: 'homing', label: '追踪制导', hint: '弹体飞行途中自动锁敌拐弯' },
-    { id: 'dot', label: '持续蚀伤', hint: '施加持续灼烧/侵蚀印记' },
-    { id: 'pull', label: '聚怪牵引', hint: '向中心拉扯并打断敌人前摇' },
-    { id: 'shield', label: '护盾回复', hint: '施法同步获得吸收护盾' },
-    { id: 'pierce', label: '贯穿击退', hint: '穿透敌阵并附带冲击击退' },
-  ]),
-  pacings: Object.freeze([
-    { id: 'fast', label: '快节奏低耗', manaScale: 0.8, cd: 4.0, dmgScale: 0.85 },
-    { id: 'balanced', label: '均衡稳健', manaScale: 1.0, cd: 6.0, dmgScale: 1.0 },
-    { id: 'heavy', label: '高伤高冷', manaScale: 1.25, cd: 9.0, dmgScale: 1.22 },
-  ]),
+  carriers: Object.freeze([{id:'projectile',label:'剑气弹道',hint:'高速飞弹直击前方'},{id:'beam',label:'穿透射线',hint:'瞬发贯穿光束'},{id:'orbit',label:'环绕剑阵',hint:'飞刃绕身旋飞'},{id:'meteor',label:'范围陨爆',hint:'蓄鸣范围炸裂'},{id:'vortex',label:'龙卷牵引',hint:'持续旋涡拉扯'},{id:'totem',label:'图腾诱饵',hint:'图腾吸仇协攻'},{id:'shield',label:'护盾反击',hint:'护盾震击近敌'},{id:'dash',label:'位移突袭',hint:'疾闪范围斩击'}]),
+  elements: Object.freeze([{id:'fire',label:'炽焰',color:'#e85d22',noun:'焰'},{id:'ice',label:'玄冰',color:'#2b7de9',noun:'冰'},{id:'lightning',label:'狂雷',color:'#c48f00',noun:'雷'},{id:'wind',label:'狂岚',color:'#1b9aaa',noun:'岚'},{id:'plant',label:'藤木',color:'#2f855a',noun:'藤'},{id:'space',label:'星界',color:'#6b21a8',noun:'星'},{id:'shadow',label:'暗影',color:'#3b3248',noun:'影'}]),
+  triggers: Object.freeze([{id:'burst',label:'命中引爆',hint:'命中二次爆裂'},{id:'homing',label:'追踪制导',hint:'弹体自动锁敌'},{id:'dot',label:'持续蚀伤',hint:'持续侵蚀印记'},{id:'pull',label:'聚怪牵引',hint:'向中心拉扯打断'},{id:'shield',label:'护盾回复',hint:'施法同步加盾'},{id:'pierce',label:'贯穿击退',hint:'穿透附带击退'}]),
+  pacings: Object.freeze([{id:'fast',label:'快节奏低耗',manaScale:.8,cd:4,dmgScale:.85},{id:'balanced',label:'均衡稳健',manaScale:1,cd:6,dmgScale:1},{id:'heavy',label:'高伤高冷',manaScale:1.25,cd:9,dmgScale:1.22}]),
 });
 
-const ELEMENT_LEXICON = [
-  ['fire', ['火', '焰', '炽', '炎', '熔', '爆炎', '烈火', '火星', '火球', '燃烧', '灼烧', '炙', '融', '陨火'], 0],
-  ['ice', ['冰', '霜', '寒', '冻', '雪', '玄冰', '冰霜', '冻结', '冰锥', '冰晶', '减速', '冷'], 0],
-  ['lightning', ['雷', '电', '霆', '弧', '闪电', '狂雷', '落雷', '雷暴', '电光', '连锁', '雷击', '霹雳'], 0],
-  ['wind', ['风', '岚', '飓', '漩', '狂岚', '风刃', '龙卷', '飓风', '气流', '疾风', '吹散'], 0],
-  ['plant', ['木', '藤', '荆', '棘', '草', '孢', '毒', '剧毒', '藤蔓', '荆棘', '植物', '森林', '缠绕', '中毒', '自然', '花', '叶', '藤木'], 0],
-  ['space', ['空', '星', '虚空', '黑洞', '折跃', '引力', '星界', '宇宙', '裂隙', '传送', '瞬移', '空间', '重力', '坍缩'], 0],
-  ['shadow', ['暗', '影', '夜', '鬼', '魂', '蚀', '暗影', '幽影', '虚弱', '易伤', '诅咒', '死', '深渊', '光', '圣光', '曜'], 0],
-];
-
-const CARRIER_LEXICON = [
-  ['orbit', ['剑阵', '环绕', '绕身', '飞剑', '旋转', '护体剑', '周身', '刀阵', '环飞', '绕圈', '光环']],
-  ['vortex', ['龙卷', '旋涡', '漩涡', '黑洞', '风暴', '领域', '法阵', '陷阱', '持续区域', '火海', '雷云', '毒雾', '冰原', '引力井']],
-  ['totem', ['图腾', '诱饵', '炮台', '哨戒', '召唤', '木桩', '分身', '傀儡', '晶塔', '信标', '魔偶']],
-  ['beam', ['射线', '光束', '激光', '贯穿线', '雷枪', '光柱', '直线斩', '穿云', '射线斩', '束']],
-  ['meteor', ['陨爆', '陨石', '天降', '轰炸', '落雷阵', '范围炸', '爆破', '炸裂', '震荡', '塌陷', '范围爆发', '坠落', '榴弹', '爆弹']],
-  ['dash', ['位移', '闪现', '突袭', '突进', '瞬移', '冲锋', '踏步', '闪避', '穿刺突', '闪斩', '跃击']],
-  ['shield', ['护盾', '护罩', '反击', '反弹', '壁垒', '金钟', '庇护', '防反', '装甲', '震退盾', '护体']],
-  ['projectile', ['剑气', '飞弹', '弹道', '箭', '火球', '冰锥', '风刃', '镖', '飞刃', '弹', '射出', '发射', '投掷', '连射']],
-];
-
-const TRIGGER_WORDS = {
-  homing: ['追踪', '制导', '自动拐', '索敌', '锁敌', '自动追', '跟敌'],
-  burst: ['引爆', '爆炸', '爆裂', '炸开', '二段爆', '原地爆', '余爆', '轰爆', '爆发'],
-  dot: ['燃烧', '灼烧', '中毒', '剧毒', '持续伤', '流血', '侵蚀', '印记', '腐蚀', 'dot'],
-  pull: ['聚怪', '牵引', '拉扯', '吸附', '吸怪', '卷入', '拖入', '聚集', '拉近', '吸住'],
-  shield: ['护盾', '回复护盾', '加盾', '套盾', '护罩', '保命', '回盾', '防护', '盾'],
-  pierce: ['贯穿', '穿透', '击退', '震退', '弹开', '吹飞', '贯通', '穿敌'],
-  freeze: ['冻结', '冰冻', '减速', '定身', '缠绕', '控制', '禁锢', '眩晕', '易伤'],
-};
-
-const COUNT_WORDS = [
-  [5, ['五道', '五发', '5道', '5发', '五枚', '五颗', '弹幕', '齐射', '散射', '满屏']],
-  [3, ['三道', '三发', '三连', '3道', '3发', '3连', '三枚', '三颗', '三重', '扇形']],
-  [2, ['两道', '双发', '二连', '双道', '2道', '2发', '双刃', '成对']],
-];
+const ELEMENT_LEXICON=[['fire',['火','焰','炽','炎','熔','爆炎','烈火','火星','火球','燃烧','灼烧','炙','融','陨火'],0],['ice',['冰','霜','寒','冻','雪','玄冰','冰霜','冻结','冰锥','冰晶','减速','冷'],0],['lightning',['雷','电','霆','弧','闪电','狂雷','落雷','雷暴','电光','连锁','雷击','霹雳'],0],['wind',['风','岚','飓','漩','狂岚','风刃','龙卷','飓风','气流','疾风','吹散'],0],['plant',['木','藤','荆','棘','草','孢','毒','剧毒','藤蔓','荆棘','植物','森林','缠绕','中毒','自然','花','叶','藤木'],0],['space',['空','星','虚空','黑洞','折跃','引力','星界','宇宙','裂隙','传送','瞬移','空间','重力','坍缩'],0],['shadow',['暗','影','夜','鬼','魂','蚀','暗影','幽影','虚弱','易伤','诅咒','死','深渊','光','圣光','曜'],0]];
+const CARRIER_LEXICON=[['orbit',['剑阵','环绕','绕身','飞剑','旋转','护体剑','周身','刀阵','环飞','绕圈','光环']],['vortex',['龙卷','旋涡','漩涡','黑洞','风暴','领域','法阵','陷阱','持续区域','火海','雷云','毒雾','冰原','引力井']],['totem',['图腾','诱饵','炮台','哨戒','召唤','木桩','分身','傀儡','晶塔','信标','魔偶']],['beam',['射线','光束','激光','贯穿线','雷枪','光柱','直线斩','穿云','射线斩','束']],['meteor',['陨爆','陨石','天降','轰炸','落雷阵','范围炸','爆破','炸裂','震荡','塌陷','范围爆发','坠落','榴弹','爆弹']],['dash',['位移','闪现','突袭','突进','瞬移','冲锋','踏步','闪避','穿刺突','闪斩','跃击']],['shield',['护盾','护罩','反击','反弹','壁垒','金钟','庇护','防反','装甲','震退盾','护体']],['buff',['闪避留痕','移速','迅捷','减伤','坚毅','反伤','荆棘','剑意','霸体','全弹','留痕','弹壁反弹','回溯','镜像','残影','吸伤','万象','共鸣','斥力','浮空','丰饶','双倍掉落','掉落','回魔','回蓝','吸血','再生','回血','减cd','减冷却','子弹时间','时停','隐身','双重施法','分裂','弹壁','血祭','名刀','杀人书','叠层','成长','增伤','扩域','狂暴','增益','buff']],['hex',['魅惑','内斗','尸爆','亡语','传染','瘟疫','灵魂链接','斩杀','处决','虚弱','眩晕']],['projectile',['剑气','飞弹','弹道','箭','火球','冰锥','风刃','镖','飞刃','弹','射出','发射','投掷','连射']]];
+const TRIGGER_WORDS={homing:['追踪','制导','自动拐','索敌','锁敌','自动追','跟敌'],burst:['引爆','爆炸','爆裂','炸开','二段爆','原地爆','余爆','轰爆','爆发'],dot:['燃烧','灼烧','中毒','剧毒','持续伤','流血','侵蚀','印记','腐蚀','dot'],pull:['聚怪','牵引','拉扯','吸附','吸怪','卷入','拖入','聚集','拉近','吸住'],shield:['护盾','回复护盾','加盾','套盾','护罩','保命','回盾','防护','盾'],pierce:['贯穿','穿透','击退','震退','弹开','吹飞','贯通','穿敌'],freeze:['冻结','冰冻','减速','定身','缠绕','控制','禁锢','眩晕','易伤']};
+const COUNT_WORDS=[[5,['五道','五发','5道','5发','五枚','五颗','弹幕','齐射','散射','满屏']],[3,['三道','三发','三连','3道','3发','3连','三枚','三颗','三重','扇形']],[2,['两道','双发','二连','双道','2道','2发','双刃','成对']]];
 
 const ELEMENT_META = Object.fromEntries(OFFLINE_RUNE_SLOTS.elements.map(e => [e.id, e]));
-const CARRIER_NAME = {
-  projectile: '剑气',
-  beam: '光束',
-  orbit: '剑阵',
-  meteor: '陨爆',
-  vortex: '旋涡',
-  totem: '图腾',
-  shield: '壁垒',
-  dash: '闪袭',
-};
-const TRIGGER_NAME = {
-  burst: '裂爆',
-  homing: '追灵',
-  dot: '蚀印',
-  pull: '聚引',
-  shield: '佑盾',
-  pierce: '贯锋',
-};
+const BUFF_MAP=[['rewind',/回溯/,'时光回溯'],['clone',/镜像|残影/,'镜像残影'],['absorb',/吸伤/,'吸伤反爆'],['prism',/万象|共鸣/,'万象共鸣'],['auraRepel',/斥力/,'斥力弹反'],['levitate',/浮空/,'浮空御风'],['fortune',/双倍掉落|掉落|丰饶/,'丰饶寻宝'],['stack',/杀人书|叠层|成长/,'噬魂叠层'],['bloodpact',/血祭|狂战/,'血祭狂战'],['echo',/双重施法|回响/,'双重施法'],['multishot',/分裂/,'弹幕分裂'],['ricochet',/弹壁|弹射|反弹/,'弹壁反弹'],['homing',/全弹|制导/,'全弹制导'],['chrono',/子弹时间|时停/,'子弹时间'],['stealth',/隐身/,'幽灵隐身'],['undying',/名刀|免死/,'名刀免死'],['lifesteal',/吸血/,'嗜血吸血'],['regen',/再生|回血|治疗/,'生命再生'],['manaRegen',/回魔|回蓝/,'回魔潮汐'],['rapid',/减cd|减冷却|冷却/i,'极速减冷却'],['area',/扩域|变大|范围/,'范围扩张'],['ward',/减伤|坚毅/,'坚毅减伤'],['thorns',/反伤|荆棘/,'荆棘反伤'],['haste',/移速|疾风|迅捷/,'移速迅捷'],['phase',/留痕/,'闪避留痕'],['overdrive',/霸体|剑意/,'剑意霸体'],['empower',/增伤|狂暴|强化/,'伤害增幅']];
+const pickBuff=t=>BUFF_MAP.find(([,r])=>r.test(t||''))||BUFF_MAP.at(-1);
+const HEX_MAP=[['charm',/魅惑|内斗/,'魅惑'],['volatile',/尸爆|亡语/,'尸爆'],['contagion',/传染|瘟疫/,'瘟疫'],['link',/灵魂链接|链接/,'灵魂链接'],['execute',/斩杀|处决/,'斩杀'],['weaken',/虚弱/,'虚弱'],['stun',/眩晕/,'眩晕']];
+const pickHex=t=>HEX_MAP.find(([,r])=>r.test(t||''))||HEX_MAP[0];
+const CARRIER_NAME={projectile:'剑气',beam:'光束',orbit:'剑阵',meteor:'陨爆',vortex:'旋涡',totem:'图腾',shield:'壁垒',buff:'圣印',hex:'咒印',dash:'闪袭'};
+const TRIGGER_NAME={burst:'裂爆',homing:'追灵',dot:'蚀印',pull:'聚引',shield:'佑盾',pierce:'贯锋'};
 
 const r1 = n => Math.round(n * 10) / 10;
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
@@ -244,6 +166,18 @@ function buildSource(spec) {
     return `function step(view,event,memory){const ops=[];if(event.type==='cast'){${`ops.push({type:'shield',amount:${shield},duration:${r1(Math.min(4.5, Math.max(2.5, duration)))}});`}const tx=view.target.x,ty=view.target.y,ax=view.aim.x,ay=view.aim.y;ops.push({type:'burst',x:view.hero.x+ax*1.2,y:view.hero.y+ay*1.2,radius:1.8,damage:${clamp(Math.floor(burstD*0.75), 3, 9)},element:${JSON.stringify(el)},impulse:${hasPull ? -0.9 : 0.8}});ops.push({type:'projectile',tag:'sh',dx:ax*0.5,dy:ay*0.5,vx:ax*10,vy:ay*10,damage:${clamp(Math.floor(rem*0.25), 3, 9)},life:1.8,radius:0.25,element:${JSON.stringify(useSub)}});memory={lastHit:0,tx,ty};}else if(event.type==='tick'&&view.hero.lastHit&&view.hero.lastHit.time>memory.lastHit){const hx=view.hero.x,hy=view.hero.y;ops.push({type:'burst',x:hx,y:hy,radius:${burstR},damage:5,element:${JSON.stringify(useSub)},impulse:1});memory={...memory,lastHit:view.hero.lastHit.time};}return {ops,memory};}`;
   }
 
+  if (carrier === 'hex' && isT2) {
+    const [eff] = pickHex(spec.rawText);
+    const d = spec.forbidden ? 20 : 8;
+    return `function step(view,event,memory){if(event.type!=='cast')return {ops:[],memory};const ops=[];for(const e of view.enemies.slice(0,4))ops.push({type:'status',targetId:e.id,key:'hx_${eff}',element:${JSON.stringify(el)},damage:2,duration:${d},effect:'${eff}'});if(!ops.length&&view.target.id)ops.push({type:'status',targetId:view.target.id,key:'hx_${eff}',element:${JSON.stringify(el)},damage:2,duration:${d},effect:'${eff}'});ops.push({type:'end'});return {ops,memory};}`;
+  }
+
+  if (carrier === 'buff' && isT2) {
+    const [kind] = pickBuff(spec.rawText);
+    const dur = spec.forbidden ? 30 : 15;
+    return `function step(view,event,memory){return event.type==='cast'?{ops:[{type:'buff',kind:'${kind}',duration:${dur},element:${JSON.stringify(el)}},{type:'end'}],memory}:{ops:[],memory};}`;
+  }
+
   if (carrier === 'dash' && isT2) {
     const dist = 2.6;
     const shiftCost = 4 + dist * 0.8;
@@ -286,42 +220,27 @@ function buildSource(spec) {
   return `function step(view,event,memory){const ops=[];if(event.type==='cast'){const ax=view.aim.x,ay=view.aim.y;${shieldLine}${shotLoop}memory={tid:view.target.id,done:false};}${steerBlock}${impactBlock}return {ops,memory};}`;
 }
 
-function makeDescription({ carrier, primary, secondary, count, trigger, hasHoming, hasBurst, hasDot, hasPull, hasShield, hasPierce, hasFreeze, isPoison, isLight }) {
-  const elName = isPoison ? '剧毒藤蔓' : isLight ? '耀光暗影' : (ELEMENT_META[primary]?.label || '炽焰');
-  const pair = secondary ? `${elName}与${ELEMENT_META[secondary]?.label || secondary}` : elName;
-  const countText = count >= 5 ? '五道' : count === 3 ? '三道' : count === 2 ? '双道' : '一道';
-  const lead = {
-    projectile: `朝前方释放${countText}${pair}剑气`,
-    beam: `挥出贯穿前方的${pair}射线`,
-    orbit: `唤出环绕周身的${pair}飞剑阵`,
-    meteor: `在目标区域唤落${pair}陨爆`,
-    vortex: `在前方展开持续牵引的${pair}旋涡`,
-    totem: `立起诱饵图腾并协同射出${pair}飞弹`,
-    shield: `展开${pair}护盾并震击周围敌军`,
-    dash: `向前疾闪突袭并释放${pair}斩爆`,
-  }[carrier] || `释放${pair}术式`;
-  const extras = [];
-  if (hasHoming) extras.push('追踪敌方');
-  if (hasBurst) extras.push('命中后原地引爆');
-  if (hasPull) extras.push('牵引聚怪');
-  if (hasDot) extras.push('附加持续蚀伤');
-  if (hasFreeze) extras.push('附带减速控制');
-  if (hasPierce) extras.push('贯穿击退');
-  if (hasShield || trigger === 'shield') extras.push('回复护盾');
-  return `${lead}${extras.length ? '，' + extras.join('并') : ''}。`;
+function makeDescription({carrier,primary,secondary,count,trigger,hasHoming,hasBurst,hasDot,hasPull,hasShield,hasPierce,hasFreeze,isPoison,isLight}){
+  const elName=isPoison?'剧毒藤蔓':isLight?'耀光暗影':(ELEMENT_META[primary]?.label||'炽焰');
+  const pair=secondary?`${elName}与${ELEMENT_META[secondary]?.label||secondary}`:elName;
+  const countText=count>=5?'五道':count===3?'三道':count===2?'双道':'一道';
+  const lead={projectile:`朝前方释放${countText}${pair}剑气`,beam:`挥出贯穿前方的${pair}射线`,orbit:`唤出环绕周身的${pair}飞剑阵`,meteor:`在目标区域唤落${pair}陨爆`,vortex:`在前方展开持续牵引的${pair}旋涡`,totem:`立起诱饵图腾并协同射出${pair}飞弹`,shield:`展开${pair}护盾并震击周围敌军`,dash:`向前疾闪突袭并释放${pair}斩爆`}[carrier]||`释放${pair}术式`;
+  const extras=[];
+  if(hasHoming)extras.push('追踪敌方');if(hasBurst)extras.push('命中后原地引爆');if(hasPull)extras.push('牵引聚怪');if(hasDot)extras.push('附加持续蚀伤');if(hasFreeze)extras.push('附带减速控制');if(hasPierce)extras.push('贯穿击退');if(hasShield||trigger==='shield')extras.push('回复护盾');
+  return `${lead}${extras.length?'，'+extras.join('并'):''}。`;
 }
 
-function finalizeSpell({ carrier, primary, secondary, count, trigger, flags, pacing, tier, customName, isPoison, isLight, modeLabel }) {
+function finalizeSpell({ carrier, primary, secondary, count, trigger, flags, pacing, tier, customName, isPoison, isLight, modeLabel, rawText = '', forbidden = false }) {
   const safeTier = Math.max(1, Math.min(5, Math.floor(Number(tier) || 2)));
-  const effectiveCarrier = safeTier <= 1 && ['vortex', 'totem', 'shield', 'dash'].includes(carrier) ? 'meteor' : carrier;
+  const effectiveCarrier = safeTier <= 1 && ['vortex', 'totem', 'shield', 'dash', 'buff', 'hex'].includes(carrier) ? 'meteor' : carrier;
   const pace = OFFLINE_RUNE_SLOTS.pacings.find(p => p.id === pacing) || OFFLINE_RUNE_SLOTS.pacings[1];
-  const baseMana = { projectile: 24, beam: 26, orbit: 30, meteor: 28, vortex: 34, totem: 32, shield: 30, dash: 28 }[effectiveCarrier] || 24;
+  const baseMana = { projectile: 24, beam: 26, orbit: 30, meteor: 28, vortex: 34, totem: 32, shield: 30, dash: 28, buff: 24, hex: 26 }[effectiveCarrier] || 24;
   const extraMana = (count >= 3 ? 6 : 0) + (flags.hasBurst ? 4 : 0) + (flags.hasShield ? 4 : 0);
   const manaCost = Math.round(clamp((baseMana + extraMana) * pace.manaScale, 14, safeTier >= 2 ? 56 : 34));
   const cooldown = clamp(pace.cd + (effectiveCarrier === 'vortex' || effectiveCarrier === 'totem' ? 1.5 : 0), 3.5, 14);
   const duration = safeTier <= 1
     ? (effectiveCarrier === 'beam' ? 1.0 : effectiveCarrier === 'orbit' ? 3.5 : 2.8)
-    : (effectiveCarrier === 'vortex' || effectiveCarrier === 'totem' ? 4.5 : effectiveCarrier === 'orbit' ? 5.0 : effectiveCarrier === 'beam' ? 1.0 : 3.2);
+    : (effectiveCarrier === 'buff' ? (forbidden ? 30 : 15) : effectiveCarrier === 'vortex' || effectiveCarrier === 'totem' ? 4.5 : effectiveCarrier === 'orbit' ? 5.0 : effectiveCarrier === 'beam' ? 1.0 : 3.2);
   const el = safeElement(primary);
   const subEl = secondary && secondary !== el ? safeElement(secondary) : null;
   const source = buildSource({
@@ -334,12 +253,16 @@ function finalizeSpell({ carrier, primary, secondary, count, trigger, flags, pac
     ...flags,
     manaCost,
     duration,
+    rawText,
+    forbidden,
   });
   const name = resolveName({ carrier: effectiveCarrier, primary: el, secondary: subEl, trigger, count, isPoison, isLight, pacing, customName });
-  const description = makeDescription({ carrier: effectiveCarrier, primary: el, secondary: subEl, count, trigger, ...flags, isPoison, isLight });
+  const description = effectiveCarrier === 'buff' ? `施放后获得持续${duration}秒的${pickBuff(rawText)[2]}自身增益。` : effectiveCarrier === 'hex' ? `对前方敌人施加${pickHex(rawText)[2]}咒印。` : makeDescription({ carrier: effectiveCarrier, primary: el, secondary: subEl, count, trigger, ...flags, isPoison, isLight });
   return {
     spaceVersion: 2,
     tier: safeTier,
+    budgetVersion: 2,
+    ...(forbidden ? { forbidden: true } : {}),
     name,
     description,
     element: el,
@@ -353,7 +276,7 @@ function finalizeSpell({ carrier, primary, secondary, count, trigger, flags, pac
 }
 
 /** 从中文自然语言脑洞确定性编译 12 原语合法法术（0 Token，纯前端）。 */
-export function compileOfflineSpellFromText(text, { tier = 2 } = {}) {
+export function compileOfflineSpellFromText(text, { tier = 2, forbidden = false } = {}) {
   const cleaned = String(text ?? '').trim();
   if (!cleaned) throw new Error('请输入法术描述，或展开下方「选标签拼魔法」');
   assertContentAllowed(cleaned, { field: '法术构思' });
@@ -372,7 +295,7 @@ export function compileOfflineSpellFromText(text, { tier = 2 } = {}) {
     hasFreeze: TRIGGER_WORDS.freeze.some(w => cleaned.includes(w)),
   };
   const trigger = flags.hasBurst ? 'burst' : flags.hasHoming ? 'homing' : flags.hasPull ? 'pull' : flags.hasShield ? 'shield' : flags.hasDot ? 'dot' : flags.hasPierce ? 'pierce' : 'burst';
-  return finalizeSpell({ carrier, primary, secondary, count, trigger, flags, pacing, tier, isPoison, isLight, modeLabel: '意图编译' });
+  return finalizeSpell({ carrier, primary, secondary, count, trigger, flags, pacing, tier, isPoison, isLight, modeLabel: '意图编译', rawText: cleaned, forbidden: Boolean(forbidden) });
 }
 
 /** 从可视化标签槽位确定性拼装 12 原语合法法术。 */

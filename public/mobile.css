@@ -1466,7 +1466,7 @@ html:is([data-touch-mode="1"], [data-toy-mode="1"]) #difficultySelector button {
   }
 }
 html:is([data-touch-mode="1"], [data-toy-mode="1"]) .workshop-toast {
-  top: calc(var(--toy-hud-top, env(safe-area-inset-top, 0px)) + 6px);
+  top: calc(var(--toy-hud-top, env(safe-area-inset-top, 0px)) + 52px);
   padding: 7px 14px;
   font-size: 12.5px;
   line-height: 1.25;

@@ -11,7 +11,11 @@ export const mobilityDefaults = Object.freeze({
 const positiveScale = value => Number.isFinite(value) && value > 0 ? value : 1;
 export function playerSpeedScale(player, options = {}) {
   if (options.speedScale != null) return positiveScale(options.speedScale);
-  return positiveScale(player.bonuses?.moveSpeedScale) * positiveScale(player.zone?.moveSpeedScale);
+  const hasteAt = options.time ?? player._simTime;
+  const haste = hasteAt !== undefined && player.buffs?.haste?.until > hasteAt
+    ? player.buffs.haste.amount
+    : 0;
+  return positiveScale(player.bonuses?.moveSpeedScale) * positiveScale(player.zone?.moveSpeedScale) * (1 + haste);
 }
 
 export function stepDashState(p, time) {
@@ -90,7 +94,7 @@ export function advanceMovement(space,player,input,dt,obstacles=[],options={}){
   // Before charge state was introduced, snapshots used zone as the final speed override.
   const legacyOverride = player.dashMaxCharges == null ? player.zone?.moveSpeedScale : null;
   const debuff = player.rootUntil>cursor ? .18 : player.snaredUntil>cursor ? .48 : player.frostSlowUntil>cursor ? .62 : 1;
-  let scale = playerSpeedScale(player,{speedScale:options.speedScale??legacyOverride})*debuff;
+  let scale = playerSpeedScale(player,{speedScale:options.speedScale??legacyOverride,time:cursor})*debuff;
   const terrain = space?.terrainOptions;
   if (options.speedScale == null && terrain?.version === GENERATOR_VERSION_V4 && terrain.worldKind === 'persistent') {
     if (Number.isFinite(terrain.seedNum) && Math.abs(player.z ?? 0) < .45 && (!player.surfaceId || player.surfaceId === 'terrain')

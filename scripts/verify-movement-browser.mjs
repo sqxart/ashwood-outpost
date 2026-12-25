@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { resolveChromePath } from './lib/chrome-path.mjs';
 
 const root=fileURLToPath(new URL('..',import.meta.url));
 const directory=mkdtempSync(join(tmpdir(),'ashwood-movement-'));
@@ -82,7 +83,7 @@ try{
   server=await startTestServer(directory,{ASHWOOD_START_TIER:'4'});
   const {base,health}=server;
   Object.assign(report,{base,health});
-  browser=await chromium.launch({executablePath:'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',headless:true,args:['--enable-webgl']});
+  browser=await chromium.launch({executablePath:resolveChromePath(),headless:true,args:['--enable-webgl']});
   const page=await browser.newPage({viewport:{width:1280,height:720}});
   page.on('response',async response=>{if(!response.url().includes('/api/'))return;try{await response.finished();const sizes=await response.request().sizes();report.traffic.push({path:new URL(response.url()).pathname,...sizes,timing:response.request().timing()});}catch{}});
   page.on('pageerror',error=>report.errors.push(error.message));
