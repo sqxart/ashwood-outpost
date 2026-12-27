@@ -108,7 +108,7 @@ test('首领与精英 GLB 槽位映射及演化器官上限 2', () => {
 
 test('默认难度切换为 hazard，保留旧存档与基础世界兼容', t => {
   assert.equal(DIFFICULTIES.standard.label, '轻松漫游');
-  assert.equal(DIFFICULTIES.hazard.label, '险境突变（默认）');
+  assert.equal(DIFFICULTIES.hazard.label, '险境突变');
   assert.equal(DIFFICULTIES.cataclysm.label, '灰林灾变');
   assert.equal(DIFFICULTIES.abyss.label, '深渊绝境');
   assert.equal(DIFFICULTIES.standard.affixBonusChance, .28);

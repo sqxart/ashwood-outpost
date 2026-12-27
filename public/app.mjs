@@ -729,16 +729,12 @@ const DIFFICULTY_TIP_KEY='ashwood.tip.hazardDefault.v1';
 function difficultyTipDismissed(){try{return localStorage.getItem(DIFFICULTY_TIP_KEY)==='1';}catch{return false;}}
 function renderCampExtras(p){
   const panel=document.querySelector('#hubRift .difficulty-panel');if(!panel)return;
-  const diffMap=p.difficulties??{},std=diffMap.standard,hazard=diffMap.hazard;
-  let hint=$('difficultyHelperHint');
-  if(!hint){hint=document.createElement('p');hint.id='difficultyHelperHint';hint.className='difficulty-helper-hint';panel.append(hint);}
-  hint.textContent=std&&hazard?`刚上手可用「${std.label}」熟悉操作；「${hazard.label}」是推荐强度，战利品 ×${hazard.rewardMult}。`:'';
-  hint.hidden=!hint.textContent;
+  const diffMap=p.difficulties??{},hazard=diffMap.hazard;
   const show=p.difficulty==='standard'&&Boolean(hazard)&&!difficultyTipDismissed();
   let tip=$('difficultyTipBanner');
   if(show&&!tip){
     tip=document.createElement('div');tip.id='difficultyTipBanner';tip.className='camp-tip-banner';tip.setAttribute('role','note');
-    const text=document.createElement('span');text.textContent='当前为轻松漫游。想要更有挑战，可切到「险境突变（默认）」';
+    const text=document.createElement('span');text.textContent='当前为轻松漫游。想要更有挑战，可切到「险境突变」';
     const go=document.createElement('button');go.type='button';go.className='primary';go.textContent='切到险境突变';
     go.onclick=()=>run(()=>post('difficulty',{key:'hazard'}));
     const close=document.createElement('button');close.type='button';close.className='camp-tip-close';close.textContent='×';close.setAttribute('aria-label','不再提示');

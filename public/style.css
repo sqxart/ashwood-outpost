@@ -2726,12 +2726,6 @@ dialog.spell-feedback-dialog .feedback-ops button.primary {
   line-height: 1;
   clip-path: none;
 }
-.difficulty-helper-hint {
-  margin: 6px 0 0;
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--aw-ink-2);
-}
 
 .bestiary-drawer {
   margin: 8px 0 14px;

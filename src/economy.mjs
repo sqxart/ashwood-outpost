@@ -5,7 +5,7 @@
 
 export const DIFFICULTIES = Object.freeze({
   standard: {id:'standard',label:'轻松漫游',desc:'均衡的灰林探索强度与标准战利品产出',hpMult:1,dmgMult:1,speedMult:1,cooldownMult:1,affixBonusChance:.28,extraMinAffix:0,rewardMult:1},
-  hazard: {id:'hazard',label:'险境突变（默认）',desc:'敌军体魄 +35%、进攻加快，部分精锐携带双源系魔法组合；奖励 +30%。深渊开启轻度均衡重构、百分比护盾与首领锁血韧性',hpMult:1.35,dmgMult:1.25,speedMult:1.12,cooldownMult:.88,affixBonusChance:.48,extraMinAffix:0,rewardMult:1.3},
+  hazard: {id:'hazard',label:'险境突变',desc:'敌军体魄 +35%、进攻加快，部分精锐携带双源系魔法组合；奖励 +30%。深渊开启轻度均衡重构、百分比护盾与首领锁血韧性',hpMult:1.35,dmgMult:1.25,speedMult:1.12,cooldownMult:.88,affixBonusChance:.48,extraMinAffix:0,rewardMult:1.3},
   cataclysm: {id:'cataclysm',label:'灰林灾变',desc:'敌军体魄 +75%、伤害 +50%，常规战斗密集涌现源系魔法组合；奖励 +65%。深层指数成长与首领三阶段',hpMult:1.75,dmgMult:1.5,speedMult:1.2,cooldownMult:.78,affixBonusChance:.7,extraMinAffix:1,rewardMult:1.65},
   abyss: {id:'abyss',label:'深渊绝境',desc:'敌军体魄 +125%、伤害 +80%，全员搭载双系复合魔法；奖励 +110%。深渊完全体难度：高额深层成长、高频再生盾与高韧性三阶段首领',hpMult:2.25,dmgMult:1.8,speedMult:1.28,cooldownMult:.68,affixBonusChance:1,extraMinAffix:2,rewardMult:2.1},
 });
