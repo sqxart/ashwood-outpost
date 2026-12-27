@@ -17,6 +17,8 @@ import { chestLootText, siteDescription } from '/shared/field-sites.mjs';
 import { MovementPrediction } from '/shared/movement.mjs';
 const $=id=>document.getElementById(id),scene=new WorldScene($('worldCanvas'));
 const toyMode = globalThis.window?.__ASHWOOD_TOY_MODE__ === true || globalThis.document?.documentElement?.dataset?.toyMode === '1';
+const staticPagesMode = !toyMode && (globalThis.window?.__ASHWOOD_STATIC_PAGES__ === true || globalThis.document?.documentElement?.dataset?.staticPages === '1');
+if (staticPagesMode && $('reviewLink')) $('reviewLink').hidden = true;
 let workshopQuota = null, quotaHint = '';
 const movement=new MovementPrediction(crypto.randomUUID());
 const chargeKeys=new Map();
@@ -869,10 +871,13 @@ function updateResearch(){
   }
   $('researchStatus').textContent=quotaHint && !activeJob && !runN ? quotaHint : statusText;
   const mode=$('researchMode').value,tier=p?.tier??0;
-  if(typeof toyMode!=='undefined'&&toyMode){
-    $('researchStart').textContent='AI 生成魔法';
+  if((typeof toyMode!=='undefined'&&toyMode)||staticPagesMode){
+    $('researchStart').textContent=staticPagesMode?'生成魔法':'AI 生成魔法';
     $('researchStart').disabled=false;
     $('researchCostHint').textContent='';
+    /* TOY_STRIP_START */
+    if(staticPagesMode)$('researchCostHint').textContent='纯静态模式默认使用 0 Token 本地编译；若已启动本机 Ollama，可在下方探测连接后切换为本地模型造法。';
+    /* TOY_STRIP_END */
     $('researchCancel').hidden=true;
     $('researchResume').hidden=true;
     if(isWorkshopVisible())workshop.renderJobs(state);
@@ -903,7 +908,7 @@ for (const button of document.querySelectorAll('#workshopGuide [data-example]'))
   };
 }
 $('modelStats').ontoggle = async () => {
-  if (toyMode || !$('modelStats').open) return;
+  if (toyMode || staticPagesMode || !$('modelStats').open) return;
   try {
     const response = await fetch('/api/model-stats');
     if (!response.ok) throw new Error('模型统计暂时不可用');
@@ -946,6 +951,15 @@ $('researchStart').onclick=()=>run(async()=>{
         const secondarySpell=lib.find(s=>s.id===$('researchSecondary')?.value)||null;
         await globalThis.__ashwoodWorkshopForge.runToyAi($('researchRequest').value,{mode:$('researchMode').value,baseSpell,secondarySpell});
       }
+    }finally{btn.disabled=false;}
+    return;
+  }
+  if(staticPagesMode){
+    const btn=$('researchStart');
+    btn.disabled=true;
+    try{
+      if(globalThis.__ashwoodWorkshopForge?.runPagesForge)await globalThis.__ashwoodWorkshopForge.runPagesForge();
+      else if(globalThis.__ashwoodWorkshopForge?.runOfflineTextCompile)await globalThis.__ashwoodWorkshopForge.runOfflineTextCompile();
     }finally{btn.disabled=false;}
     return;
   }

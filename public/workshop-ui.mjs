@@ -301,6 +301,7 @@ export function clearByokConfig() {
 }
 /** 仅在已启用且校验通过时提供完整请求头。 */
 const isToyPhaseA = () => globalThis.window?.__ASHWOOD_TOY_MODE__ === true || globalThis.document?.documentElement?.dataset?.toyMode === '1';
+const isStaticPagesMode = () => globalThis.window?.__ASHWOOD_STATIC_PAGES__ === true || globalThis.document?.documentElement?.dataset?.staticPages === '1';
 
 export function getByokHeaders() {
   if (isToyPhaseA()) return {};
@@ -1410,7 +1411,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       }
     };
 
-    if (isToy) {
+    if (isToy || isStaticPagesMode()) {
       feedbackDialogState.primaryBtn.textContent = '复制反馈诊断码';
       feedbackDialogState.primaryBtn.onclick = () => void handleCopyCode();
       feedbackDialogState.secondaryBtn.hidden = true;
@@ -1813,6 +1814,19 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
         }
       },
       runOfflineTextCompile,
+      /* TOY_STRIP_START */
+      async runPagesForge() {
+        const modelSel = doc.getElementById('ollamaModelSelect');
+        const ollamaBtn = doc.getElementById('ollamaGenerateBtn');
+        if (modelSel && !modelSel.hidden && modelSel.value && ollamaBtn?.onclick) {
+          const bridge = doc.getElementById('externalAiBridgePanel');
+          if (bridge) bridge.open = true;
+          await ollamaBtn.onclick();
+          return;
+        }
+        await runOfflineTextCompile();
+      },
+      /* TOY_STRIP_END */
       showResult,
       showFallbackGuide,
     };
@@ -2177,7 +2191,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
 
   /** 惰性追加一次配置面板，控件不参与原有任务卡与槽位同步。 */
   function mountByokPanel(){
-    if (isToyPhaseA()) return;
+    if (isToyPhaseA() || isStaticPagesMode()) return;
     const doc=globalThis.document,host=doc?.querySelector?.('.research-panel');
     if(!host||doc.getElementById('byokPanel'))return;
     const panel=doc.createElement('details');panel.id='byokPanel';panel.className='byok-panel';

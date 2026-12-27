@@ -70,7 +70,7 @@ export async function post(action,data={},extraHeaders={}, {signal}={}){
 
 /** 快照与输入分别单飞；前台优先通过 SSE 实时推帧，断线或后台自动回落 HTTP 轮询。 */
 export function createConnection({getInput,inWorld,receive,status,inputResult=()=>{},EventSourceImpl,
-  staticToyMode=globalThis.window?.__ASHWOOD_TOY_MODE__ === true || globalThis.document?.documentElement?.dataset?.toyMode === '1',
+  staticToyMode=globalThis.window?.__ASHWOOD_TOY_MODE__ === true || globalThis.document?.documentElement?.dataset?.toyMode === '1' || globalThis.window?.__ASHWOOD_STATIC_PAGES__ === true || globalThis.document?.documentElement?.dataset?.staticPages === '1',
   simMode,allowServerSim,onPublicConfig,WorkerImpl,workerUrl,namespace,startTier,startSalvage,emptyLibrary,initTimeoutMs,remotePollMs=1500,onModeChange=()=>{}}){
   let epoch=-1,researchVersion=-1,profileVersion=-1,connected=false,networkBusy=false,inputDirty=false;
   let inputController=null,stream=null,closed=false;

@@ -27,6 +27,7 @@ const sharedFiles = ['generator', 'space', 'structures', 'economy', 'movement', 
   'ruin-dag', 'field-sites', 'spell-share', 'spell-feedback', 'content-guard', 'toy-spell-prompt', 'offline-spell-compiler', 'hero-buffs',
   'codex-enemy-pool', 'encounter-director'];
 const TOY_EXCLUDED_PUBLIC = new Set(['review.html', 'review.mjs', 'local-ollama-bridge.mjs', 'assets/mps-beian-badge.png', 'assets/guide/t1-barrel.png']);
+const PAGES_EXCLUDED_PUBLIC = new Set(['review.html', 'review.mjs', 'assets/mps-beian-badge.png', 'assets/guide/t1-barrel.png']);
 
 function walk(dir, prefix = '') {
   return readdirSync(join(dir, prefix), { withFileTypes: true }).flatMap(entry => {
@@ -125,15 +126,23 @@ function toToyAssetPath(name) {
   return name.replace(/\.mjs$/i, '.js');
 }
 
-function transform(name, text) {
+function transform(name, text, { pages = false } = {}) {
   if (name === 'index.html') {
-    text = text.replace('<html ', '<html data-toy-mode="1" ')
-      .replace('</head>', `<script>window.__ASHWOOD_TOY_MODE__=true;</script><script src="${sdk}" defer></script></head>`)
-      .replace(/<a id="reviewLink"[^>]*>[\s\S]*?<\/a>/, '')
-      .replace(/<input id="raidBlueprintPrompt"[^>]*>/, '')
-      .replace(/<label>[^<]*<input id="worldBlueprintPrompt"[^>]*><\/label>/, '');
+    if (pages) {
+      text = text.replace('<html ', '<html data-static-pages="1" ')
+        .replace('</head>', '<script>window.__ASHWOOD_STATIC_PAGES__=true;</script></head>')
+        .replace(/<a id="reviewLink"[^>]*>[\s\S]*?<\/a>/, '')
+        .replace(/<input id="raidBlueprintPrompt"[^>]*>/, '')
+        .replace(/<label>[^<]*<input id="worldBlueprintPrompt"[^>]*><\/label>/, '');
+    } else {
+      text = text.replace('<html ', '<html data-toy-mode="1" ')
+        .replace('</head>', `<script>window.__ASHWOOD_TOY_MODE__=true;</script><script src="${sdk}" defer></script></head>`)
+        .replace(/<a id="reviewLink"[^>]*>[\s\S]*?<\/a>/, '')
+        .replace(/<input id="raidBlueprintPrompt"[^>]*>/, '')
+        .replace(/<label>[^<]*<input id="worldBlueprintPrompt"[^>]*><\/label>/, '');
+    }
   }
-  if (name === 'workshop-ui.mjs' || name === 'app.mjs') {
+  if (!pages && (name === 'workshop-ui.mjs' || name === 'app.mjs')) {
     text = text.replace(/\/\* TOY_STRIP_START \*\/[\s\S]*?\/\* TOY_STRIP_END \*\//g, '');
   }
   if (name.startsWith('shared/')) text = text.replaceAll('../public/monster-catalog.mjs', '../monster-catalog.mjs');
@@ -361,14 +370,47 @@ function writeBundle(entries, options, probe) {
   return { outDir, zipPath };
 }
 
+export function verifyPagesBundle(dir) {
+  const allFiles = walk(dir);
+  const allNames = new Set(allFiles);
+  if (!allNames.has('.nojekyll')) throw new Error('Pages 静态包缺少 .nojekyll');
+  if (!allNames.has('index.html')) throw new Error('Pages 静态包缺少 index.html');
+  const html = readFileSync(join(dir, 'index.html'), 'utf8');
+  if (!html.includes('data-static-pages="1"') || !html.includes('__ASHWOOD_STATIC_PAGES__')) {
+    throw new Error('Pages 静态包入口未注入静态模式标记');
+  }
+  if (html.includes('toy-sdk.js')) throw new Error('Pages 静态包不应注入 B 站 Toy SDK');
+  for (const name of [...requiredGameFiles, 'local-ollama-bridge.js']) {
+    const actual = resolveLogicalAsset(allNames, name);
+    if (!actual || !statSync(join(dir, actual), { throwIfNoEntry: false })?.isFile()) {
+      throw new Error(`Pages 静态包缺少 ${name}`);
+    }
+  }
+  if (allFiles.some(name => /mps-beian-badge/i.test(name))) {
+    throw new Error('Pages 静态包禁止包含公安备案图标');
+  }
+  for (const name of allFiles) {
+    if (!textFile.test(name)) continue;
+    const text = readFileSync(join(dir, name), 'utf8');
+    checkModuleReferences(name, text);
+    const absolute = text.match(rootResource);
+    if (absolute) throw new Error(`${name} 含根绝对资源路径 ${absolute[0]}`);
+    checkRootStaticAsset(name, text);
+    if (name === 'index.html' || shouldHashAsset(name)) checkRelativeAssetLinks(name, text, allNames);
+  }
+  return true;
+}
+
 export function buildToyBundle(options = {}) {
+  const pages = Boolean(options.pages);
   const entries = new Map();
+  const excluded = pages ? PAGES_EXCLUDED_PUBLIC : TOY_EXCLUDED_PUBLIC;
   function copy(name, source) {
     const bytes = readFileSync(join(root, source));
-    entries.set(toToyAssetPath(name), textFile.test(name) ? transform(name, bytes.toString()) : bytes);
+    entries.set(toToyAssetPath(name), textFile.test(name) ? transform(name, bytes.toString(), { pages }) : bytes);
   }
   for (const name of walk(join(root, 'public'))) {
-    if (!TOY_EXCLUDED_PUBLIC.has(name) && !name.endsWith('.map')) copy(name, `public/${name}`);
+    if (!excluded.has(name) && !name.endsWith('.map')) copy(name, `public/${name}`);
   }
   // 直接读取服务端的声明，避免导入 server.mjs 时打开数据库并监听端口。
   const server = readFileSync(join(root, 'server.mjs'), 'utf8');
@@ -387,7 +429,20 @@ export function buildToyBundle(options = {}) {
     ['core', 'quickjs-emscripten-core', ['index.mjs', 'chunk-V2S4ZYJR.mjs', 'chunk-TAV5CUKK.mjs', 'module-ES6BEMUI.mjs', 'module-asyncify-2EFITU5U.mjs']],
     ['release-sync', '@jitl/quickjs-wasmfile-release-sync', ['emscripten-module.browser.mjs', 'emscripten-module.wasm', 'ffi.mjs', 'index.mjs']],
   ]) for (const file of files) copy(`sim/vendor/quickjs/${dir}/${file}`, `node_modules/${pkg}/dist/${file}`);
-  return writeBundle(applyContentHashes(entries), options, false);
+  const hashed = applyContentHashes(entries);
+  if (pages) {
+    const outDir = resolve(options.outDir ?? 'dist-pages');
+    rmSync(outDir, { recursive: true, force: true });
+    for (const [name, bytes] of hashed) {
+      const target = join(outDir, name);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, bytes);
+    }
+    writeFileSync(join(outDir, '.nojekyll'), '');
+    verifyPagesBundle(outDir);
+    return { outDir, zipPath: null };
+  }
+  return writeBundle(hashed, options, false);
 }
 
 export function buildToyProbe(options = {}) {
@@ -453,9 +508,9 @@ get('fullscreen').onclick = async () => {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { values } = parseArgs({ options: { probe: { type: 'boolean' }, out: { type: 'string' },
+  const { values } = parseArgs({ options: { probe: { type: 'boolean' }, pages: { type: 'boolean' }, out: { type: 'string' },
     zip: { type: 'string' }, 'skip-zip': { type: 'boolean' } } });
   const build = values.probe ? buildToyProbe : buildToyBundle;
-  const result = build({ outDir: values.out, zipPath: values.zip, skipZip: values['skip-zip'] });
+  const result = build({ pages: values.pages, outDir: values.out, zipPath: values.zip, skipZip: values['skip-zip'] });
   console.log(`已通过预检 ${result.zipPath ?? result.outDir}`);
 }

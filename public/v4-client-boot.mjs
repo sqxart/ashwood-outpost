@@ -389,8 +389,9 @@ export function mountV4Client({
   const audio = suppliedAudio ?? createAudioSystem({ terrainAtFn, seedNumberFn, doc });
   const win = doc?.defaultView ?? globalThis.window ?? null;
   const toyMode = win?.__ASHWOOD_TOY_MODE__ === true || doc?.documentElement?.dataset?.toyMode === '1';
+  const staticPagesMode = win?.__ASHWOOD_STATIC_PAGES__ === true || doc?.documentElement?.dataset?.staticPages === '1';
   const modelStats = get('modelStats');
-  const disposeModelControls = !toyMode && modelStats ? mountModelControls({
+  const disposeModelControls = !toyMode && !staticPagesMode && modelStats ? mountModelControls({
     modelStats, modelRoute: get('modelRoute'), make, fetchImpl, showEvent, audio,
   }) : undefined;
   const minimap = createMinimapOverlay({ doc, terrainAtFn, seedNumberFn });

@@ -16,7 +16,7 @@ export const REQUIRED_PUBLIC_PATHS = [
 export const PUBLIC_RUNTIME_DIRS = ['data', 'evidence', 'generated'];
 
 const textExtensions = new Set(['.mjs', '.js', '.cjs', '.json', '.md', '.txt', '.html', '.css', '.yml', '.yaml', '.ps1', '.sh', '.py']);
-const ignoredDirectories = new Set(['node_modules', '.git', 'dist-toy', 'dist-toy-probe']);
+const ignoredDirectories = new Set(['node_modules', '.git', 'dist-toy', 'dist-toy-probe', 'dist-pages']);
 const publicRuntimeDirSet = new Set(PUBLIC_RUNTIME_DIRS);
 const publicRuntimeFilePatterns = [
   /(?:^|\/)\.env(?:\..+)?$/i,
