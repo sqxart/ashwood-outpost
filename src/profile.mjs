@@ -4,6 +4,25 @@ import { MISSIONS } from './missions.mjs';
 import { RELIC_CATALOG, maxRelicSlots, normalizeRelics, rollRelicChoices, mergeRelicModifiers } from './relics.mjs';
 import { COMPANION_VARIANTS } from './companions.mjs';
 import { applyOverclockModifiers } from './modifiers.mjs';
+import { MONSTER_CATALOG, BOSS_CATALOG, V58_AFFIX_IDS } from '../public/monster-catalog.mjs';
+import { CODEX_ENEMY_SPELLS } from './codex-enemy-pool.mjs';
+
+const BESTIARY_SPECIES_IDS = Object.freeze([...Object.keys(MONSTER_CATALOG), ...Object.keys(BOSS_CATALOG), 'defector']);
+const BESTIARY_FLAG_IDS = Object.freeze([
+  ...['four-element-coven', 'startle-pod', 'forbidden-hunters'].map(id => 'ambush:' + id),
+  ...V58_AFFIX_IDS.map(id => 'affix:' + id),
+  ...['anti-ranged', 'anti-melee', 'mage-coven', 'balanced-triad', 'stealth-pack'].map(id => 'role:' + id),
+]);
+const BESTIARY_CODEX_IDS = Object.freeze(CODEX_ENEMY_SPELLS.map(spell => spell.id));
+const BESTIARY_REWARD_RP = 3;
+const safeMask = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+const hasMaskBit = (mask, index) => index >= 0 && index <= 52 && Math.floor(mask / (2 ** index)) % 2 === 1;
+const setMaskBit = (mask, index) => hasMaskBit(mask, index) ? mask : mask + 2 ** index;
+const normalizeBestiary = raw => ({
+  s: safeMask(raw?.s),
+  a: safeMask(raw?.a),
+  c: safeMask(raw?.c),
+});
 
 /**
  * 长期档案 profile：跨所有世界存档与短局永久共享的成长数据。
@@ -27,13 +46,14 @@ export class Profile {
       version: 1, tier: 0, researchPoints: 0, reservedPoints: 0, salvage: 0, trials: {}, restoredBeacons: 0, upgrades: {}, legacy: false, weapon: 'balanced',
       ...s,
       overclock: { resonanceMastery: 0, breakBonus: 0, openingShield: 0, rerollDiscount: 0, ...(s?.overclock || {}) },
-      difficulty: Object.hasOwn(DIFFICULTIES,s?.difficulty)?s.difficulty:'standard',
+      difficulty: Object.hasOwn(DIFFICULTIES,s?.difficulty)?s.difficulty:'hazard',
       sparkAwakened:Boolean(s?.sparkAwakened),
       windAwakened:Boolean(s?.windAwakened||(s?.tier??0)>=2),
       equipped: s?.equipped == null ? null : { ...s.equipped },
       chips: { companion: null, anchor: null, ...(s?.chips || {}) },
       companionKind: Object.hasOwn(COMPANION_VARIANTS, s?.companionKind) ? s.companionKind : 'companion',
       codex: Array.isArray(s?.codex) ? [...s.codex] : [],
+      bestiary: normalizeBestiary(s?.bestiary),
       relics: normalizeRelics(s?.relics),
       codexDetails: s?.codexDetails && typeof s.codexDetails === 'object' ? { ...s.codexDetails } : {},
       abyss: { runs: 0, bestFloor: 0, totalFloorsCleared: 0, last: null, bestBuild: null, history: [], ...(s?.abyss || {}) },
@@ -363,6 +383,32 @@ export class Profile {
   /** 返回图鉴的独立只读副本，保留旧版 ID 数组结构。 */
   hasCodex(entryId) { return this.state.codex.includes(entryId); }
   getCodexEntries() { return frozenCopy(this.state.codex); }
+
+  /** 记录精简位图图鉴发现（物种/伏击/新词缀/阵型/秘典法术）；首次发现奖励 +3 研究点。 */
+  recordBestiaryDiscovery(kind, id) {
+    if (typeof id !== 'string' || !id) return { first: false };
+    let bucket, index, label;
+    if (kind === 'species') {
+      bucket = 's'; index = BESTIARY_SPECIES_IDS.indexOf(id); label = '图鉴·发现物种';
+    } else if (kind === 'ambush' || kind === 'affix' || kind === 'role') {
+      bucket = 'a'; index = BESTIARY_FLAG_IDS.indexOf(`${kind}:${id}`); label = '图鉴·记录异变';
+    } else if (kind === 'codex' || kind === 'spell') {
+      bucket = 'c'; index = BESTIARY_CODEX_IDS.indexOf(id); label = '图鉴·收录秘典';
+    } else return { first: false };
+    if (index < 0 || index > 52) return { first: false };
+    const current = normalizeBestiary(this.state.bestiary);
+    if (hasMaskBit(current[bucket], index)) return { first: false };
+    const credit = this.rewardCredit({ rp: BESTIARY_REWARD_RP }, `${label}：${id}`);
+    const { rp, salvage } = credit.reward;
+    this.change('bestiary', credit.note, s => {
+      const next = normalizeBestiary(s.bestiary);
+      next[bucket] = setMaskBit(next[bucket], index);
+      s.bestiary = next;
+      s.researchPoints += rp;
+      s.salvage += salvage;
+    }, rp, salvage);
+    return { first: true, reward: credit.reward };
+  }
 
   /** 持久化切换当前剑种。 */
   setDifficulty(key) {

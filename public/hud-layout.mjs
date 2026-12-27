@@ -1,5 +1,179 @@
 const ALL_SLOTS = ['q', 'e', '1', '2', '3', '4'];
 
+/** 顶部临时战斗提示默认显示时长（秒）。 */
+export const TOP_NOTICE_TTL = 4.5;
+
+/** 裁定顶部单一临时提示槽位：优先级 capturedOffer > ambushBanner(4.5s) > heavyHitTip(4.5s)。 */
+export function resolveTopNoticeSlot({
+  inWorld = false,
+  blocked = false,
+  now = 0,
+  ambushBanner = null,
+  dismissedAmbushId = null,
+  heavyHitTip = null,
+  dismissedHeavyTipKey = '',
+  capturedSpellOffer = null,
+  dismissedOfferId = null,
+  defeated = false,
+} = {}) {
+  const tipKey = heavyHitTip ? `${heavyHitTip.at ?? ''}:${heavyHitTip.attackerName ?? ''}:${heavyHitTip.spellName ?? ''}` : '';
+  if (!inWorld || blocked) {
+    return { slot: null, offerVisible: false, ambushVisible: false, tipVisible: false, tipKey };
+  }
+  const offerEligible = Boolean(capturedSpellOffer?.name) && capturedSpellOffer.id !== dismissedOfferId;
+  const ambushEligible = Boolean(ambushBanner?.title) && ambushBanner.id !== dismissedAmbushId
+    && (!Number.isFinite(ambushBanner.at) || now - ambushBanner.at <= TOP_NOTICE_TTL);
+  const tipEligible = Boolean(heavyHitTip?.counterTip) && tipKey !== dismissedHeavyTipKey
+    && (Boolean(defeated) || !Number.isFinite(heavyHitTip.at) || now - heavyHitTip.at <= TOP_NOTICE_TTL);
+  if (offerEligible) {
+    return { slot: 'capturedOffer', offerVisible: true, ambushVisible: false, tipVisible: false, tipKey };
+  }
+  if (ambushEligible) {
+    return { slot: 'ambushBanner', offerVisible: false, ambushVisible: true, tipVisible: false, tipKey };
+  }
+  if (tipEligible) {
+    return { slot: 'heavyHitTip', offerVisible: false, ambushVisible: false, tipVisible: true, tipKey };
+  }
+  return { slot: null, offerVisible: false, ambushVisible: false, tipVisible: false, tipKey };
+}
+
+/** 限制移动端目标条芯片数量并返回溢出数，确保单行不换行。 */
+export function capTargetIntelChips(chips, maxVisible = 2) {
+  const list = Array.isArray(chips) ? chips.filter(Boolean) : [];
+  const cap = Math.max(0, Math.floor(Number(maxVisible) || 0));
+  return { visible: list.slice(0, cap), overflow: Math.max(0, list.length - cap) };
+}
+
+/** 触屏交互控件实时矩形采集选择器，供提示条自动避让自定义按键布局。 */
+export const TOUCH_CONTROL_HIT_SELECTOR = '#mobileControlsRoot [data-layout-id], #mobilePauseBtn, #mobileAttackBtn, #mobileDashBtn, #mobileInteractBtn, #mobileBorrowedBtn, #mobileSkillWheel button';
+
+/** 采集当前可见的触屏控件包围盒（跳过隐藏节点及隐藏父容器）。 */
+export function collectVisibleControlRects(doc = globalThis.document, { offsetTop = 0, exclude = null } = {}) {
+  const root = doc?.getElementById?.('mobileControlsRoot');
+  if (root?.hidden) return [];
+  const nodes = doc?.querySelectorAll?.(TOUCH_CONTROL_HIT_SELECTOR);
+  if (!nodes) return [];
+  const out = [];
+  for (const node of Array.from(nodes)) {
+    if (!node || node === exclude || node.hidden || node.closest?.('[hidden]')) continue;
+    const rect = node.getBoundingClientRect?.();
+    if (!rect || !(rect.width > 1) || !(rect.height > 1)) continue;
+    if (!Number.isFinite(rect.top) || !Number.isFinite(rect.bottom) || !Number.isFinite(rect.left) || !Number.isFinite(rect.right)) continue;
+    out.push({
+      left: rect.left,
+      right: rect.right,
+      top: rect.top - offsetTop,
+      bottom: rect.bottom - offsetTop,
+      width: rect.width,
+      height: rect.height,
+    });
+  }
+  return out;
+}
+
+/** 计算避开自定义触屏控件后的面板 top 值；仅在矩形发生重叠时向下顺移并夹紧至视口安全区内。 */
+export function computeAutoDodgeTop({
+  top = 0,
+  left = 0,
+  width = 220,
+  height = 28,
+  controlRects = [],
+  gap = 6,
+  minTop = 8,
+  maxTop = null,
+} = {}) {
+  const safeLeft = Number.isFinite(left) ? left : 0;
+  const safeRight = safeLeft + Math.max(0, Number(width) || 0);
+  const safeHeight = Math.max(0, Number(height) || 0);
+  let nextTop = Math.max(minTop, Math.ceil(Number(top) || 0));
+  const rects = (Array.isArray(controlRects) ? controlRects : [])
+    .filter(r => r && r.width > 1 && r.height > 1
+      && Number.isFinite(r.left) && Number.isFinite(r.right)
+      && Number.isFinite(r.top) && Number.isFinite(r.bottom))
+    .sort((a, b) => a.top - b.top);
+  for (let i = 0; i < rects.length; i += 1) {
+    let shifted = false;
+    const bottom = nextTop + safeHeight;
+    for (const r of rects) {
+      if (r.right > safeLeft && r.left < safeRight && r.bottom > nextTop && r.top < bottom) {
+        const candidate = Math.ceil(r.bottom + gap);
+        if (candidate > nextTop) {
+          nextTop = candidate;
+          shifted = true;
+        }
+      }
+    }
+    if (!shifted) break;
+  }
+  if (Number.isFinite(maxTop)) {
+    nextTop = Math.min(nextTop, Math.max(minTop, Math.floor(maxTop - safeHeight)));
+  }
+  return nextTop;
+}
+
+/** 根据左侧同列可见锚点矩形计算竖屏 #targetInfo 顶部坐标；传入 controlRects 时自动避开自定义按键。 */
+export function computePortraitTargetInfoTop({
+  hudTop = 0,
+  rects = [],
+  gap = 4,
+  minTop = 8,
+  controlRects = [],
+  panelLeft = 6,
+  panelWidth = 240,
+  panelHeight = 28,
+  dodgeGap = 6,
+  maxTop = null,
+} = {}) {
+  let bottom = 0;
+  for (const rect of Array.isArray(rects) ? rects : []) {
+    if (!rect || !(rect.width > 1) || !(rect.height > 1) || !Number.isFinite(rect.bottom)) continue;
+    if (rect.bottom > bottom) bottom = rect.bottom;
+  }
+  const baseTop = Math.max(minTop, Math.ceil(bottom - hudTop + gap));
+  if (!Array.isArray(controlRects) || !controlRects.length) return baseTop;
+  return computeAutoDodgeTop({
+    top: baseTop,
+    left: panelLeft,
+    width: panelWidth,
+    height: panelHeight,
+    controlRects,
+    gap: dodgeGap,
+    minTop,
+    maxTop,
+  });
+}
+
+/** 判断页面是否存在模态框、原生 dialog 或全屏覆盖层。 */
+export function isAnyModalVisible(doc = globalThis.document, extraBlocked = false) {
+  if (extraBlocked) return true;
+  if (!doc) return false;
+  const dialogs = typeof doc.getElementsByTagName === 'function' ? doc.getElementsByTagName('dialog') : null;
+  if (dialogs) {
+    for (let i = 0; i < dialogs.length; i += 1) {
+      if (dialogs[i]?.open) return true;
+    }
+  } else if (doc.querySelector?.('dialog[open]')) {
+    return true;
+  }
+  for (const id of ['abyssBoonOverlay', 'tierUpgradeOverlay', 'abyssBuffOverlay']) {
+    const node = doc.getElementById?.(id);
+    if (node && !node.hidden) return true;
+  }
+  const eventPanel = doc.getElementById?.('v45EndgameHud')?.querySelector?.('.v45-eg-event');
+  return Boolean(eventPanel && !eventPanel.hidden);
+}
+
+/** 展开目标对策卡或进行触屏操作时，若试炼指引已展开则自动收起。 */
+export function collapseTrialGuideIfOpen(doc = globalThis.document) {
+  const guideBar = doc?.getElementById?.('trialGuideBar');
+  if (!guideBar || guideBar.hidden || guideBar.classList?.contains?.('is-collapsed')) return false;
+  const guideToggle = doc?.getElementById?.('trialGuideToggle');
+  if (guideToggle?.getAttribute?.('aria-expanded') !== 'true') return false;
+  if (typeof guideToggle.click === 'function') guideToggle.click();
+  else guideToggle.onclick?.();
+  return true;
+}
+
 /** 读取本地存储中的布尔偏好（无头或禁用存储环境安全回退）。 */
 function readPref(key, fallback = false) {
   try {
@@ -215,11 +389,7 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
     }
     if (changed) applyMenuState();
     clearMenuTimer();
-    const guideBar = get('trialGuideBar');
-    if (guideBar && !guideBar.hidden && !guideBar.classList?.contains?.('is-collapsed')) {
-      const guideToggle = get('trialGuideToggle');
-      if (guideToggle?.getAttribute?.('aria-expanded') === 'true') triggerClick(guideToggle);
-    }
+    collapseTrialGuideIfOpen(doc);
   }
   function applyMapCollapsed() {
     if (!mapPanel) return;

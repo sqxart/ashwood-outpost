@@ -159,12 +159,10 @@ function wrapStepEnsureMemory(source) {
  * - 零随机、零全局副作用，计数器全部写入 memory，保证 JSON restore 回放 100% 一致；
  * - 绝不包含禁用标识符，绝不在非 ops 对象字面量写 `type:` 键名，100% 通过 spell-share 静态校验。
  */
-export function wrapStepWithSafeClamps(source, { tier = 2, preferDashShift = false, powerScale = 1, forbidden = false } = {}) {
+export function wrapStepWithSafeClamps(source, { tier = 2, preferDashShift = false, powerScale = 1, forbidden = false, alignAim = false } = {}) {
   const src = String(source || '');
   if (!src.trim() || src.includes('__awSafeOrig') || !/\bfunction\s+step\s*\(/.test(src)) return null;
-  const baseBody = src.includes('__awOrig') ? src : src.replace(/\bfunction\s+step\s*\(/, 'function __awSafeOrig(');
-  const callOrig = src.includes('__awOrig') ? 'step' : '__awSafeOrig';
-  if (callOrig === 'step') return null;
+  const baseBody = src.replace(/\bfunction\s+step\s*\(/, 'function __awSafeOrig(');
   const safeTier = Math.max(1, Math.min(5, Math.floor(Number(tier) || 2)));
   const maxRange = safeTier >= 2 ? 15.2 : 7.6;
   const maxRadius = safeTier >= 2 ? 5.6 : 2.8;
@@ -178,6 +176,7 @@ export function wrapStepWithSafeClamps(source, { tier = 2, preferDashShift = fal
   const ps = Math.max(0.45, Math.min(1, Number(powerScale) || 1));
   const dashFlag = preferDashShift ? 'true' : 'false';
   const tier2Ok = safeTier >= 2 ? 'true' : 'false';
+  const aimFlag = alignAim ? 'true' : 'false';
   return `function step(view,event,memory){
 ${baseBody}
 const _cl=(v,a,b,d)=>{const n=Number(v);return Number.isFinite(n)?Math.min(b,Math.max(a,n)):d;};
@@ -196,8 +195,10 @@ const _amx=_fin(_aim.x)?_aim.x:1,_amy=_fin(_aim.y)?_aim.y:0;
 const _ad=Math.hypot(_amx,_amy)||1;
 const _ux=_amx/_ad,_uy=_amy/_ad;
 const _maxR=${maxRange},_maxRad=${maxRadius},_maxLife=${maxLife},_maxBolts=${maxBolts},_maxDur=${maxDur},_maxBuffDur=${maxBuffDur},_ps=${ps},_dashOnly=${dashFlag},_t2=${tier2Ok};
+const _aa=${aimFlag};
 const _bs=${JSON.stringify(buffSpecMap)};
-const _usedTags=Object.create(null);
+const _usedTags=_mOut._awUsed&&typeof _mOut._awUsed==='object'&&!Array.isArray(_mOut._awUsed)?Object.assign(Object.create(null),_mOut._awUsed):Object.create(null);
+const _tagMap=_mOut._awMap&&typeof _mOut._awMap==='object'&&!Array.isArray(_mOut._awMap)?Object.assign(Object.create(null),_mOut._awMap):Object.create(null);
 const _bolts=view&&Array.isArray(view.bolts)?view.bolts:[];
 let _live=_bolts.length;
 for(let i=0;i<_bolts.length;i++){const bt=_bolts[i]&&_bolts[i].tag;if(typeof bt==='string'&&bt)_usedTags[bt]=1;}
@@ -205,7 +206,10 @@ let _seq=Number.isInteger(_mOut._awS)?_mOut._awS:0;
 let _shifts=Number.isInteger(_mOut._awSh)?_mOut._awSh:0;
 let _mk=Number.isInteger(_mOut._awMk)?_mOut._awMk:0;
 let _rem=_fin(view&&view.remainingPower)?Math.max(0,view.remainingPower):999;
-const _nextTag=p=>{let t;do{_seq++;t=p+_seq;}while(_usedTags[t]);_usedTags[t]=1;return t;};
+let _tagMapN=Object.keys(_tagMap).length;
+let _usedN=Object.keys(_usedTags).length;
+const _recTag=t=>{if(_usedN<64&&!_usedTags[t]){_usedTags[t]=1;_usedN++;}else _usedTags[t]=1;};
+const _nextTag=p=>{let t;do{_seq++;t=p+_seq;}while(_usedTags[t]);_recTag(t);return t;};
 const _pullPt=(tx,ty,cap)=>{const dx=tx-_hx,dy=ty-_hy,d=Math.hypot(dx,dy);if(d<=cap)return {x:tx,y:ty};return {x:_hx+dx/d*cap,y:_hy+dy/d*cap};};
 const _absPt=(tx,ty,cap)=>{if(_isHitPt(tx,ty))return {x:tx,y:ty};const dHero=Math.hypot(tx-_hx,ty-_hy);if(dHero>cap&&Math.hypot(tx,ty)<=cap+0.6){return _pullPt(_hx+tx,_hy+ty,cap);}return _pullPt(tx,ty,cap);};
 const _isHitPt=(tx,ty)=>{if(!event||event.type!=='impact'||!Array.isArray(event.hits))return false;for(let k=0;k<event.hits.length;k++){const h=event.hits[k];if(h&&Math.hypot((h.x||0)-tx,(h.y||0)-ty)<0.15)return true;}return false;};
@@ -224,10 +228,11 @@ const _cost=(kind,o)=>{
   return 0;
 };
 let _estCount=0,_estTotal=0;
+const _nowT=_fin(view&&view.time)?view.time:0;
 for(let j=0;j<_inOps.length&&j<20;j++){
   const s=_inOps[j];if(!s||typeof s!=='object')continue;
   const sk=s['type'];if(typeof sk!=='string'||(!_t2&&_t2Set[sk]))continue;
-  if(sk==='field'&&typeof s.tag==='string'&&_mOut['_awF_'+s.tag]===1)continue;
+  if(sk==='field'&&typeof s.tag==='string'&&typeof _mOut['_awF_'+s.tag]==='number'&&_nowT<_mOut['_awF_'+s.tag])continue;
   const ec=_cost(sk,s);
   if(ec>0){_estCount++;_estTotal+=ec;}
 }
@@ -259,6 +264,7 @@ const _fitCost=(kind,o,budget,allowMin)=>{
   return null;
 };
 let _cx=_hx,_cy=_hy;
+let _firstMk=null,_hasEff=false;
 for(let i=0;i<_inOps.length&&_out.length<20;i++){
   const srcOp=_inOps[i];
   if(!srcOp||typeof srcOp!=='object')continue;
@@ -270,8 +276,11 @@ for(let i=0;i<_inOps.length&&_out.length<20;i++){
     if(_live>=_maxBolts)continue;
     let tg=o.tag;
     if(typeof tg==='number')tg='p'+tg;
-    if(typeof tg!=='string'||!tg||tg.length>32||_usedTags[tg])tg=_nextTag('ap');
-    else _usedTags[tg]=1;
+    const origTg=(typeof tg==='string'&&tg&&tg.length<=32)?tg:'';
+    if(!origTg||_usedTags[origTg]){
+      tg=_nextTag('ap');
+      if(origTg&&_tagMapN<32){if(!_tagMap[origTg])_tagMapN++;_tagMap[origTg]=tg;}
+    }else _recTag(tg);
     o.tag=tg;
     if(o.x!==undefined||o.y!==undefined){
       const px=_fin(o.x)?o.x:_hx,py=_fin(o.y)?o.y:_hy;
@@ -282,6 +291,9 @@ for(let i=0;i<_inOps.length&&_out.length<20;i++){
       o.dx=dx;o.dy=dy;
     }
     let vx=_fin(o.vx)?o.vx:_ux*9,vy=_fin(o.vy)?o.vy:_uy*9;
+    if(_aa&&Math.abs(vy)<1e-6&&vx>0&&o.x===undefined&&o.y===undefined&&!(Math.abs(o.dx||0)>0.01)&&!(Math.abs(o.dy||0)>0.01)&&Math.hypot(_ux-1,_uy)>0.25){
+      const sp0=vx;vx=_ux*sp0;vy=_uy*sp0;
+    }
     const sp=Math.hypot(vx,vy);if(sp>11.6){vx=vx/sp*11.6;vy=vy/sp*11.6;}
     o.vx=vx;o.vy=vy;
     if(o.vz!==undefined)o.vz=_cl(o.vz,-11.5,11.5,0);
@@ -295,16 +307,27 @@ for(let i=0;i<_inOps.length&&_out.length<20;i++){
     if(o.collision!==undefined&&o.collision!=='targets'&&o.collision!=='ground')o.collision='targets';
     if(o.collision==='ground'&&!(o.gravity>0.1))o.collision='targets';
     const fitted=_fitCost(k,o,_rem,_out.length===0);if(!fitted)continue;
-    _rem-=_cost(k,fitted);_live++;_out.push(fitted);
+    _rem-=_cost(k,fitted);_live++;_hasEff=true;_out.push(fitted);
   }else if(k==='steer'){
     if(typeof o.tag==='number')o.tag='p'+o.tag;
+    if(typeof o.tag==='string'&&_tagMap[o.tag])o.tag=_tagMap[o.tag];
     if(typeof o.tag!=='string'||!o.tag||!_usedTags[o.tag])continue;
     let vx=_fin(o.vx)?o.vx:0,vy=_fin(o.vy)?o.vy:0;
+    if(_aa){
+      const sb=_bolts.find(p=>p&&p.tag===o.tag);
+      const e0=view&&Array.isArray(view.enemies)?view.enemies.find(e=>e&&e.hp>0):null;
+      if(sb&&e0){
+        const edx=e0.x-sb.x,edy=e0.y-sb.y,ed=Math.hypot(edx,edy)||1;
+        vx=vx*0.6+(edx/ed)*5.2;
+        vy=vy*0.6+(edy/ed)*5.2;
+      }
+    }
     const sp=Math.hypot(vx,vy);if(sp>11.6){vx=vx/sp*11.6;vy=vy/sp*11.6;}
     o.vx=vx;o.vy=vy;if(o.vz!==undefined)o.vz=_cl(o.vz,-11.5,11.5,0);
     _out.push(o);
   }else if(k==='despawn'){
     if(typeof o.tag==='number')o.tag='p'+o.tag;
+    if(typeof o.tag==='string'&&_tagMap[o.tag])o.tag=_tagMap[o.tag];
     if(typeof o.tag!=='string'||!o.tag)continue;
     _out.push(o);
   }else if(k==='marker'){
@@ -314,6 +337,7 @@ for(let i=0;i<_inOps.length&&_out.length<20;i++){
     o.tag=tg;
     const q=_absPt(_fin(o.x)?o.x:_hx,_fin(o.y)?o.y:_hy,_maxR-0.4);
     o.x=q.x;o.y=q.y;o.radius=_cl(o.radius,0.1,_maxRad,0.5);o.duration=_cl(o.duration,0.1,15.5,1);o.element=_okEl(o.element);
+    if(!_firstMk)_firstMk=o;
     _mk++;_out.push(o);
   }else if(k==='burst'){
     const bx=_fin(o.x)?o.x:_hx+_ux*2,by=_fin(o.y)?o.y:_hy+_uy*2;
@@ -326,7 +350,7 @@ for(let i=0;i<_inOps.length&&_out.length<20;i++){
     _rem-=_cost(k,fitted);_out.push(fitted);
   }else if(k==='field'){
     const hasTag=typeof o.tag==='string'&&o.tag.length>0&&o.tag.length<=32;
-    const isUpd=hasTag&&_mOut['_awF_'+o.tag]===1;
+    const isUpd=hasTag&&typeof _mOut['_awF_'+o.tag]==='number'&&_nowT<_mOut['_awF_'+o.tag];
     const fx=_fin(o.x)?o.x:_hx+_ux*3,fy=_fin(o.y)?o.y:_hy+_uy*3;
     if(!_isHitPt(fx,fy)){const q=_absPt(fx,fy,_maxR-0.4);o.x=q.x;o.y=q.y;}
     if(o.vx!==undefined||o.vy!==undefined){
@@ -341,7 +365,7 @@ for(let i=0;i<_inOps.length&&_out.length<20;i++){
     o.element=_okEl(o.element);
     if(isUpd){_out.push(o);continue;}
     const fitted=_fitCost(k,o,_rem,_out.length===0);if(!fitted)continue;
-    _rem-=_cost(k,fitted);if(hasTag)_mOut['_awF_'+o.tag]=1;_out.push(fitted);
+    _rem-=_cost(k,fitted);if(hasTag)_mOut['_awF_'+o.tag]=_nowT+fitted.duration-0.05;_out.push(fitted);
   }else if(k==='beam'){
     let x1=_fin(o.x1)?o.x1:_cx,y1=_fin(o.y1)?o.y1:_cy;
     let x2=_fin(o.x2)?o.x2:x1+_ux*8,y2=_fin(o.y2)?o.y2:y1+_uy*8;
@@ -408,9 +432,23 @@ for(let i=0;i<_inOps.length&&_out.length<20;i++){
     if(o.element!==undefined)o.element=_okEl(o.element);
     _out.push(o);
   }else if(k==='end'){
+    if(_aa&&event&&event.type==='cast'&&(_out.length>0||_inOps.length>1))continue;
     _out.push(o);
   }
 }
+if(_aa&&event&&event.type==='cast'&&!_hasEff&&_firstMk&&!_out.some(x=>{const t=x['type'];return t==='burst'||t==='field'||t==='beam'||t==='projectile'||t==='shield'||t==='buff'||t==='shift'||t==='decoy'||t==='status'||t==='push';})){
+  if(_t2){
+    const mf={type:'field',tag:'awmf',x:_firstMk.x,y:_firstMk.y,radius:_cl(_firstMk.radius,1,2.8,2),damage:2.5,duration:_cl(_firstMk.duration,1.5,_maxDur,3),pull:0.8,element:_okEl(_firstMk.element)};
+    const fmf=_fitCost('field',mf,_rem,true);if(fmf){_rem-=_cost('field',fmf);_mOut['_awF_awmf']=_nowT+fmf.duration-0.05;_out.push(fmf);}
+  }else{
+    const mb={type:'burst',x:_firstMk.x,y:_firstMk.y,radius:_cl(_firstMk.radius,0.8,_maxRad,1.8),damage:8,element:_okEl(_firstMk.element),impulse:-0.8};
+    const fmb=_fitCost('burst',mb,_rem,true);if(fmb){_rem-=_cost('burst',fmb);_out.push(fmb);}
+  }
+}
+const _usedKeys=Object.keys(_usedTags).slice(-48);
+const _uSave={};for(let ui=0;ui<_usedKeys.length;ui++)_uSave[_usedKeys[ui]]=1;
+_mOut._awUsed=_uSave;
+if(_tagMapN>0){const _mSave={};const _mkList=Object.keys(_tagMap).slice(-32);for(let mi=0;mi<_mkList.length;mi++)_mSave[_mkList[mi]]=_tagMap[_mkList[mi]];_mOut._awMap=_mSave;}
 _mOut._awS=_seq;_mOut._awSh=_shifts;_mOut._awMk=_mk;
 return {ops:_out,memory:_mOut};
 }`;
@@ -716,6 +754,24 @@ export function healSpellCandidate(candidate, errorText = '', tier = 2) {
     }
   }
 
+  // 3.5 元数据范围越界（魔力消耗/冷却/持续时间）
+  if (/魔力消耗须在|冷却.*须在|持续.*须在/.test(err)) {
+    const minMana = forbidden ? 1 : 6;
+    const minCd = forbidden ? 0.5 : 2;
+    const maxCd = forbidden ? 30 : 24;
+    const maxDurMeta = forbidden ? 60 : (tier >= 2 ? 30 : 8);
+    const nextMana = Number.isFinite(Number(candidate.manaCost)) ? Math.min(maxMana, Math.max(minMana, Math.round(Number(candidate.manaCost)))) : (tier >= 2 ? 28 : 22);
+    const nextCd = Number.isFinite(Number(candidate.cooldown)) ? Math.min(maxCd, Math.max(minCd, Math.round(Number(candidate.cooldown) * 2) / 2)) : 6;
+    const nextDur = Number.isFinite(Number(candidate.duration)) ? Math.min(maxDurMeta, Math.max(0.5, Math.round(Number(candidate.duration) * 10) / 10)) : (tier >= 2 ? 6 : 3);
+    if (nextMana !== candidate.manaCost || nextCd !== candidate.cooldown || nextDur !== candidate.duration) {
+      return {
+        candidate: { ...candidate, manaCost: nextMana, cooldown: nextCd, duration: nextDur },
+        kind: 'meta_clamp',
+        progress: '自动收敛法术基础参数并重验…',
+      };
+    }
+  }
+
   // 4. 魔力功率预算超支：先直接拉满合法 manaCost，再套安全规整壳（预算感知）或缩放参数
   if (/魔力预算|总作用超过/.test(err)) {
     const curMana = Number(candidate.manaCost) || 0;
@@ -745,8 +801,16 @@ export function healSpellCandidate(candidate, errorText = '', tier = 2) {
   }
 
   // 5. 兜底 0 Token 运行时安全规整壳（重复/数字 tag、相对坐标误写、弹量超限、偏移/半径/射程/位移撞墙等）
-  const isAlreadyWrapped = String(candidate.source || '').includes('__awSafeOrig');
-  if (!isAlreadyWrapped && /超出范围|光束长度|速度|重复|标记必须唯一|同时维持|同时最多|位移|作用中心|起点须在身边|位置超出|ops 数组和 memory 对象|需要二阶|类型|未产生有效伤害|未造成有效|未命中前方目标|总伤害 0|cannot read property|TypeError|undefined|invalid|未通过/i.test(err)) {
+  const srcStr = String(candidate.source || '');
+  const isAlreadyWrapped = srcStr.includes('__awSafeOrig');
+  if (isAlreadyWrapped && srcStr.includes('const _aa=false;') && /未命中前方目标|未产生有效伤害|未造成有效|总伤害 0|有效战斗指标/.test(err)) {
+    return {
+      candidate: { ...candidate, source: srcStr.replace('const _aa=false;', 'const _aa=true;') },
+      kind: 'safe_wrap_aim',
+      progress: '自动对齐施法朝向并补全阵地效果重验…',
+    };
+  }
+  if (!isAlreadyWrapped && /超出范围|光束长度|速度|重复|标记必须唯一|同时维持|同时最多|位移|作用中心|起点须在身边|位置超出|ops 数组和 memory 对象|需要二阶|类型|未产生有效伤害|未造成有效|未命中前方目标|总伤害 0|推动方向|能力消耗|状态标记|状态名称|状态元素|诱饵元素|碰撞模式|有效战斗指标|cannot read property|TypeError|undefined|invalid|未通过/i.test(err)) {
     const preferDash = /位移目标位置不可达/.test(err);
     const wrapped = wrapStepWithSafeClamps(candidate.source, {
       tier,
@@ -766,9 +830,98 @@ export function healSpellCandidate(candidate, errorText = '', tier = 2) {
   return null;
 }
 
+const FORGE_TRACE_LIMIT = 5;
+const forgeTraceBuffer = [];
+let forgeTraceSeq = 0;
+
+function compactTraceBaseSpell(spell) {
+  if (!spell || typeof spell !== 'object') return null;
+  return {
+    id: String(spell.id || '').slice(0, 64),
+    name: String(spell.name || '').slice(0, 40),
+    element: String(spell.element || '').slice(0, 20),
+    tier: Math.max(1, Math.min(5, Math.floor(Number(spell.tier) || 2))),
+    version: Math.max(1, Math.floor(Number(spell.version) || 1)),
+  };
+}
+
+function compactTraceSummary(summary) {
+  if (!summary || typeof summary !== 'object') return null;
+  const out = {};
+  const dmg = Number(summary.damage ?? summary.totalDamage);
+  const hits = Number(summary.hits ?? summary.uniqueTargetsHit);
+  const ops = Number(summary.ops ?? summary.totalSpawned);
+  const buffs = Number(summary.buffs ?? summary.heroBuffsApplied);
+  const shield = Number(summary.shield ?? summary.maxHeroShield ?? summary.heroShield);
+  const groundImpacts = Number(summary.groundImpacts);
+  const heroHealed = Number(summary.heroHealed);
+  if (Number.isFinite(dmg) && dmg > 0) out.damage = Math.round(dmg * 100) / 100;
+  if (Number.isFinite(hits) && hits > 0) out.hits = Math.trunc(hits);
+  if (Number.isFinite(ops) && ops > 0) out.ops = Math.trunc(ops);
+  if (Number.isFinite(buffs) && buffs > 0) out.buffs = Math.trunc(buffs);
+  if (Number.isFinite(shield) && shield > 0) out.shield = Math.round(shield * 100) / 100;
+  if (Number.isFinite(groundImpacts) && groundImpacts > 0) out.groundImpacts = Math.trunc(groundImpacts);
+  if (Number.isFinite(heroHealed) && heroHealed > 0) out.heroHealed = Math.round(heroHealed * 100) / 100;
+  return Object.keys(out).length ? out : null;
+}
+
+/** 记录最近 5 条造法追踪（环形缓冲，永不存放密钥或 BYOK 配置）。 */
+export function recordForgeTrace(entry = {}) {
+  if (!entry || typeof entry !== 'object') return null;
+  const traceId = entry.traceId || `tr-${Date.now().toString(36)}-${(++forgeTraceSeq).toString(36)}`;
+  const rawSource = typeof entry.rawSource === 'string' ? entry.rawSource.slice(0, 3000) : '';
+  const finalSource = typeof entry.finalSource === 'string' ? entry.finalSource.slice(0, 3000) : '';
+  const roundErrors = Array.isArray(entry.roundErrors)
+    ? entry.roundErrors.slice(0, 8).map((item, idx) => ({
+      round: Number.isInteger(item?.round) ? item.round : idx + 1,
+      stage: String(item?.stage || 'trial').slice(0, 24),
+      error: String(item?.error || '').slice(0, 240),
+    })).filter(item => item.error)
+    : [];
+  const record = {
+    traceId,
+    ts: entry.ts || new Date().toISOString(),
+    prompt: String(entry.prompt || '').trim().slice(0, 400),
+    mode: String(entry.mode || 'create').slice(0, 24),
+    baseSpellSummary: compactTraceBaseSpell(entry.baseSpell || entry.baseSpellSummary),
+    tier: Math.max(0, Math.min(5, Math.floor(Number(entry.tier) || 2))),
+    forbidden: entry.forbidden === true,
+    channel: String(entry.channel || 'toy_llm').slice(0, 24),
+    rawSource,
+    finalSource,
+    healKind: entry.healKind ? String(entry.healKind).slice(0, 40) : '',
+    roundErrors,
+    trialSummary: compactTraceSummary(entry.trialSummary),
+    version: Math.max(1, Math.floor(Number(entry.version) || 1)),
+    spellId: String(entry.spellId || '').slice(0, 80),
+    spellName: String(entry.spellName || '').slice(0, 60),
+    ok: entry.ok === true,
+    errorCode: String(entry.errorCode || '').slice(0, 40),
+  };
+  const existingIdx = forgeTraceBuffer.findIndex(item => item.traceId === traceId);
+  if (existingIdx >= 0) forgeTraceBuffer.splice(existingIdx, 1);
+  forgeTraceBuffer.push(record);
+  while (forgeTraceBuffer.length > FORGE_TRACE_LIMIT) forgeTraceBuffer.shift();
+  return record;
+}
+
+/** 返回最近 5 条造法追踪（最新在前）。 */
+export function getForgeTraces() {
+  return [...forgeTraceBuffer].reverse().map(item => ({
+    ...item,
+    roundErrors: item.roundErrors.map(err => ({ ...err })),
+    ...(item.baseSpellSummary ? { baseSpellSummary: { ...item.baseSpellSummary } } : {}),
+    ...(item.trialSummary ? { trialSummary: { ...item.trialSummary } } : {}),
+  }));
+}
+
+export function clearForgeTraces() {
+  forgeTraceBuffer.length = 0;
+}
+
 /**
  * 执行最多 2 轮 `toy.llmChat` 自由造法（硬上限 2 轮，每轮失败最多追加 3 次 0 Token 确定性自愈重验）。
- * 返回：{ ok, entry, spell, rounds, summary } 或 { ok:false, errorCode, errorMessage, detail, reasonHint, canFallbackOffline:true, rounds }
+ * 返回：{ ok, entry, spell, rounds, summary, rawSource, finalSource, trace } 或 { ok:false, errorCode, errorMessage, detail, reasonHint, canFallbackOffline:true, rounds, rawSource, finalSource, trace }
  */
 export async function forgeToyAiSpell({
   request,
@@ -785,6 +938,22 @@ export async function forgeToyAiSpell({
   onProgress = () => {},
 } = {}) {
   const cleaned = String(request ?? '').trim();
+  const baseMeta = { prompt: cleaned, mode, baseSpell, tier, forbidden: Boolean(forbidden), channel: 'toy_llm' };
+  const roundErrors = [];
+  let lastRawSource = '';
+  let lastFinalSource = '';
+  let lastHealKind = '';
+  let lastSpellName = '';
+  const saveTrace = extra => recordForgeTrace({
+    ...baseMeta,
+    rawSource: lastRawSource,
+    finalSource: lastFinalSource || lastRawSource,
+    healKind: lastHealKind,
+    roundErrors,
+    spellName: lastSpellName,
+    ...extra,
+  });
+
   if (cleaned.length < 2) {
     return { ok: false, errorCode: 'empty', errorMessage: '请先输入 2 字以上的法术构思。', canFallbackOffline: true, rounds: 0 };
   }
@@ -795,12 +964,16 @@ export async function forgeToyAiSpell({
   // 第一道本地内容检查（零耗时，避免浪费限额）
   const localGuard = checkContentGuard(cleaned, { field: '法术构思' });
   if (!localGuard.ok) {
-    return { ok: false, errorCode: 'content_rejected', errorMessage: localGuard.message, canFallbackOffline: true, rounds: 0 };
+    roundErrors.push({ round: 0, stage: 'guard', error: localGuard.message });
+    const trace = saveTrace({ ok: false, errorCode: 'content_rejected' });
+    return { ok: false, errorCode: 'content_rejected', errorMessage: localGuard.message, canFallbackOffline: true, rounds: 0, trace };
   }
 
   // 第一道半：本地能力边界预检（区分安全违规与不支持机制，零额度直拒且不降级糊弄）
   const capability = detectUnsupportedSpellMechanic(cleaned, { forbidden: Boolean(forbidden) });
   if (!capability.supported) {
+    roundErrors.push({ round: 0, stage: 'capability', error: capability.message });
+    const trace = saveTrace({ ok: false, errorCode: 'unsupported_mechanic' });
     return {
       ok: false,
       errorCode: 'unsupported_mechanic',
@@ -808,13 +981,16 @@ export async function forgeToyAiSpell({
       unsupportedCategory: capability.category,
       canFallbackOffline: false,
       rounds: 0,
+      trace,
     };
   }
 
   const avail = await getToyLlmAvailability(toy);
   if (!avail.available) {
     const mapped = mapToyLlmError({ code: avail.code });
-    return { ok: false, errorCode: mapped.code, errorMessage: mapped.message, canFallbackOffline: true, rounds: 0 };
+    roundErrors.push({ round: 0, stage: 'availability', error: mapped.message });
+    const trace = saveTrace({ ok: false, errorCode: mapped.code });
+    return { ok: false, errorCode: mapped.code, errorMessage: mapped.message, canFallbackOffline: true, rounds: 0, trace };
   }
 
   // 第二道官方 checkInputSafety（unavailable 严禁放行）
@@ -823,7 +999,9 @@ export async function forgeToyAiSpell({
     await checkToyInputSafety(cleaned, { scene: 'spell_create', toy, toyMode });
   } catch (error) {
     const mapped = mapToyLlmError(error);
-    return { ok: false, errorCode: mapped.code, errorMessage: mapped.message, canFallbackOffline: true, rounds: 0 };
+    roundErrors.push({ round: 0, stage: 'safety', error: mapped.message });
+    const trace = saveTrace({ ok: false, errorCode: mapped.code });
+    return { ok: false, errorCode: mapped.code, errorMessage: mapped.message, canFallbackOffline: true, rounds: 0, trace };
   }
 
   const cappedTokens = Math.max(256, Math.min(TOY_MAX_TOKENS, Math.floor(Number(maxTokens) || TOY_MAX_TOKENS)));
@@ -842,44 +1020,68 @@ export async function forgeToyAiSpell({
       previousOutput = rawOutput;
     } catch (error) {
       const mapped = mapToyLlmError(error);
-      return { ok: false, errorCode: mapped.code, errorMessage: mapped.message, canFallbackOffline: true, rounds: round };
+      roundErrors.push({ round, stage: 'llm', error: error?.message || mapped.message });
+      const trace = saveTrace({ ok: false, errorCode: mapped.code });
+      return { ok: false, errorCode: mapped.code, errorMessage: mapped.message, canFallbackOffline: true, rounds: round, trace };
     }
 
     let candidate;
     try {
       candidate = extractSpellJson(rawOutput, { defaultTier: tier, forbidden: Boolean(forbidden) });
+      lastRawSource = String(candidate.source || '');
+      lastFinalSource = lastRawSource;
+      lastSpellName = String(candidate.name || '');
     } catch (error) {
       if (error?.code === 'unsupported_mechanic') {
+        roundErrors.push({ round, stage: 'extract', error: error.message || ERROR_MESSAGES.unsupported_mechanic.message });
+        const trace = saveTrace({ ok: false, errorCode: 'unsupported_mechanic' });
         return {
           ok: false,
           errorCode: 'unsupported_mechanic',
           errorMessage: error.message || ERROR_MESSAGES.unsupported_mechanic.message,
           canFallbackOffline: false,
           rounds: round,
+          trace,
         };
       }
       if (error?.code === 'content_rejected') {
         const mapped = mapToyLlmError(error);
-        return { ok: false, errorCode: mapped.code, errorMessage: mapped.message, canFallbackOffline: true, rounds: round };
+        roundErrors.push({ round, stage: 'guard', error: mapped.message });
+        const trace = saveTrace({ ok: false, errorCode: mapped.code });
+        return { ok: false, errorCode: mapped.code, errorMessage: mapped.message, canFallbackOffline: true, rounds: round, trace };
       }
       lastError = error?.message || 'JSON 解析失败';
+      roundErrors.push({ round, stage: 'extract', error: lastError });
       continue;
     }
 
     onProgress(`正在自动校验「${candidate.name}」（第 ${round}/2 轮）…`);
     let trialRes = await trialSpell(candidate, { tier, commit: true, equipSlot });
     if (trialRes?.ok && trialRes?.passed !== false) {
+      const spell = trialRes.entry || candidate;
+      lastFinalSource = String(spell.source || candidate.source || '');
+      const trace = saveTrace({
+        ok: true,
+        spellId: spell.id || '',
+        spellName: spell.name || lastSpellName,
+        version: spell.version || 1,
+        trialSummary: trialRes.summary || {},
+      });
       return {
         ok: true,
         rounds: round,
-        spell: trialRes.entry || candidate,
-        entry: trialRes.entry || candidate,
+        spell,
+        entry: spell,
         duplicate: Boolean(trialRes.duplicate),
         summary: trialRes.summary || {},
+        rawSource: lastRawSource,
+        finalSource: lastFinalSource,
+        trace,
       };
     }
     const firstError = trialRes?.errorSummary || (trialRes?.errors || []).join('；') || trialRes?.error || '自动校验未通过';
     lastError = firstError;
+    roundErrors.push({ round, stage: 'trial', error: firstError });
 
     // 0 Token 确定性自愈闭环（每轮最多 3 次不同微修，不额外消耗模型轮次）
     let current = candidate;
@@ -892,23 +1094,39 @@ export async function forgeToyAiSpell({
       if (seen.has(sig)) break;
       seen.add(sig);
       current = healed.candidate;
+      lastHealKind = healed.kind;
+      lastFinalSource = String(current.source || '');
       onProgress(healed.progress);
       trialRes = await trialSpell(current, { tier, commit: true, equipSlot });
       if (trialRes?.ok && trialRes?.passed !== false) {
+        const spell = trialRes.entry || current;
+        lastFinalSource = String(spell.source || current.source || '');
+        const trace = saveTrace({
+          ok: true,
+          healKind: healed.kind,
+          spellId: spell.id || '',
+          spellName: spell.name || lastSpellName,
+          version: spell.version || 1,
+          trialSummary: trialRes.summary || {},
+        });
         return {
           ok: true,
           rounds: round,
           budgetHealed: healed.kind === 'budget_mana' || healed.kind === 'budget_scale' || healed.kind === 'safe_wrap_budget',
           autoHealed: true,
           healKind: healed.kind,
-          spell: trialRes.entry || current,
-          entry: trialRes.entry || current,
+          spell,
+          entry: spell,
           duplicate: Boolean(trialRes.duplicate),
           summary: trialRes.summary || {},
+          rawSource: lastRawSource,
+          finalSource: lastFinalSource,
+          trace,
         };
       }
       roundError = trialRes?.errorSummary || (trialRes?.errors || []).join('；') || trialRes?.error || roundError;
       lastError = roundError;
+      roundErrors.push({ round, stage: `heal:${healed.kind}`, error: roundError });
     }
     // Round 2 始终基于干净未套壳的原始候选与首次真实报错修复，避免把 200 行壳代码喂回模型导致复读
     previousOutput = JSON.stringify(candidate);
@@ -917,6 +1135,7 @@ export async function forgeToyAiSpell({
 
   const mapped = mapToyLlmError({ code: 'invalid_output' });
   const reasonHint = formatForgeErrorReason(lastError, mapped.code);
+  const trace = saveTrace({ ok: false, errorCode: mapped.code });
   return {
     ok: false,
     errorCode: mapped.code,
@@ -925,5 +1144,8 @@ export async function forgeToyAiSpell({
     reasonHint,
     canFallbackOffline: true,
     rounds: 2,
+    rawSource: lastRawSource,
+    finalSource: lastFinalSource,
+    trace,
   };
 }

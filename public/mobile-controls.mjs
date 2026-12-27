@@ -36,8 +36,10 @@ export function findSmartTarget(state, origin, { maxRange = 8.5, includeMechanis
   const enemy = closest(state?.combat?.enemies, e => e.hp > 0 && e.kind !== 'decoy');
   const chosen = enemy ?? closest(state?.combat?.props, e => {
     if (e.hp != null && e.hp <= 0) return false;
-    return includeMechanisms ? /rod|turbine|prism|canister|stele|obelisk|crate|barrel/.test(e.kind) || e.hp > 0
-      : /crate|barrel/.test(e.kind);
+    if (!includeMechanisms) return /crate|barrel/.test(e.kind);
+    if (e.kind === 'trial-stele' || e.descentLanding) return false;
+    if ((e.kind === 'lightning-rod' || e.kind === 'wind-turbine') && e.active) return false;
+    return /rod|turbine|prism|canister|obelisk|crate|barrel/.test(e.kind) || e.hp > 0;
   });
   if (chosen) return { id: chosen.id, x: chosen.x, y: chosen.y, z: chosen.z ?? 0, surfaceId: chosen.surfaceId ?? null, worldSpace: true };
   let dx = origin.aimX ?? 1, dy = origin.aimY ?? 0;

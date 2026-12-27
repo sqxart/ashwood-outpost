@@ -22,7 +22,7 @@ const stores=new Set();
 function openStore(...args){const store=new WorldStore(...args);stores.add(store);return store;}
 test.after(()=>{try{for(const store of stores)if(store.db.isOpen)store.close();}finally{rmSync(folder,{recursive:true,force:true});}});
 test('all floor entities, program memory and vertical position survive unload / camp / world switch / database reopen',()=>{
-  const file=folder+'/worlds.sqlite',version={version:GENERATOR_VERSION_V2};let store=openStore(file),game=new StreamingWorld(store,{startTier:4});game.create('A','A','same','',version);
+  const file=folder+'/worlds.sqlite',version={version:GENERATOR_VERSION_V2};let store=openStore(file),game=new StreamingWorld(store,{startTier:4});game.setDifficulty('standard');game.create('A','A','same','',version);
   const w=game.runtime;Object.assign(w.player,{x:16,y:16,z:-4,surfaceId:'outpost:basement',layer:'basement'});
   for(const e of w.enemies){e.hp-=7;e.stunUntil=1000;}Object.assign(w.enemies.find(e=>e.z===-4),{x:16,y:10});
   for(const e of w.props)if(e.kind==='crate')e.hp=0;else if(e.kind==='beacon')e.active=true;

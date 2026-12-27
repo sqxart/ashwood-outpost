@@ -35,16 +35,16 @@ test('Tier 4 研究点奖励 1:2 自动转残骸（含重复圣物），Tier 3 �
 
   const rp3 = game3.profile.state.researchPoints, sal3 = game3.profile.state.salvage;
   const g3 = game3.profile.grant({ rp: 10, salvage: 5 }, 'test', 'T3 测试');
-  assert.deepEqual(g3, { rp: 10, salvage: 5 });
-  assert.equal(game3.profile.state.researchPoints, rp3 + 10);
-  assert.equal(game3.profile.state.salvage, sal3 + 5);
+  assert.deepEqual(g3, { rp: 13, salvage: 7 });
+  assert.equal(game3.profile.state.researchPoints, rp3 + 13);
+  assert.equal(game3.profile.state.salvage, sal3 + 7);
 
   const rp4 = game4.profile.state.researchPoints, sal4 = game4.profile.state.salvage;
   const g4 = game4.profile.grant({ rp: 10, salvage: 5 }, 'test', 'T4 测试');
-  assert.deepEqual(g4, { rp: 0, salvage: 25, convertedRp: 10, convertedSalvage: 20 });
+  assert.deepEqual(g4, { rp: 0, salvage: 33, convertedRp: 13, convertedSalvage: 26 });
   assert.equal(game4.profile.state.researchPoints, rp4);
-  assert.equal(game4.profile.state.salvage, sal4 + 25);
-  assert.match(game4.profile.ledger(1)[0].note, /T4 研究点 1:2 折算 \+20 残骸/);
+  assert.equal(game4.profile.state.salvage, sal4 + 33);
+  assert.match(game4.profile.ledger(1)[0].note, /T4 研究点 1:2 折算 \+26 残骸/);
 
   // 重复圣物补偿在 Tier 4 同样折算
   const choice1 = game4.profile.offerRelicChoice('r1', 'n1', 'seed', 1);
@@ -112,6 +112,8 @@ test('T4 深渊北侧双门升级（增幅升阶门 vs 深渊淬炼门）及超�
   enemy.hp = 500;
   enemy.maxHp = 500;
   enemy.staggerUntil = w.time + 5;
+  enemy.shieldBrokenUntil = 0;
+  delete enemy.archetype;
   const beforeHp = enemy.hp;
   // 火系伤害：base 100 * 1.04(resonanceMastery) * 1.35(staggered) * 1.06(breakBonus)
   damage(w, enemy, 100, { team: 'hero', element: 'fire' });

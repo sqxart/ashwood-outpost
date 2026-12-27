@@ -23,13 +23,23 @@ export const PROP_SLOT_ALIASES=Object.freeze({
 export const ORGAN_SLOTS=Object.freeze([
   'organ-crystal-spines','organ-arcane-halo','organ-bone-shield','organ-venom-sac','organ-shadow-wings',
 ]);
+export const BOSS_MODEL_SLOTS=Object.freeze({
+  'sanctum-warden':'boss-aqueduct',
+  'spire-oracle':'boss-skybridge',
+  'void-sovereign':'boss-observatory',
+  'eclipse-overlord':'boss-abyss',
+});
 export const DECOR_SLOTS=Object.freeze([
   'pillar-carved-ruin','brazier-hanging','road-lantern','decor-rubble-pile',
 ]);
 
-/** 按宝箱、敌怪原型和清单变体的优先级选择槽位。 */
+/** 按宝箱、首领原型、敌怪原型和清单变体的优先级选择槽位。 */
 export function resolveSlotName(kind, entity, slots) {
   if (kind === 'crate' && entity?.challengeChest) return 'cursed-chest';
+  if (typeof entity?.bossProfile === 'string' && Object.hasOwn(BOSS_MODEL_SLOTS, entity.bossProfile)) {
+    const bossSlot = BOSS_MODEL_SLOTS[entity.bossProfile];
+    if (!slots || Object.hasOwn(slots, bossSlot)) return bossSlot;
+  }
   if (typeof entity?.archetype === 'string' && entity.archetype) return entity.archetype;
   if (typeof entity?.variant === 'string' && slots?.[entity.variant]) return entity.variant;
   if(slots&&!Object.hasOwn(slots,kind)&&Object.hasOwn(PROP_SLOT_ALIASES,kind)&&slots[PROP_SLOT_ALIASES[kind]])return PROP_SLOT_ALIASES[kind];
@@ -328,6 +338,7 @@ export function syncOrganAttachments(group,organSlots,{manifestUrl}={}){
         return;
       }
       releases.add(release);
+      group.userData.refreshGhost?.();
     }).catch(()=>{});
   }
   return true;
@@ -483,7 +494,7 @@ export function createModelEnhancer({
           }
           const retired=new Set();
           bodyRoot.traverse(o => {
-            if(!o.isMesh)return;
+            if(!o.isMesh&&!o.isLine&&!o.isPoints&&!o.isSprite)return;
             for(const m of [o.userData.ghostMaterials||[]].flat())retired.add(m);
           });
           const refreshFlash=g.userData.refreshHitFlash;
@@ -495,6 +506,7 @@ export function createModelEnhancer({
           bodyRoot.clear();bodyRoot.add(instance);bodyRoot.userData.modelSlot = slot;
           enqueueTexturePrewarm(collectObjectTextures(instance), { priority, owner: g });
           refreshFlash?.(true);
+          g.userData.refreshGhost?.();
           bindWoodlandPose(bodyRoot,instance,slot);
           for(const key of ['body','leftArm','rightArm','head','core','blades']){
             if(g.userData[key]&&!g.getObjectById(g.userData[key].id))delete g.userData[key];

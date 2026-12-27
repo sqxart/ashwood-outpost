@@ -78,6 +78,7 @@ function clearRoom(game) {
 }
 
 function abyssBoss(game, adaptive = false) {
+  game.setDifficulty('standard');
   game.startMission('ABYSS', { seed: 'v45-track-c-boss', adaptive });
   assert.equal(game.snapshot().combat.boss, null);
   for (let floor = 2; floor <= 5; floor++) {
@@ -498,6 +499,7 @@ test('铁壁持盾减伤并补魔，四件破盾时冰震冻结近敌', t => {
 
 /** 从种子选出能通过真实门进入目标事件的路线。 */
 function raidEvent(game, kind) {
+  game.setDifficulty('standard');
   let mission;
   let destination;
   for (let index = 0; index < 256 && !destination; index++) {

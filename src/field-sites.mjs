@@ -1,4 +1,5 @@
 import { ECONOMY, scaleReward } from './economy.mjs';
+import { decorateRoomGuards } from './encounter-director.mjs';
 
 const INTERACTABLE_SITES = new Set(['element-altar', 'field-anvil', 'glimmer-spring']);
 
@@ -70,4 +71,13 @@ export function batheInSpring(w,dt) {
   p.mistCorrosion=0;
   p.hp=Math.min(p.maxHp,p.hp+6*dt);
   p.mana=Math.min(p.maxMana,p.mana+8*dt);
+}
+
+/** 为野外据点周边守卫挂载阵型角色与主源系元数据（纯增量，不改现有物种和位置）。 */
+export function decorateFieldSiteGuards(w, site) {
+  if (!site?.id || !Array.isArray(w?.enemies)) return null;
+  const guards = w.enemies.filter(e => e.hp > 0 && e.team !== 'hero' && (e.team === 'enemy' || ['rusher', 'ranger', 'elite'].includes(e.kind)) && Math.hypot(e.x - site.x, e.y - site.y) <= 10);
+  if (!guards.length) return null;
+  const roleId = site.poiKind === 'puzzle-stash' ? 'anti-ranged' : site.poiKind === 'hunt-circle' ? 'stealth-pack' : 'mage-coven';
+  return decorateRoomGuards(guards, { seed: w.seed ?? 'ashwood', key: `site:${site.id}`, roleId, level: 2 });
 }

@@ -14,7 +14,7 @@ function showsBadge(entity) {
   const rank = rankOf(entity);
   if (rank === 'boss' || rank === 'elite') return true;
   if (!['rusher', 'ranger', 'spore-nest', 'brood-sac'].includes(entity.kind)) return false;
-  return Boolean(entity.ward || entity.spellAffixes?.length);
+  return Boolean(entity.ward || entity.spellAffixes?.length || entity.nativePrimitive?.label || entity.nativePrimitive || entity.sampledSpells?.length);
 }
 
 /** 根据实体定位与当前渲染结果，创建屏幕水平血条控制器。 */
@@ -50,13 +50,26 @@ export function createHpBarsOverlay({ doc = globalThis.document, scene } = {}) {
     const shield = doc.createElement('i');
     shield.className = 'v4-hp-shield';
     shield.hidden = true;
-    root.append(lag, fill, ticks, shield);
+    const meta = doc.createElement('span');
+    meta.className = 'v4-hp-caster-meta';
+    meta.hidden = true;
+    const nativeBar = doc.createElement('i');
+    nativeBar.className = 'v4-hp-mini is-primitive';
+    nativeBar.hidden = true;
+    const sampledBar = doc.createElement('i');
+    sampledBar.className = 'v4-hp-mini is-sampled';
+    sampledBar.hidden = true;
+    meta.append(nativeBar, sampledBar);
+    root.append(lag, fill, ticks, shield, meta);
     host?.append(root);
     return {
       root,
       lag,
       fill,
       shield,
+      meta,
+      nativeBar,
+      sampledBar,
       ratio: null,
       trail: null,
       holdUntil: 0,
@@ -209,6 +222,50 @@ export function createHpBarsOverlay({ doc = globalThis.document, scene } = {}) {
         if (cache.shieldKind !== shieldKind) {
           cache.shieldKind = shieldKind;
           bar.shield.dataset.shieldKind = shieldKind;
+        }
+      }
+
+      const hasNative = !isAlly && Boolean(e.nativePrimitive?.label || e.nativePrimitive);
+      const sampledCount = !isAlly && Array.isArray(e.sampledSpells) ? e.sampledSpells.length : 0;
+      const hasSampled = sampledCount > 0;
+      const casterVisible = hasNative || hasSampled;
+      const simTime = snapshot.time ?? 0;
+      const isCasting = casterVisible && (e.windup ?? 0) > simTime;
+      const metaHidden = !casterVisible;
+      if (cache.metaHidden !== metaHidden) {
+        cache.metaHidden = metaHidden;
+        bar.meta.hidden = metaHidden;
+        bar.root.dataset.caster = casterVisible ? '1' : '0';
+      }
+      if (cache.isCasting !== isCasting) {
+        cache.isCasting = isCasting;
+        bar.root.classList?.toggle?.('is-casting', isCasting);
+      }
+      if (casterVisible) {
+        const nativeHidden = !hasNative;
+        const sampledHidden = !hasSampled;
+        if (cache.nativeHidden !== nativeHidden) {
+          cache.nativeHidden = nativeHidden;
+          bar.nativeBar.hidden = nativeHidden;
+        }
+        if (cache.sampledHidden !== sampledHidden) {
+          cache.sampledHidden = sampledHidden;
+          bar.sampledBar.hidden = sampledHidden;
+        }
+        if (hasNative) {
+          const nativeEl = String(e.nativePrimitive?.element || '');
+          if (cache.nativeEl !== nativeEl) {
+            cache.nativeEl = nativeEl;
+            bar.nativeBar.dataset.element = nativeEl;
+          }
+        }
+        if (hasSampled) {
+          const sampledKey = `${sampledCount}:${e.sampledSpells[0]?.element || ''}`;
+          if (cache.sampledKey !== sampledKey) {
+            cache.sampledKey = sampledKey;
+            bar.sampledBar.dataset.count = String(Math.min(9, sampledCount));
+            bar.sampledBar.dataset.element = String(e.sampledSpells[0]?.element || '');
+          }
         }
       }
     }

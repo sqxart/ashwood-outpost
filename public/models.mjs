@@ -1,5 +1,11 @@
 import { AFFIX_CATALOG } from './monster-catalog.mjs';
 import * as THREE from './vendor/three/three.module.js';
+const BOSS_MODEL_SLOTS = Object.freeze({
+  'sanctum-warden': 'boss-aqueduct',
+  'spire-oracle': 'boss-skybridge',
+  'void-sovereign': 'boss-observatory',
+  'eclipse-overlord': 'boss-abyss',
+});
 let modelEnhancer = null;
 export function registerModelEnhancer(fn) { modelEnhancer = typeof fn === 'function' ? fn : null; }
 
@@ -19,7 +25,174 @@ const palette={ground:0xb9c1a8,path:0xcdd0bb,wall:0x727d6d,ink:0x26332b,yellow:0
 const material=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.9,metalness:0,...extra});
 export function mesh(geometry,color,extra={}){const m=new THREE.Mesh(geometry,material(color,extra));m.castShadow=true;m.receiveShadow=true;return m;}
 export function box(w,h,d,color,x=0,y=0,z=0){const m=mesh(new THREE.BoxGeometry(w,h,d),color);m.position.set(x,y,z);return m;}
-export function ring(radius,color,opacity=.7){const m=new THREE.Mesh(new THREE.RingGeometry(radius*.86,radius,48),new THREE.MeshBasicMaterial({color,transparent:true,opacity,side:THREE.DoubleSide,depthWrite:false}));m.rotation.x=-Math.PI/2;m.position.y=.04;return m;}
+const auraTextures=new Map(),auraMaterials=new Map();
+function createAuraTexture(style='rune'){
+  if(auraTextures.has(style))return auraTextures.get(style);
+  if(typeof document==='undefined'||typeof document.createElement!=='function')return null;
+  const size=256,canvas=document.createElement('canvas');
+  canvas.width=size;canvas.height=size;
+  const ctx=canvas.getContext?.('2d');
+  if(!ctx)return null;
+  const c=size/2,rMax=size*0.49;
+  const strokeArc=(r,a0,a1,lw,alpha)=>{
+    ctx.strokeStyle=`rgba(255,255,255,${alpha})`;
+    ctx.lineWidth=lw;
+    ctx.lineCap='round';
+    ctx.beginPath();ctx.arc(c,c,r,a0,a1);ctx.stroke();
+  };
+  if(style==='updraft-ribbon'){
+    ctx.clearRect(0,0,size,size);
+    const drawRibbon=(offsetX,width,alphaPeak)=>{
+      for(let s=0;s<48;s++){
+        const t0=s/48,t1=(s+1)/48;
+        const env=Math.sin(Math.PI*t0)**1.4;
+        if(env<0.02)continue;
+        const x0=(offsetX+t0*size)%size,x1=x0+(size/48)*1.6;
+        const y0=size*(1-t0),y1=size*(1-t1);
+        const lw=width*(0.35+0.65*env);
+        ctx.strokeStyle=`rgba(255,255,255,${(alphaPeak*env).toFixed(3)})`;
+        ctx.lineWidth=lw;ctx.lineCap='round';
+        for(const shift of [-size,0,size]){
+          ctx.beginPath();ctx.moveTo(x0+shift,y0);ctx.lineTo(x1+shift,y1);ctx.stroke();
+        }
+      }
+    };
+    drawRibbon(0,18,0.86);
+    drawRibbon(size*0.33,12,0.58);
+    drawRibbon(size*0.67,15,0.72);
+    const tex=new THREE.CanvasTexture(canvas);
+    tex.wrapS=THREE.RepeatWrapping;tex.wrapT=THREE.ClampToEdgeWrapping;
+    tex.needsUpdate=true;
+    auraTextures.set(style,tex);return tex;
+  }
+  const wash=ctx.createRadialGradient(c,c,rMax*0.1,c,c,rMax);
+  if(style==='swirl'){
+    wash.addColorStop(0,'rgba(255,255,255,0)');
+    wash.addColorStop(0.55,'rgba(255,255,255,0.08)');
+    wash.addColorStop(0.84,'rgba(255,255,255,0.34)');
+    wash.addColorStop(0.92,'rgba(255,255,255,0.68)');
+    wash.addColorStop(1,'rgba(255,255,255,0)');
+    ctx.fillStyle=wash;ctx.fillRect(0,0,size,size);
+    for(let arm=0;arm<4;arm++){
+      const base=arm*Math.PI*0.5;
+      for(let s=0;s<28;s++){
+        const t0=s/28,t1=(s+1)/28;
+        const r0=rMax*(0.94-t0*0.42),r1=rMax*(0.94-t1*0.42);
+        const a0=base+t0*2.05,a1=base+t1*2.05;
+        const alpha=(1-t0)*0.82*(0.35+0.65*Math.sin(Math.PI*t0));
+        ctx.strokeStyle=`rgba(255,255,255,${alpha.toFixed(3)})`;
+        ctx.lineWidth=1.8+(1-t0)*6.2;ctx.lineCap='round';
+        ctx.beginPath();
+        ctx.moveTo(c+Math.cos(a0)*r0,c+Math.sin(a0)*r0);
+        ctx.lineTo(c+Math.cos(a1)*r1,c+Math.sin(a1)*r1);
+        ctx.stroke();
+      }
+    }
+    for(let i=0;i<4;i++)strokeArc(rMax*0.92,i*Math.PI*0.5+0.12,i*Math.PI*0.5+0.62,2.6,0.72);
+  }else if(style==='pulse'){
+    wash.addColorStop(0,'rgba(255,255,255,0.06)');
+    wash.addColorStop(0.56,'rgba(255,255,255,0.12)');
+    wash.addColorStop(0.70,'rgba(255,255,255,0.38)');
+    wash.addColorStop(0.84,'rgba(255,255,255,0.18)');
+    wash.addColorStop(0.92,'rgba(255,255,255,0.82)');
+    wash.addColorStop(1,'rgba(255,255,255,0)');
+    ctx.fillStyle=wash;ctx.fillRect(0,0,size,size);
+    strokeArc(rMax*0.89,0,Math.PI*2,4.2,0.92);
+    strokeArc(rMax*0.68,0,Math.PI*2,2.6,0.62);
+    for(let i=0;i<8;i++){
+      const a=i*Math.PI*0.25,rx=c+Math.cos(a)*rMax*0.785,ry=c+Math.sin(a)*rMax*0.785;
+      ctx.save();ctx.translate(rx,ry);ctx.rotate(a+Math.PI*0.25);
+      ctx.fillStyle='rgba(255,255,255,0.82)';ctx.fillRect(-3.4,-3.4,6.8,6.8);ctx.restore();
+    }
+  }else if(style==='spore'){
+    wash.addColorStop(0,'rgba(255,255,255,0.05)');
+    wash.addColorStop(0.58,'rgba(255,255,255,0.16)');
+    wash.addColorStop(0.83,'rgba(255,255,255,0.42)');
+    wash.addColorStop(0.94,'rgba(255,255,255,0.62)');
+    wash.addColorStop(1,'rgba(255,255,255,0)');
+    ctx.fillStyle=wash;ctx.fillRect(0,0,size,size);
+    ctx.strokeStyle='rgba(255,255,255,0.72)';ctx.lineWidth=3.6;ctx.beginPath();
+    for(let i=0;i<=96;i++){
+      const a=i/96*Math.PI*2;
+      const rr=rMax*(0.85+0.045*Math.sin(a*3+0.5)+0.028*Math.cos(a*5-0.8));
+      const x=c+Math.cos(a)*rr,y=c+Math.sin(a)*rr;
+      if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+    }
+    ctx.closePath();ctx.stroke();
+    for(let i=0;i<14;i++){
+      const a=i/14*Math.PI*2+0.12*Math.sin(i*2.3);
+      const rr=rMax*(0.72+0.16*((i*37%10)/10));
+      const mx=c+Math.cos(a)*rr,my=c+Math.sin(a)*rr,rad=4+(i%3)*2.5;
+      const g=ctx.createRadialGradient(mx,my,0,mx,my,rad);
+      g.addColorStop(0,'rgba(255,255,255,0.95)');
+      g.addColorStop(0.45,'rgba(255,255,255,0.42)');
+      g.addColorStop(1,'rgba(255,255,255,0)');
+      ctx.fillStyle=g;ctx.beginPath();ctx.arc(mx,my,rad,0,Math.PI*2);ctx.fill();
+    }
+  }else if(style==='spring'){
+    wash.addColorStop(0,'rgba(255,255,255,0.14)');
+    wash.addColorStop(0.55,'rgba(255,255,255,0.22)');
+    wash.addColorStop(0.84,'rgba(255,255,255,0.48)');
+    wash.addColorStop(0.95,'rgba(255,255,255,0.68)');
+    wash.addColorStop(1,'rgba(255,255,255,0)');
+    ctx.fillStyle=wash;ctx.fillRect(0,0,size,size);
+    strokeArc(rMax*0.91,0,Math.PI*2,3.4,0.88);
+    strokeArc(rMax*0.74,0,Math.PI*2,2.2,0.58);
+    strokeArc(rMax*0.56,0,Math.PI*2,1.6,0.40);
+    for(let i=0;i<6;i++)strokeArc(rMax*0.825,i*Math.PI/3+0.1,i*Math.PI/3+0.55,3.2,0.72);
+  }else{
+    wash.addColorStop(0,'rgba(255,255,255,0)');
+    wash.addColorStop(0.62,'rgba(255,255,255,0.08)');
+    wash.addColorStop(0.82,'rgba(255,255,255,0.34)');
+    wash.addColorStop(0.90,'rgba(255,255,255,0.78)');
+    wash.addColorStop(1,'rgba(255,255,255,0)');
+    ctx.fillStyle=wash;ctx.fillRect(0,0,size,size);
+    for(let i=0;i<3;i++){
+      const a0=i*(Math.PI*2/3)+0.16;
+      strokeArc(rMax*0.885,a0,a0+1.72,4.4,0.92);
+      strokeArc(rMax*0.74,a0+0.35,a0+1.52,2.0,0.58);
+    }
+    for(let i=0;i<12;i++){
+      const a=i*(Math.PI/6);
+      ctx.strokeStyle=i%3===0?'rgba(255,255,255,0.92)':'rgba(255,255,255,0.55)';
+      ctx.lineWidth=i%3===0?2.6:1.5;
+      ctx.beginPath();
+      ctx.moveTo(c+Math.cos(a)*rMax*0.755,c+Math.sin(a)*rMax*0.755);
+      ctx.lineTo(c+Math.cos(a)*rMax*0.84,c+Math.sin(a)*rMax*0.84);
+      ctx.stroke();
+    }
+    for(let i=0;i<4;i++){
+      const a=i*Math.PI*0.5,rx=c+Math.cos(a)*rMax*0.885,ry=c+Math.sin(a)*rMax*0.885;
+      ctx.save();ctx.translate(rx,ry);ctx.rotate(a+Math.PI*0.25);
+      ctx.fillStyle='rgba(255,255,255,0.95)';ctx.fillRect(-3.8,-3.8,7.6,7.6);ctx.restore();
+    }
+  }
+  const tex=new THREE.CanvasTexture(canvas);
+  tex.needsUpdate=true;
+  auraTextures.set(style,tex);
+  return tex;
+}
+function auraMaterial(style,color,opacity,clippingPlanes){
+  const tex=createAuraTexture(style);
+  if(!tex)return null;
+  if(clippingPlanes?.length){
+    return new THREE.MeshBasicMaterial({map:tex,color,transparent:true,opacity,side:THREE.DoubleSide,depthWrite:false,clippingPlanes});
+  }
+  const key=`${style}:${color}:${opacity}`;
+  if(!auraMaterials.has(key)){
+    auraMaterials.set(key,new THREE.MeshBasicMaterial({map:tex,color,transparent:true,opacity,side:THREE.DoubleSide,depthWrite:false}));
+  }
+  return auraMaterials.get(key);
+}
+export function ring(radius,color,opacity=.7,style='rune',clippingPlanes=null){
+  const mat=auraMaterial(style,color,opacity,clippingPlanes);
+  const geo=mat?new THREE.PlaneGeometry(radius*2,radius*2):new THREE.RingGeometry(radius*.86,radius,48);
+  const m=new THREE.Mesh(geo,mat||new THREE.MeshBasicMaterial({color,transparent:true,opacity,side:THREE.DoubleSide,depthWrite:false,...(clippingPlanes?.length?{clippingPlanes}:{})}));
+  m.rotation.x=-Math.PI/2;m.position.y=.04;
+  m.userData.isAuraRing=true;m.userData.baseOpacity=opacity;m.userData.auraStyle=style;
+  if(mat&&!clippingPlanes?.length)m.userData.sharedAuraMaterial=true;
+  return m;
+}
 const swordShapes={balanced:[.11,.74,.26],greatsword:[.22,.98,.33],rapier:[.047,.83,.18]};
 export const WEAPON_TRAIL_PROFILES = {
   balanced: { color: 0xaef2e0, width: 0.11, length: 0.92, maxOpacity: 0.42, fadePower: 1.4 },
@@ -35,7 +208,7 @@ export function heroModel(weapon='balanced'){
   g.add(box(.48,.08,.4,0x3d4b3c,0,1.33,0),ring(.48,0xf5f6e5));
   const scarf=box(.14,.44,.045,palette.yellow,.23,.72,.2);scarf.rotation.z=-.2;g.add(scarf);
   // Capture the procedural body before the shared sword and scene attachments arrive.
-  const bodyResources=g.children.flatMap(child=>[child.geometry,child.material]);
+  const bodyResources=g.children.flatMap(child=>child.userData?.sharedAuraMaterial?[child.geometry]:[child.geometry,child.material]);
   g.userData.releaseModel=()=>{
     for(const resource of bodyResources)resource.dispose();
     bodyResources.length=0;
@@ -188,7 +361,7 @@ export function themeTexture(themeKey='outpost',surfaceKind='floor'){
 /** 所有模型共享单位几何与材质，动画仅修改变换。 */
 const geometries=new Map(),materials=new Map();
 function geometry(kind){
-  if(!geometries.has(kind))geometries.set(kind,kind==='box'?new THREE.BoxGeometry(1,1,1):kind==='crystal'?new THREE.OctahedronGeometry(.5):kind==='cone'?new THREE.ConeGeometry(.5,1,3):kind==='orb'?new THREE.IcosahedronGeometry(.5,0):kind==='torus'?new THREE.TorusGeometry(.5,.045,4,24):kind==='ring'?new THREE.RingGeometry(.86,1,40):new THREE.CylinderGeometry(.5,.5,1,kind==='octagon'?8:10));
+  if(!geometries.has(kind))geometries.set(kind,kind==='box'?new THREE.BoxGeometry(1,1,1):kind==='crystal'?new THREE.OctahedronGeometry(.5):kind==='cone'?new THREE.ConeGeometry(.5,1,3):kind==='orb'?new THREE.IcosahedronGeometry(.5,0):kind==='torus'?new THREE.TorusGeometry(.5,.045,4,24):kind==='ring'?new THREE.RingGeometry(.86,1,40):kind==='disc'?new THREE.PlaneGeometry(2,2):kind==='ribbon-cyl'?new THREE.CylinderGeometry(.5,.5,1,24,1,true):new THREE.CylinderGeometry(.5,.5,1,kind==='octagon'?8:10));
   return geometries.get(kind);
 }
 function sharedMaterial(color,glow=false,opacity=1){
@@ -199,7 +372,14 @@ function sharedMaterial(color,glow=false,opacity=1){
 function piece(g,name,kind,color,size,pos=[0,0,0],glow=false,opacity=1){
   const m=new THREE.Mesh(geometry(kind),sharedMaterial(color,glow,opacity));m.name=name;m.scale.set(...size);m.position.set(...pos);m.castShadow=m.receiveShadow=opacity===1;g.add(m);return m;
 }
-function halo(g,name,r,color,y=.04,opacity=.70){const m=piece(g,name,'ring',color,[r,r,r],[0,y,0],true,opacity);m.rotation.x=-Math.PI/2;return m;}
+function halo(g,name,r,color,y=.04,opacity=.70,style='rune',clippingPlanes=null){
+  const mat=auraMaterial(style,color,opacity,clippingPlanes);
+  const m=mat?new THREE.Mesh(geometry('disc'),mat):piece(g,name,'ring',color,[r,r,r],[0,y,0],true,opacity);
+  if(mat){m.name=name;m.scale.set(r,r,r);m.position.set(0,y,0);m.castShadow=m.receiveShadow=false;g.add(m);}
+  m.rotation.x=-Math.PI/2;
+  m.userData.isAuraRing=true;m.userData.baseOpacity=opacity;m.userData.auraStyle=style;
+  return m;
+}
 
 function attachSpeciesParts(g,species){
   const attachments=[];
@@ -310,7 +490,8 @@ export function buildEnemyModel(e,themeKey='outpost',time=0){
   const hp=piece(g,'生命条','box',0xe99a6c,[1,.065,.07],[0,elite?2.08:1.95,0]);
   const windupRing=halo(g,'蓄力预警环',1.1,0xff8c42,.055,.38);windupRing.visible=false;
   Object.assign(g.userData,{hp,body,leftArm,rightArm,head,core,windupRing,isEnemy:true});
-  const modelSlot=e.kind==='defector'?'defector':(elite?'elite':e.kind);
+  const bossSlot=typeof e.bossProfile==='string'&&Object.hasOwn(BOSS_MODEL_SLOTS,e.bossProfile)?BOSS_MODEL_SLOTS[e.bossProfile]:null;
+  const modelSlot=bossSlot||(e.kind==='defector'?'defector':(elite?'elite':e.kind));
   const organs=attachSpeciesParts(g,e.archetype??e.kind);
   finishModel(g,{kind:modelSlot,entity:e,themeKey},['生命条','蓄力预警环',...organs]);
   if(elite||e.boss||e.kind==='defector')attachRankRings(g,e.boss||e.kind==='defector');
@@ -399,6 +580,9 @@ function attachWard(g,ward){
 function attachMonsterMagic(g,e){
   const marks=(e.spellAffixes||[]).map(id=>AFFIX_CATALOG[id]).filter(Boolean);
   for(const adaptation of e.adaptations||[])marks.push({name:adaptation,element:adaptation.replace(/^adapt-/,'')});
+  if(!marks.length && Array.isArray(e.directorElements)){
+    for(const el of e.directorElements)if(PROP_ELEMENTS[el])marks.push({name:el,element:el});
+  }
   if(e.ward)attachWard(g,e.ward);
   if(marks.length){
     halo(g,'源系光环',.82,PROP_ELEMENTS[marks[0].element]??0xffcb71,.07,.76);
@@ -441,7 +625,8 @@ function buildFieldModel(g,e){
   const color=({ 'element-altar':PROP_ELEMENTS[e.element], 'field-anvil':0xffac58, 'glimmer-spring':0x75e7dc,
     'puzzle-stash':0xae98ff,'corrupt-obelisk':0xc96fe8 })[k]||0x94c5ff;
   const glow=e.claimed?0x788579:color;
-  halo(g,'野外刻印',k==='glimmer-spring'?e.radius:1.24,glow,.04,.6);
+  const fieldRing=halo(g,'野外刻印',k==='glimmer-spring'?e.radius:1.24,glow,.04,.6,k==='glimmer-spring'?'spring':'rune');
+  if(k==='glimmer-spring')g.userData.springRing=fieldRing;
   if(k==='glimmer-spring'){
     piece(g,'泉池','octagon',0x5b777c,[2.8,.27,2.8],[0,.12,0]);
     piece(g,'泉眼','cylinder',color,[2.42,.09,2.42],[0,.28,0],true,.86);
@@ -464,7 +649,7 @@ function buildFieldModel(g,e){
     piece(g,'方尖碑基座','octagon',0x413847,[1.54,.34,1.54],[0,.17,0]);
     piece(g,'方尖碑身','box',0x51445b,[.68,1.75,.68],[0,1.14,0]);
     piece(g,'孢晶碑冠','crystal',color,[.94,1.25,.94],[0,2.27,0],true);
-    for(let i=0;i<3;i++)halo(g,'蚀雾符纹',.55+i*.11,color,.52+i*.4);
+    for(let i=0;i<3;i++)halo(g,'蚀雾符纹',.55+i*.11,color,.52+i*.4,.70,'spore');
   }else{
     piece(g,'祭坛石座','octagon',0x788183,[1.65,.35,1.65],[0,.18,0]);
     for(let i=0;i<3;i++)piece(g,'祭坛石爪','crystal',0x527077,[.28,1.05,.28],[.58*Math.cos(i*2.1),.72,.58*Math.sin(i*2.1)]);
@@ -574,7 +759,7 @@ function buildEcologyProp(g,e,time){
         const leaf=piece(wings,'旋风金叶','crystal',i%2?0xffcc60:0xf59843,[.19,.13,.55],[Math.cos(angle)*d,i*.12,Math.sin(angle)*d],true);
         leaf.rotation.y=-angle;
       }
-      keep('slipstreamRing',halo(g,'顺风气流环',radius,0xffa446,.10,.68));
+      keep('slipstreamRing',halo(g,'顺风气流环',radius,0xffa446,.10,.68,'swirl'));
       break;
     }
     case 'leaf-wall': {
@@ -595,7 +780,7 @@ function buildEcologyProp(g,e,time){
       piece(g,'青绿巨菌伞','orb',procedural?0x456950:0x66ac71,[2,.67*flatten,2],[0,.72*flatten,0]);
       for(let i=0;i<6;i++)piece(g,'菌伞斑纹','orb',procedural?0x658a68:0xb3e5a5,[.18,.08,.18],
         [Math.cos(i*Math.PI/3)*.56,.96*flatten,Math.sin(i*Math.PI/3)*.56]);
-      keep('bounceRing',halo(g,'弹力菌环',1.08,procedural?0x5a8060:0xaef3a1,.09,procedural?.32:.76));
+      keep('bounceRing',halo(g,'弹力菌环',1.08,procedural?0x5a8060:0xaef3a1,.09,procedural?.32:.76,'pulse'));
       break;
     }
     case 'dew-orb': {
@@ -654,7 +839,7 @@ export function buildPropModel(e,time=0){
     for(let i=0;i<3;i++)piece(g,'八角阶梯石座','octagon',i%2?0x566965:0x81918a,[1.5-i*.26,.16,1.5-i*.26],[0,.08+i*.16,0]);
     for(const x of [-.4,.4])for(const z of [-.4,.4]){const m=piece(g,'导能支柱','box',0x405955,[.12,.95,.12],[x,.91,z]);m.rotation.set(z*.4,0,-x*.4);}
     const core=piece(g,'悬浮核心水晶','crystal',glow,[.65,.95,.65],[0,1.4,0],true);g.userData.core=core;
-    halo(g,'底部共鸣环',.82,glow,.04,.65);halo(g,'内环',.58,glow,.5,.45);
+    g.userData.beaconBaseRing=halo(g,'底部共鸣环',.82,glow,.04,.65,'rune');g.userData.beaconInnerRing=halo(g,'内环',.58,glow,.5,.45,'pulse');
     if(e.active){
       const orbit=piece(g,'旋转角饰环','torus',0xffdf6c,[1.5,1.5,1.5],[0,1.4,0],true);orbit.rotation.x=1.1;g.userData.orbit=orbit;
       piece(g,'通天光束柱','cylinder',0xcaffdd,[.14,5,.14],[0,4,0],true,.2);
@@ -662,7 +847,10 @@ export function buildPropModel(e,time=0){
     }
   }else if(e.kind==='decoy'){
     const element=e.element||'plant',color=PROP_ELEMENTS[element]||PROP_ELEMENTS.plant;
-    piece(g,'图腾底座','octagon',0x374b47,[.66,.15,.66],[0,.08,0]);halo(g,'源系光环',.48,color,.025,.65);
+    piece(g,'图腾底座','octagon',0x374b47,[.66,.15,.66],[0,.08,0]);
+    piece(g,'符文台阶','octagon',0x2a3936,[.52,.038,.52],[0,.174,0]);
+    halo(g,'源系符文台',.31,color,.196,.88,'pulse');
+    halo(g,'源系光环',.64,color,.025,.78,'rune');
     if(element==='plant'){
       piece(g,'藤蔓木桩','cylinder',0x735d3b,[.31,1.05,.31],[0,.65,0]);
       for(let i=0;i<4;i++){const vine=piece(g,'缠绕藤环','torus',color,[.4,.4,.4],[0,.35+i*.2,0]);vine.rotation.x=1.2;const leaf=piece(g,'叶片','crystal',color,[.23,.45,.1],[Math.sin(i*2)*.25,.68+i*.15,Math.cos(i*2)*.25]);leaf.rotation.z=i;}
@@ -692,13 +880,25 @@ export function buildPropModel(e,time=0){
     const pylon=piece(g,'叶轮立柱','cylinder',0x728a84,[.28,1.3,.28],[0,.75,0]);
     const blades=new THREE.Group();blades.position.y=1.35;g.add(blades);g.userData.blades=blades;
     for(let i=0;i<4;i++){const wing=piece(blades,'风叶','box',e.active?0x9df7e2:0x95aca3,[.75,.08,.22],[Math.cos(i*Math.PI/2)*.42,0,Math.sin(i*Math.PI/2)*.42],Boolean(e.active));wing.rotation.y=i*Math.PI/2;}
-    g.userData.windRing=halo(g,'风轮气环',e.updraft?.radius||1.6,e.active?0x84f5dc:0x6e857e,.04,e.active?.75:.35);
-    if(e.active)piece(g,'上升风柱','cylinder',0x9efae7,[.9,4,.9],[0,2.1,0],true,.18);
+    g.userData.windRing=halo(g,'风轮气环',e.updraft?.radius||1.6,e.active?0x84f5dc:0x6e857e,.04,e.active?.75:.35,'swirl');
+    if(e.active){
+      const updraftCol=piece(g,'上升风柱','cylinder',0x9efae7,[.9,4,.9],[0,2.1,0],true,.18);
+      const ribbonMat=auraMaterial('updraft-ribbon',0xbefcf0,.52);
+      if(ribbonMat){
+        const outerRibbon=new THREE.Mesh(geometry('ribbon-cyl'),ribbonMat);
+        outerRibbon.name='上升风旋带';outerRibbon.scale.set(1.55,1.02,1.55);outerRibbon.userData.isUpdraftRibbon=true;
+        const innerRibbon=new THREE.Mesh(geometry('ribbon-cyl'),ribbonMat);
+        innerRibbon.name='内上升风旋带';innerRibbon.scale.set(1.18,.88,1.18);innerRibbon.rotation.y=Math.PI*.6;innerRibbon.userData.isUpdraftRibbon=true;
+        updraftCol.add(outerRibbon,innerRibbon);
+        g.userData.updraftRibbons=[outerRibbon,innerRibbon];
+      }
+      g.userData.updraftColumn=updraftCol;
+    }
   }else if(e.kind==='refract-prism'){
     piece(g,'棱镜基座','octagon',0x3f4c55,[1.1,.22,1.1],[0,.11,0]);
     const core=piece(g,'折射棱镜','crystal',0x9de6ff,[.78,1.25,.78],[0,1.1,0],true);g.userData.core=core;
-    g.userData.prismRing=halo(g,'棱镜共鸣环',.8,0x89d6ff,.05,.65);
-    g.userData.refractFlash=halo(g,'折射闪环',1,0xe6fbff,.12,.9);
+    g.userData.prismRing=halo(g,'棱镜共鸣环',.8,0x89d6ff,.05,.65,'pulse');
+    g.userData.refractFlash=halo(g,'折射闪环',1,0xe6fbff,.12,.9,'pulse');
     g.userData.refractFlash.visible=false;
   }else if(e.kind==='plant-pad'){
     piece(g,'古木压板台','box',0x55493a,[2.4,.12,2.4],[0,.06,0]);
@@ -706,14 +906,15 @@ export function buildPropModel(e,time=0){
   }else if(['gale-rift','mana-cluster','brood-sac','spore-nest'].includes(e.kind)){
     const r=e.radius??(e.kind==='mana-cluster'?5.5:6);
     const tint=e.kind==='gale-rift'?0x79d9cf:e.kind==='mana-cluster'?0x8cc8ff:0xb45de6;
-    halo(g,'奇观领域环',r,tint,.035,.48);
+    const zoneStyle=e.kind==='gale-rift'?'swirl':e.kind==='mana-cluster'?'pulse':'spore';
+    g.userData.zoneRing=halo(g,'奇观领域环',r,tint,.035,.48,zoneStyle);
     if(e.kind==='gale-rift'){
       piece(g,'风隙柱','cylinder',tint,[.35,2.4,.35],[0,1.2,0],true,.45);
-      g.userData.risingRing=halo(g,'悬风环',1.1,tint,1.1,.75);
+      g.userData.risingRing=halo(g,'悬风环',1.1,tint,1.1,.75,'pulse');
       g.userData.featherRings=[1,-1].map((side,index)=>{
         const orbit=new THREE.Group();orbit.name='风羽流动环';g.add(orbit);
         const radius=1.25+index*.48,color=index?0xe6c77b:0x8ae4d4;
-        halo(orbit,'风轨',radius,color,.16+index*.12,.42);
+        halo(orbit,'风轨',radius,color,.16+index*.12,.42,'swirl');
         for(let j=0;j<3;j++){
           const angle=j*Math.PI*2/3;
           const feather=piece(orbit,'风羽','crystal',color,[.15,.12,.48],[radius*Math.cos(angle),.25+index*.12,radius*Math.sin(angle)],true);
@@ -726,7 +927,7 @@ export function buildPropModel(e,time=0){
     else if(e.kind==='spore-nest'){piece(g,'腐菌孢巢','orb',0x463159,[1.05,.72,1.05],[0,.46,0]);piece(g,'毒孢菌盖','crystal',tint,[.55,.5,.55],[0,.88,0],true);}
     else{piece(g,'母体孢囊','orb',0x4d2a66,[1.15,.95,1.15],[0,.62,0]);piece(g,'孢囊晶核','crystal',tint,[.48,.68,.48],[0,1.02,0],true);}
     if(e.kind==='mana-cluster'||e.kind==='brood-sac'){
-      g.userData.pulseRing=halo(g,'领域脉冲',1.25,e.kind==='mana-cluster'?0xa79eff:0x9e53bd,.19,.56);
+      g.userData.pulseRing=halo(g,'领域脉冲',1.25,e.kind==='mana-cluster'?0xa79eff:0x9e53bd,.19,.56,e.kind==='brood-sac'?'spore':'pulse');
     }
   }
   if(e.kind==='crate'&&!(e.hp>0))return g;

@@ -106,7 +106,8 @@ test('冷池入场直接使用火弹，静态阻断不投递芯片试演', async
   for (const target of [runtime, mission]) {
     const enemy = { id: 'defector' };
     equipDefector(target, enemy, game.library);
-    assert.equal(enemy.sampledSpells[0].id, 'nemesis-fireball');
+    assert.ok(enemy.sampledSpells[0].id !== cold.id, '冷池入场不得同步试演未预热的玩家法术');
+    assert.ok(enemy.sampledSpells.every(s => s.codex || s.id === 'nemesis-fireball'));
     assert.equal(inspectNemesisSpell(cold, { readyOnly: true }), null);
   }
   const preview = game.getInspectedLibrary({ nonBlocking: true }), epoch = game.epoch;

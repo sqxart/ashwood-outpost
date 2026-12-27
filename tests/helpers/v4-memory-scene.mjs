@@ -53,12 +53,13 @@ class ThreeMemoryTracker {
 
 const tracker=new ThreeMemoryTracker(),three=tracker.wrap();
 const dimensions={left:0,top:0,width:320,height:180};
+const stubGradient=()=>({addColorStop(){}});
 function element(){
   return {
     classList:{toggle(){}},append(){},remove(){},setAttribute(){},querySelector(){return null;},
     appendChild(child){child.parentElement=this;},insertBefore(child){this.appendChild(child);},
     getBoundingClientRect:()=>dimensions,
-    getContext:()=>new Proxy({}, {get:()=>()=>{}}),
+    getContext:()=>new Proxy({createRadialGradient:stubGradient,createLinearGradient:stubGradient,getImageData:(_,__,w,h)=>({data:new Uint8ClampedArray(Math.max(1,(w|0)*(h|0)*4))})}, {get:(target,prop)=>prop in target?target[prop]:()=>{}}),
   };
 }
 const doc={querySelector:()=>element(),getElementById:()=>null,createElement:element};
@@ -88,15 +89,25 @@ const hooks=registerHooks({
     const result=next(url,context);
     if(!url.startsWith(root)||!url.endsWith('.mjs'))return result;
     let source=String(result.source).replace(/import \* as THREE from '[^']*three\.module\.js';/g,'const THREE=globalThis.__memoryThree;');
-    if(url===root+'models.mjs')source+='\nexport const staticPools=()=>[...geometries.values(),...materials.values(),...textures.values()];';
+    if(url===root+'models.mjs')source+='\nexport const staticPools=()=>[...geometries.values(),...materials.values(),...textures.values(),...auraTextures.values(),...auraMaterials.values()];';
+    if(url===root+'layer-scene.mjs')source+='\nexport const layerScenePools=()=>[...lockReticleTextures.values(),...footRingTextures.values(),...dustBokehTextures.values()];';
+    if(url===root+'layer-building.mjs')source+='\nexport const layerBuildingPools=()=>[...chasmRimTextures.values(),...routeCompassTextures.values()];';
+    if(url===root+'layer-effects.mjs')source+='\nexport const layerEffectsPools=()=>[...telegraphTexCache.values()].flatMap(e=>Object.values(e).filter(Boolean));';
+    if(url===root+'layer-visibility.mjs')source+='\nexport const layerVisibilityPools=()=>[...mistTextureCache.values()];';
+    if(url===root+'vfx/vfx-spell-forms.mjs')source+='\nexport const spellFormPools=()=>[...spellFormTextures.values()];';
     return {...result,source};
   },
 });
 const {WorldScene}=await import('../../public/scene.mjs');
-const {LayerScene}=await import('../../public/layer-scene.mjs');
+const {LayerScene,layerScenePools}=await import('../../public/layer-scene.mjs');
+const {layerBuildingPools}=await import('../../public/layer-building.mjs');
+const {layerEffectsPools}=await import('../../public/layer-effects.mjs');
+const {layerVisibilityPools}=await import('../../public/layer-visibility.mjs');
+const {spellFormPools}=await import('../../public/vfx/vfx-spell-forms.mjs');
 const {createHubDiorama}=await import('../../public/hub-diorama.mjs');
 const {createWorkshopPreview}=await import('../../public/workshop-preview.mjs');
-const {staticPools,registerModelEnhancer}=await import('../../public/models.mjs');
+const {staticPools:modelStaticPools,registerModelEnhancer}=await import('../../public/models.mjs');
+const staticPools=()=>[...modelStaticPools(),...layerScenePools(),...layerBuildingPools(),...layerEffectsPools(),...layerVisibilityPools(),...spellFormPools()];
 const {createModelEnhancer}=await import('../../public/model-loader.mjs');
 const {GLTFLoader}=await import('../../public/vendor/three/addons/loaders/GLTFLoader.js');
 const assets=new Set();

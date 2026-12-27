@@ -3,6 +3,7 @@ export const LOCAL_ACTIONS = new Set([
   'enter', 'upgrade', 'difficulty', 'weapon', 'companion-kind', 'equip', 'unequip', 'equip-chip',
   'delete-skill', 'adopt-manual', 'abyss-boon', 'abyss-boon-reroll', 'overclock', 'relic-choose',
   'relic-equip', 'relic-set', 'station-revert', 'spell-share', 'trial-spell', 'event-choice', 'trial-range', 'skip-trials',
+  'range-options', 'claim-captured-spell',
 ]);
 
 export const REMOTE_AI_SYNC_ACTIONS = new Set([

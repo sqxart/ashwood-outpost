@@ -52,6 +52,7 @@ test('自定义世界创建、存档重开和删除；晚到的蓝图不能写�
   const database=temporaryDatabase(t),store=database.open();
   let finish;
   let game=new StreamingWorld(store,{startTier:4,blueprintForge:{forge({onComplete}){finish=onComplete;}}});
+  game.setDifficulty('standard');
   game.create(' ','松烟谷','pine','风桥',{worldModifiers:{traits:['rich-spores','unknown','rich-spores'],other:true}});
   const id=game.world.id;
   assert.match(id,/^w-[0-9a-f]{8}$/);

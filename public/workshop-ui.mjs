@@ -92,7 +92,7 @@ function getCardCapsFallback() {
   return { canSaveAlbum: sup('saveImageToAlbum'), canSharePicture: sup('sharePicture') };
 }
 
-const HALL_TAGS = Object.freeze(['爆发', '聚怪', '控制', '图腾', '位移', '辅助', '剑阵', '引爆', '剧毒', '圣光', '双系融合']);
+const HALL_TAGS = Object.freeze(['增益', '爆发', '聚怪', '控制', '图腾', '位移', '辅助', '剑阵', '引爆', '剧毒', '圣光', '双系融合']);
 const HALL_CREATORS = Object.freeze(['前哨预置', '开发者精选', '早期试玩精选', '殿堂精选']);
 
 /** 纯函数筛选静态秘典法术（关键词、元素、玩法标签、T1–T5 阶位、来源）。 */
@@ -129,6 +129,84 @@ let toyForgeModulePromise = null;
 async function loadToyForgeModule() {
   toyForgeModulePromise ??= import('./toy-spell-forge.mjs');
   return toyForgeModulePromise;
+}
+let spellFeedbackModulePromise = null;
+async function loadSpellFeedback() {
+  spellFeedbackModulePromise ??= import(import.meta.url.startsWith('file:') ? '../src/spell-feedback.mjs' : '/shared/spell-feedback.mjs');
+  return spellFeedbackModulePromise;
+}
+const FEEDBACK_TAG_FALLBACK = [
+  { id: 'forge_failed', label: '生成失败 / 报错' },
+  { id: 'unsupported_mechanic', label: '提示不支持，希望加入该机制' },
+  { id: 'effect_mismatch', label: '实际效果与描述不符' },
+  { id: 'combat_feel', label: '打不中 / 数值刮痧 / 手感奇怪' },
+];
+const MAX_LOCAL_FEEDBACK_TRACES = 5;
+const localFeedbackTraces = [];
+let localTraceSeq = 0;
+function pushFallbackTrace(entry = {}) {
+  const traceId = entry.traceId || `lt-${Date.now().toString(36)}-${(++localTraceSeq).toString(36)}`;
+  const item = {
+    traceId,
+    ts: entry.ts || new Date().toISOString(),
+    prompt: String(entry.prompt || '').trim().slice(0, 400),
+    mode: String(entry.mode || 'create').slice(0, 24),
+    tier: Math.max(0, Math.min(5, Math.floor(Number(entry.tier) || 2))),
+    forbidden: entry.forbidden === true,
+    channel: String(entry.channel || '').slice(0, 24),
+    rawSource: typeof entry.rawSource === 'string' ? entry.rawSource.slice(0, 3000) : '',
+    finalSource: typeof entry.finalSource === 'string' ? entry.finalSource.slice(0, 3000) : '',
+    healKind: String(entry.healKind || '').slice(0, 40),
+    roundErrors: Array.isArray(entry.roundErrors) ? entry.roundErrors.slice(0, 8) : [],
+    trialSummary: entry.trialSummary && typeof entry.trialSummary === 'object' ? { ...entry.trialSummary } : null,
+    version: Math.max(1, Math.floor(Number(entry.version) || 1)),
+    spellId: String(entry.spellId || '').slice(0, 80),
+    spellName: String(entry.spellName || '').slice(0, 60),
+    ok: entry.ok === true,
+    errorCode: String(entry.errorCode || '').slice(0, 40),
+    baseSpellSummary: entry.baseSpellSummary || null,
+  };
+  const idx = localFeedbackTraces.findIndex(t => t.traceId === traceId);
+  if (idx >= 0) localFeedbackTraces.splice(idx, 1);
+  localFeedbackTraces.push(item);
+  while (localFeedbackTraces.length > MAX_LOCAL_FEEDBACK_TRACES) localFeedbackTraces.shift();
+  void loadToyForgeModule().then(m => m.recordForgeTrace?.(item)).catch(() => {});
+  return item;
+}
+async function readRecentForgeTraces() {
+  const merged = new Map();
+  for (const item of localFeedbackTraces) merged.set(item.traceId, item);
+  try {
+    const forgeMod = await loadToyForgeModule();
+    for (const item of forgeMod.getForgeTraces?.() || []) {
+      if (item?.traceId) merged.set(item.traceId, item);
+    }
+  } catch { /* 无模块时仅保留本页缓存 */ }
+  return [...merged.values()]
+    .sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || '')))
+    .slice(0, MAX_LOCAL_FEEDBACK_TRACES);
+}
+function buildCombatSnapshot(state, spellId) {
+  if (!state || typeof state !== 'object') return null;
+  const stats = state?.combat?.stats || null;
+  const rawBuffs = state?.combat?.player?.activeBuffs;
+  const activeBuffs = Array.isArray(rawBuffs)
+    ? rawBuffs.slice(0, 8).map(b => typeof b === 'string' ? b : (b?.kind || b?.label || '')).filter(Boolean)
+    : (rawBuffs && typeof rawBuffs === 'object' ? Object.keys(rawBuffs).slice(0, 8) : []);
+  const relicIds = Array.isArray(state?.relics?.equipped)
+    ? state.relics.equipped.slice(0, 6)
+    : (Array.isArray(state?.profile?.relics?.equipped) ? state.profile.relics.equipped.slice(0, 6) : []);
+  const snapshot = {
+    ...(state?.mission?.id || state?.world?.id || state?.location ? { missionId: state?.mission?.id || state?.world?.id || state?.location } : {}),
+    ...(state?.profile?.tier != null ? { tier: state.profile.tier } : {}),
+    ...(state?.mission?.floor != null ? { floor: state.mission.floor } : {}),
+    ...(spellId && stats?.abilityCastsById?.[spellId] != null ? { spellCasts: stats.abilityCastsById[spellId] } : (stats?.abilityCasts != null ? { spellCasts: stats.abilityCasts } : {})),
+    ...(spellId && stats?.abilityHitsById?.[spellId] != null ? { spellHits: stats.abilityHitsById[spellId] } : {}),
+    ...(spellId && stats?.abilityDamage?.[spellId] != null ? { spellDamage: Math.round(stats.abilityDamage[spellId]) } : {}),
+    ...(activeBuffs.length ? { activeBuffs } : {}),
+    ...(relicIds.length ? { relicIds } : {}),
+  };
+  return Object.keys(snapshot).length ? snapshot : null;
 }
 /* TOY_STRIP_START */
 let ollamaBridgeModulePromise = null;
@@ -316,6 +394,90 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
   let previousSlots=null;
   const libraryRows=new Map(),jobCards=new Map();
   const rangeState = { btn: null, inDurableWorld: false, skill: null };
+  let capturedOfferBanner = null;
+  function isCapturedSkill(skill) {
+    return Boolean(skill && (skill.source === 'captured' || skill.captured === true));
+  }
+  function findOfferedCapturedSkill(state, offer) {
+    const library = state?.library || [];
+    if (!offer || !library.length) return null;
+    if (offer.spellId) {
+      const byId = library.find(s => s.id === offer.spellId);
+      if (byId) return byId;
+    }
+    if (offer.id) {
+      const byOffer = library.find(s => s.id === offer.id || s.id === 'captured-' + String(offer.id).slice(0, 24));
+      if (byOffer) return byOffer;
+    }
+    if (offer.name) {
+      const byName = library.find(s => isCapturedSkill(s) && s.name === offer.name);
+      if (byName) return byName;
+    }
+    return null;
+  }
+  function openCapturedSpellEditor(skill, offer = null) {
+    const doc = globalThis.document;
+    const createTab = $('workshopCreateTab');
+    if (createTab && typeof createTab.click === 'function') createTab.click();
+    const modeSelect = $('researchMode');
+    const baseSelect = $('researchBase');
+    const reqInput = $('researchRequest');
+    if (modeSelect) {
+      modeSelect.value = 'revise';
+      modeSelect.onchange?.();
+      try { modeSelect.dispatchEvent?.(new Event('change')); } catch {}
+    }
+    if (skill && baseSelect) {
+      const hasOption = [...(baseSelect.options || [])].some(opt => opt.value === skill.id);
+      if (!hasOption && typeof Option === 'function' && typeof baseSelect.add === 'function') {
+        baseSelect.add(new Option(`${skill.name} (v${skill.version || 1})`, skill.id));
+      }
+      baseSelect.value = skill.id;
+      baseSelect.onchange?.();
+      try { baseSelect.dispatchEvent?.(new Event('change')); } catch {}
+    }
+    globalThis.__ashwoodWorkshopForge?.syncModeUi?.();
+    if (skill) {
+      showWorkshopToast(`已载入缴获法术「${skill.name}」，可继续修订或切换双系融合`);
+    } else if (offer?.name) {
+      if (reqInput && !String(reqInput.value || '').trim()) {
+        reqInput.value = `以缴获法术「${offer.name}」为蓝本进行修订或融合：`;
+      }
+      showWorkshopToast(`可先领回「${offer.name}」再精确选中，或直接描述修订/融合方向`);
+    }
+    reqInput?.focus?.();
+  }
+  function syncCapturedOfferBanner(state) {
+    const doc = globalThis.document;
+    const offer = state?.combat?.capturedSpellOffer;
+    const researchPanel = doc?.querySelector?.('.research-panel');
+    if (!doc?.createElement || !researchPanel) return;
+    if (!offer?.name && !offer?.spellId) {
+      if (capturedOfferBanner) capturedOfferBanner.hidden = true;
+      return;
+    }
+    if (!capturedOfferBanner) {
+      capturedOfferBanner = doc.createElement('div');
+      capturedOfferBanner.id = 'workshopCapturedOfferBar';
+      capturedOfferBanner.className = 'workshop-captured-offer';
+      const label = doc.createElement('span');
+      label.className = 'workshop-captured-label';
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = 'captured-revise-btn';
+      btn.dataset.capturedAction = 'revise-fusion';
+      btn.textContent = '修订/融合缴获法术';
+      capturedOfferBanner.append(label, btn);
+      if (typeof researchPanel.prepend === 'function') researchPanel.prepend(capturedOfferBanner);
+      else researchPanel.append(capturedOfferBanner);
+    }
+    const label = capturedOfferBanner.querySelector?.('.workshop-captured-label');
+    const btn = capturedOfferBanner.querySelector?.('.captured-revise-btn');
+    const matched = findOfferedCapturedSkill(state, offer);
+    if (label) label.textContent = `缴获法术：${offer.name || matched?.name || '未知术式'}${offer.sourceName ? `（${offer.sourceName}）` : ''}`;
+    if (btn) btn.onclick = () => openCapturedSpellEditor(matched, offer);
+    capturedOfferBanner.hidden = false;
+  }
   function pickRangeSkill(state) {
     const library = state?.library || [];
     const equipped = state?.profile?.equipped || {};
@@ -389,8 +551,16 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     status.setAttribute?.('role', 'status');
     shareInline.append(input, button);
     panel.append(rangeBtn, shareInline, status);
-    if (list) host.insertBefore(panel, list);
-    else host.append(panel);
+    const rangeHint = doc.createElement('p');
+    rangeHint.id = 'workshopRangeHint';
+    rangeHint.className = 'workshop-range-hint';
+    rangeHint.textContent = '靶场默认无限魔力、0.5 秒冷却，可切回真实数值；四区可测棱镜、生态与高台。';
+    if (list) {
+      host.insertBefore(panel, list);
+      host.insertBefore(rangeHint, list);
+    } else {
+      host.append(panel, rangeHint);
+    }
     button.onclick = async () => {
       const raw = input.value;
       try {
@@ -983,6 +1153,303 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     }
   }
 
+  let lastResultTrace = null;
+  let lastFallbackTrace = null;
+  let feedbackDialogState = { dialog: null };
+
+  async function ensureFeedbackDialog({ entrySource = 'library', defaultTag = '', spell = null, trace = null } = {}) {
+    const doc = globalThis.document;
+    if (!doc?.createElement) return;
+    let feedbackMod = null;
+    try { feedbackMod = await loadSpellFeedback(); } catch { /* 使用内置标签兜底 */ }
+    const tags = feedbackMod?.SPELL_FEEDBACK_TAGS || FEEDBACK_TAG_FALLBACK;
+    const isToy = isToyPhaseA() || await loadToyBridgeModule().then(m => Boolean(m.isStaticToyMode?.())).catch(() => false);
+
+    if (!feedbackDialogState.dialog) {
+      const dialog = doc.createElement('dialog');
+      dialog.id = 'spellFeedbackDialog';
+      dialog.className = 'spell-feedback-dialog';
+
+      const head = doc.createElement('div');
+      head.className = 'spell-feedback-head';
+      const title = doc.createElement('h3');
+      title.textContent = '法术反馈';
+      const closeBtn = doc.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'close';
+      closeBtn.setAttribute('aria-label', '关闭反馈窗口');
+      closeBtn.textContent = '×';
+      closeBtn.onclick = () => {
+        if (typeof dialog.close === 'function') dialog.close();
+        else dialog.hidden = true;
+      };
+      head.append(title, closeBtn);
+
+      const traceWrap = doc.createElement('label');
+      traceWrap.className = 'feedback-trace-wrap';
+      traceWrap.textContent = '关联记录';
+      const traceSelect = doc.createElement('select');
+      traceSelect.id = 'spellFeedbackTraceSelect';
+      traceWrap.append(traceSelect);
+
+      const contextLine = doc.createElement('p');
+      contextLine.id = 'spellFeedbackContext';
+      contextLine.className = 'feedback-context-line';
+
+      const tagGrid = doc.createElement('div');
+      tagGrid.id = 'spellFeedbackTags';
+      tagGrid.className = 'feedback-tag-grid';
+      tagGrid.setAttribute('role', 'radiogroup');
+      tagGrid.setAttribute('aria-label', '反馈类型');
+
+      const noteWrap = doc.createElement('label');
+      noteWrap.className = 'feedback-note-wrap';
+      const noteLabelRow = doc.createElement('span');
+      noteLabelRow.className = 'feedback-note-label';
+      noteLabelRow.textContent = '补充说明（可选）';
+      const noteCounter = doc.createElement('span');
+      noteCounter.id = 'spellFeedbackNoteCount';
+      noteCounter.textContent = '0/80';
+      noteLabelRow.append(noteCounter);
+      const noteInput = doc.createElement('textarea');
+      noteInput.id = 'spellFeedbackNote';
+      noteInput.rows = 2;
+      noteInput.maxLength = 80;
+      noteInput.placeholder = '例如：朝右边打总偏一点、想要护盾反震';
+      noteInput.oninput = () => { noteCounter.textContent = `${noteInput.value.length}/80`; };
+      noteWrap.append(noteLabelRow, noteInput);
+
+      const ops = doc.createElement('div');
+      ops.className = 'feedback-ops';
+      const primaryBtn = doc.createElement('button');
+      primaryBtn.id = 'spellFeedbackPrimaryBtn';
+      primaryBtn.type = 'button';
+      primaryBtn.className = 'primary';
+      const secondaryBtn = doc.createElement('button');
+      secondaryBtn.id = 'spellFeedbackCopyBtn';
+      secondaryBtn.type = 'button';
+      secondaryBtn.textContent = '复制诊断码';
+      ops.append(primaryBtn, secondaryBtn);
+
+      const codeWrap = doc.createElement('div');
+      codeWrap.id = 'spellFeedbackCodeWrap';
+      codeWrap.className = 'feedback-code-wrap';
+      codeWrap.hidden = true;
+      const codeHint = doc.createElement('span');
+      codeHint.textContent = '反馈内容（长按或 Ctrl+C 复制）';
+      const codeOutput = doc.createElement('textarea');
+      codeOutput.id = 'spellFeedbackCodeOutput';
+      codeOutput.className = 'feedback-code-output';
+      codeOutput.rows = 4;
+      codeOutput.readOnly = true;
+      codeWrap.append(codeHint, codeOutput);
+
+      const status = doc.createElement('p');
+      status.id = 'spellFeedbackStatus';
+      status.className = 'feedback-status';
+      status.setAttribute('role', 'status');
+      status.setAttribute('aria-live', 'polite');
+
+      dialog.append(head, traceWrap, contextLine, tagGrid, noteWrap, ops, codeWrap, status);
+      (doc.body ?? doc.getElementById('hubWorkshop'))?.append?.(dialog);
+      feedbackDialogState = {
+        dialog, traceWrap, traceSelect, contextLine, tagGrid, noteInput, noteCounter,
+        primaryBtn, secondaryBtn, codeWrap, codeOutput, status,
+        selectedTag: 'effect_mismatch', activePayload: null, activeEntry: 'library',
+      };
+    }
+
+    const traces = await readRecentForgeTraces();
+    const resolvePayloadFromSource = (srcTrace, srcSpell) => {
+      const baseSpell = srcSpell || null;
+      const matchedTrace = srcTrace || (baseSpell?.id ? traces.find(t => t.spellId && t.spellId === baseSpell.id) : null);
+      const spellId = baseSpell?.id || matchedTrace?.spellId || '';
+      const spellName = baseSpell?.name || matchedTrace?.spellName || '';
+      const rawSource = matchedTrace?.rawSource || baseSpell?.source || '';
+      const finalSource = baseSpell?.source || matchedTrace?.finalSource || rawSource;
+      const tier = Number.isInteger(baseSpell?.tier) ? baseSpell.tier : (matchedTrace?.tier ?? Math.max(1, Number(lastState?.profile?.tier) || 2));
+      const forbidden = Boolean(baseSpell?.forbidden ?? matchedTrace?.forbidden);
+      const version = Number.isInteger(baseSpell?.version) ? baseSpell.version : (matchedTrace?.version ?? 1);
+      const prompt = matchedTrace?.prompt || baseSpell?.description || '';
+      const mode = matchedTrace?.mode || baseSpell?.mode || (entrySource === 'library' ? 'library' : 'create');
+      const channel = matchedTrace?.channel || (entrySource === 'library' ? 'library' : (isToy ? 'toy_llm' : 'server'));
+      return {
+        tag: feedbackDialogState.selectedTag,
+        note: feedbackDialogState.noteInput.value.trim().slice(0, 80),
+        prompt,
+        mode,
+        tier,
+        forbidden,
+        channel,
+        version,
+        spellId,
+        spellName,
+        ...(matchedTrace?.baseSpellSummary ? { baseSpellSummary: matchedTrace.baseSpellSummary } : {}),
+        ...(rawSource ? { rawSource } : {}),
+        ...(finalSource ? { finalSource } : {}),
+        ...(matchedTrace?.healKind ? { healKind: matchedTrace.healKind } : {}),
+        ...(matchedTrace?.errorCode ? { errorCode: matchedTrace.errorCode } : {}),
+        ...(matchedTrace?.roundErrors?.length ? { roundErrors: matchedTrace.roundErrors } : {}),
+        ...(matchedTrace?.trialSummary ? { trialSummary: matchedTrace.trialSummary } : {}),
+        combatSnapshot: buildCombatSnapshot(lastState, spellId),
+        entrySource,
+        ts: new Date().toISOString(),
+      };
+    };
+
+    const pickDefaultTag = () => {
+      if (defaultTag) return defaultTag;
+      if (trace?.errorCode === 'unsupported_mechanic') return 'unsupported_mechanic';
+      if (entrySource === 'fallback') return 'forge_failed';
+      return 'effect_mismatch';
+    };
+    feedbackDialogState.selectedTag = pickDefaultTag();
+    feedbackDialogState.activeEntry = entrySource;
+    feedbackDialogState.noteInput.value = '';
+    feedbackDialogState.noteCounter.textContent = '0/80';
+    feedbackDialogState.status.textContent = '';
+    feedbackDialogState.codeWrap.hidden = true;
+    feedbackDialogState.codeOutput.value = '';
+
+    const options = [];
+    const customCurrentKey = spell ? '__current_spell__' : '';
+    if (customCurrentKey) {
+      options.push({ value: customCurrentKey, label: `当前法术：${spell.name || '未命名'} (v${spell.version || 1})`, spell, trace: trace || null });
+    }
+    for (const item of traces) {
+      const labelName = item.spellName || (item.prompt ? item.prompt.slice(0, 14) : '未命名构思');
+      const statusTxt = item.ok ? '成功' : (item.errorCode === 'unsupported_mechanic' ? '不支持' : '失败');
+      options.push({ value: item.traceId, label: `[${statusTxt}] ${labelName} · T${item.tier}`, spell: null, trace: item });
+    }
+    if (!options.length && trace) {
+      options.push({ value: trace.traceId || '__current_trace__', label: trace.spellName || '当前造法记录', spell: null, trace });
+    }
+    const updateContextLine = (selectedOption) => {
+      const payload = resolvePayloadFromSource(selectedOption?.trace || trace, selectedOption?.spell || spell);
+      feedbackDialogState.activePayload = payload;
+      const modeLabel = MODE_LABELS[payload.mode] || (payload.mode === 'offline' ? '本地生成' : payload.mode === 'blocks' ? '选标签' : payload.mode === 'library' ? '术库' : '造法');
+      feedbackDialogState.contextLine.textContent = `${payload.spellName || '未命名'} · v${payload.version} · T${payload.tier}${payload.forbidden ? ' · 禁忌' : ''} · ${modeLabel}`;
+    };
+
+    feedbackDialogState.traceSelect.replaceChildren(...options.map(item => {
+      const opt = doc.createElement('option');
+      opt.value = item.value;
+      opt.textContent = item.label;
+      return opt;
+    }));
+    feedbackDialogState.traceWrap.hidden = options.length <= 1;
+    let initialOption = options[0] || { trace, spell };
+    if (trace?.traceId) {
+      const hit = options.find(o => o.value === trace.traceId);
+      if (hit) initialOption = hit;
+    }
+    if (feedbackDialogState.traceSelect.value !== initialOption.value && initialOption.value) {
+      feedbackDialogState.traceSelect.value = initialOption.value;
+    }
+    updateContextLine(initialOption);
+    feedbackDialogState.traceSelect.onchange = () => {
+      const chosen = options.find(o => o.value === feedbackDialogState.traceSelect.value) || options[0];
+      updateContextLine(chosen);
+    };
+
+    const renderTagPills = () => {
+      feedbackDialogState.tagGrid.replaceChildren(...tags.map(tag => {
+        const btn = doc.createElement('button');
+        btn.type = 'button';
+        const active = feedbackDialogState.selectedTag === tag.id;
+        btn.className = 'feedback-tag-pill' + (active ? ' is-active' : '');
+        btn.dataset.feedbackTag = tag.id;
+        btn.setAttribute('aria-pressed', String(active));
+        btn.textContent = tag.label;
+        btn.onclick = () => {
+          feedbackDialogState.selectedTag = tag.id;
+          renderTagPills();
+        };
+        return btn;
+      }));
+    };
+    renderTagPills();
+
+    const buildCurrentPayloadAndReport = async () => {
+      const selectedOpt = options.find(o => o.value === feedbackDialogState.traceSelect.value) || initialOption;
+      const payload = resolvePayloadFromSource(selectedOpt?.trace || trace, selectedOpt?.spell || spell);
+      payload.tag = feedbackDialogState.selectedTag;
+      payload.note = feedbackDialogState.noteInput.value.trim().slice(0, 80);
+      const mod = feedbackMod ?? await loadSpellFeedback();
+      const code = await mod.encodeSpellFeedbackCode(payload);
+      const reportText = mod.formatSpellFeedbackReport(payload, code);
+      return { payload, code, reportText };
+    };
+
+    const handleCopyCode = async () => {
+      try {
+        feedbackDialogState.primaryBtn.disabled = true;
+        feedbackDialogState.secondaryBtn.disabled = true;
+        const { reportText } = await buildCurrentPayloadAndReport();
+        feedbackDialogState.codeOutput.value = reportText;
+        let copied = false;
+        try {
+          if (typeof globalThis.navigator?.clipboard?.writeText === 'function') {
+            await globalThis.navigator.clipboard.writeText(reportText);
+            copied = true;
+          }
+        } catch { /* 移动 WebView 兜底展示可选文本域 */ }
+        feedbackDialogState.codeWrap.hidden = false;
+        feedbackDialogState.codeOutput.select?.();
+        if (copied) {
+          feedbackDialogState.status.textContent = '已复制，可粘贴到 B 站评论区或私信反馈';
+          showWorkshopToast('已复制，可粘贴到 B 站评论区或私信反馈');
+        } else {
+          feedbackDialogState.status.textContent = '已生成诊断码，请长按或复制上方文本';
+        }
+      } catch (error) {
+        feedbackDialogState.status.textContent = error?.message || '生成诊断码失败';
+      } finally {
+        feedbackDialogState.primaryBtn.disabled = false;
+        feedbackDialogState.secondaryBtn.disabled = false;
+      }
+    };
+
+    if (isToy) {
+      feedbackDialogState.primaryBtn.textContent = '复制反馈诊断码';
+      feedbackDialogState.primaryBtn.onclick = () => void handleCopyCode();
+      feedbackDialogState.secondaryBtn.hidden = true;
+    } else {
+      feedbackDialogState.primaryBtn.textContent = '一键提交反馈';
+      feedbackDialogState.secondaryBtn.hidden = false;
+      feedbackDialogState.secondaryBtn.textContent = '复制诊断码';
+      feedbackDialogState.secondaryBtn.onclick = () => void handleCopyCode();
+      /* TOY_STRIP_START */
+      feedbackDialogState.primaryBtn.onclick = async () => {
+        try {
+          feedbackDialogState.primaryBtn.disabled = true;
+          feedbackDialogState.secondaryBtn.disabled = true;
+          feedbackDialogState.status.textContent = '正在提交反馈…';
+          const { payload } = await buildCurrentPayloadAndReport();
+          const res = await globalThis.fetch('/api/spell-feedback', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data?.ok) throw new Error(data?.error || `提交失败（${res.status}）`);
+          const receipt = `已提交 #${data.id}`;
+          feedbackDialogState.status.textContent = receipt;
+          showWorkshopToast(`反馈${receipt}`);
+        } catch (error) {
+          feedbackDialogState.status.textContent = error?.message || '提交失败，可先点「复制诊断码」';
+        } finally {
+          feedbackDialogState.primaryBtn.disabled = false;
+          feedbackDialogState.secondaryBtn.disabled = false;
+        }
+      };
+      /* TOY_STRIP_END */
+    }
+
+    if (typeof feedbackDialogState.dialog.showModal === 'function') feedbackDialogState.dialog.showModal();
+    else feedbackDialogState.dialog.hidden = false;
+  }
+
   function mountWaveBForgeControls() {
     const doc = globalThis.document;
     const researchPanel = doc?.querySelector?.('.research-panel');
@@ -1010,8 +1477,9 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     fallbackBar.className = 'forge-fallback-bar';
     fallbackBar.hidden = true;
 
-    const showResult = entry => {
+    const showResult = (entry, trace = null) => {
       if (!entry) return;
+      if (trace) lastResultTrace = trace;
       fallbackBar.hidden = true;
       resultBar.hidden = false;
       const msg = doc.createElement('span');
@@ -1030,7 +1498,13 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       cardBtn.type = 'button';
       cardBtn.textContent = '分享卡';
       cardBtn.onclick = () => void ensureShareCardDialog(entry);
-      resultBar.replaceChildren(msg, tryBtn, equipBtn, cardBtn);
+      const fbBtn = doc.createElement('button');
+      fbBtn.type = 'button';
+      fbBtn.className = 'forge-feedback-btn';
+      fbBtn.dataset.feedbackEntry = 'result';
+      fbBtn.textContent = '效果反馈';
+      fbBtn.onclick = () => void ensureFeedbackDialog({ entrySource: 'result', defaultTag: 'effect_mismatch', spell: entry, trace: trace || lastResultTrace });
+      resultBar.replaceChildren(msg, tryBtn, equipBtn, cardBtn, fbBtn);
     };
 
     const SPELL_IDEAS_T1 = [
@@ -1051,6 +1525,14 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       '在目标脚下召唤范围轰炸，把敌人往中心聚拢并燃烧',
       '放出四把环绕身边的风刃飞剑，自动切割靠近的敌人',
       '展开护盾吸收伤害，挨打时向周围释放暗影反震并挂易伤',
+      '开启子弹时间放慢周围敌弹和怪物动作，同时朝前方连射贯穿雷矢',
+      '对前排敌人施加魅惑内斗并种下瘟疫传染，让怪物自相残杀并扩散毒蚀',
+      '启动时光回溯记下当前位置与血量，遇险时倒流归位并震开近身敌人',
+      '唤出镜像残影协同时空斩击，复制下一次飞弹从侧翼夹击目标',
+      '进入浮空御风姿态滑行掠过阵地，脚下掀起风环击退近身敌人',
+      '向敌群射出暗影腐弹种下亡语尸爆，目标倒下时炸裂波及周围怪物',
+      '开启噬魂叠层越战越强，每次击败敌人都在持续时间内不断拔高法术伤害',
+      '展开吸伤反爆护罩吞下敌方重击，攒满后朝四周倾泻高额反震冲击',
     ];
     let lastIdeaIndex = -1;
     const rollIdeaBtn = $('rollIdeaBtn');
@@ -1162,8 +1644,13 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
         const { detectUnsupportedSpellMechanic } = await loadToyPromptModule();
         const capability = detectUnsupportedSpellMechanic(text, { forbidden });
         if (!capability.supported) {
+          const trace = pushFallbackTrace({
+            prompt: text, mode: 'create', tier: resolveTier(), forbidden, channel: 'offline',
+            ok: false, errorCode: 'unsupported_mechanic',
+            roundErrors: [{ round: 0, stage: 'capability', error: capability.message }],
+          });
           if (statusNode) statusNode.textContent = '';
-          showFallbackGuide(`${capability.message}${capability.suggestion}`, 'unsupported_mechanic', '', { canFallbackOffline: false });
+          showFallbackGuide(`${capability.message}${capability.suggestion}`, 'unsupported_mechanic', '', { canFallbackOffline: false, trace });
           return;
         }
         if (statusNode) statusNode.textContent = '正在快速生成并自动校验…';
@@ -1171,11 +1658,23 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
         const candidate = compileOfflineSpellFromText(text, { tier: resolveTier(), forbidden });
         const res = await runTrialSpell(candidate, { tier: resolveTier(), commit: true });
         if (res?.ok && res.entry) {
+          const trace = pushFallbackTrace({
+            prompt: text, mode: 'offline', tier: resolveTier(), forbidden, channel: 'offline',
+            rawSource: candidate.source, finalSource: res.entry.source || candidate.source,
+            trialSummary: res.summary || null, spellId: res.entry.id, spellName: res.entry.name, version: res.entry.version || 1, ok: true,
+          });
           if (statusNode) statusNode.textContent = '';
           showWorkshopToast(`已生成「${res.entry.name}」`);
-          showResult(res.entry);
+          showResult(res.entry, trace);
         } else {
-          if (statusNode) statusNode.textContent = `生成未通过：${res?.errorSummary || res?.error || '请换种描述再试'}`;
+          const errMsg = res?.errorSummary || res?.error || '请换种描述再试';
+          const trace = pushFallbackTrace({
+            prompt: text, mode: 'offline', tier: resolveTier(), forbidden, channel: 'offline',
+            rawSource: candidate.source, finalSource: candidate.source, spellName: candidate.name,
+            roundErrors: [{ round: 1, stage: 'trial', error: errMsg }], ok: false, errorCode: 'invalid_output',
+          });
+          if (statusNode) statusNode.textContent = `生成未通过：${errMsg}`;
+          showFallbackGuide(`生成未通过：${errMsg}`, 'invalid_output', '', { trace });
         }
       } catch (error) {
         if (statusNode) statusNode.textContent = error.message || '本地生成失败';
@@ -1183,6 +1682,8 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     };
 
     const showFallbackGuide = (errMsg, errCode, reasonHint = '', options = {}) => {
+      if (options.trace) lastFallbackTrace = options.trace;
+      const trace = options.trace || lastFallbackTrace;
       const allowOffline = errCode !== 'unsupported_mechanic' && options.canFallbackOffline !== false;
       resultBar.hidden = true;
       fallbackBar.hidden = false;
@@ -1191,6 +1692,19 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
         ? `（${reasonHint}）`
         : (errCode && errCode !== 'empty' && errCode !== 'invalid_output' && errCode !== 'unsupported_mechanic' ? `（${errCode}）` : '');
       tip.textContent = `${errMsg}${suffix}`;
+      const makeFbBtn = () => {
+        const fbBtn = doc.createElement('button');
+        fbBtn.type = 'button';
+        fbBtn.className = 'forge-feedback-btn';
+        fbBtn.dataset.feedbackEntry = 'fallback';
+        fbBtn.textContent = '反馈此次失败';
+        fbBtn.onclick = () => void ensureFeedbackDialog({
+          entrySource: 'fallback',
+          defaultTag: errCode === 'unsupported_mechanic' ? 'unsupported_mechanic' : 'forge_failed',
+          trace,
+        });
+        return fbBtn;
+      };
       if (!allowOffline) {
         const ideaBtn = doc.createElement('button');
         ideaBtn.type = 'button';
@@ -1210,7 +1724,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
           if (panel) { panel.open = true; panel.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' }); }
           if (statusNode) statusNode.textContent = '';
         };
-        fallbackBar.replaceChildren(tip, ideaBtn, runeBtn);
+        fallbackBar.replaceChildren(tip, ideaBtn, runeBtn, makeFbBtn());
         return;
       }
       const btn = doc.createElement('button');
@@ -1226,7 +1740,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
           if (statusNode) statusNode.textContent = '';
         }
       };
-      fallbackBar.replaceChildren(tip, btn);
+      fallbackBar.replaceChildren(tip, btn, makeFbBtn());
     };
 
     if (reqInput?.after && !$('forbiddenWorkshopWrap')) {
@@ -1285,10 +1799,10 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
                   : '';
             }
             showWorkshopToast(`已生成「${res.entry.name}」`);
-            showResult(res.entry);
+            showResult(res.entry, res.trace || null);
           } else {
             if (statusNode) statusNode.textContent = '';
-            showFallbackGuide(res.errorMessage, res.errorCode, res.reasonHint || '', { canFallbackOffline: res.canFallbackOffline });
+            showFallbackGuide(res.errorMessage, res.errorCode, res.reasonHint || '', { canFallbackOffline: res.canFallbackOffline, trace: res.trace || null });
           }
           return res;
         } catch (error) {
@@ -1307,6 +1821,19 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     runePanel.id = 'runeBuilderPanel';
     runePanel.className = 'rune-builder-panel';
     runePanel.open = false;
+    // 窄屏展开标签拼接面板时自动收起教学浮窗（绝不跳过教学，保留进度）。
+    runePanel.addEventListener?.('toggle', () => {
+      if (!runePanel.open) return;
+      const vw = Number(globalThis.innerWidth ?? globalThis.window?.innerWidth ?? 0);
+      if (!(vw > 0 && vw <= 640)) return;
+      const card = doc.getElementById('onboardingTutorial');
+      if (!card || card.hidden || card.classList?.contains?.('is-collapsed')) return;
+      const collapseBtn = card.querySelector?.('.onboarding-collapse-btn')
+        || Array.from(card.querySelectorAll?.('button') || []).find(b => /收起/.test(b.textContent || ''));
+      if (collapseBtn && collapseBtn.getAttribute?.('aria-expanded') !== 'false' && !/跳过/.test(collapseBtn.textContent || '')) {
+        collapseBtn.click?.();
+      }
+    });
     const runeSummary = doc.createElement('summary');
     runeSummary.textContent = '没思路？选标签拼魔法（可选）';
     runePanel.append(runeSummary);
@@ -1318,39 +1845,93 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     const PLAIN_LABELS = {
       projectile: '飞弹', beam: '激光', orbit: '环绕飞剑', meteor: '范围轰炸',
       vortex: '旋涡', totem: '图腾', shield: '护盾', dash: '闪现',
+      buff: '自身增益', hex: '咒印控制',
       fire: '火', ice: '冰', lightning: '雷', wind: '风', plant: '植物', space: '空间', shadow: '暗影',
       burst: '命中爆炸', homing: '自动追踪', dot: '持续掉血', pull: '聚怪拉扯', shieldTrig: '附带护盾', pierce: '穿透击退',
+      charm: '魅惑内斗', volatile: '亡语尸爆', contagion: '瘟疫传染', link: '灵魂链接', stun: '眩晕定身', weaken: '虚弱减伤', execute: '低血斩杀',
+      none: '无附加',
       fast: '低耗快CD', balanced: '均衡', heavy: '高伤大招',
     };
     const labelOf = (groupKey, item) => {
+      if (!item) return '';
+      if (groupKey === 'buff') return item.id === 'none' ? PLAIN_LABELS.none : item.label;
       if (groupKey === 'trigger' && item.id === 'shield') return PLAIN_LABELS.shieldTrig;
       return PLAIN_LABELS[item.id] || item.label;
     };
-
-    const selected = { carrier: 'projectile', element: 'fire', trigger: 'burst', pacing: 'balanced' };
+    const MUTEX_TRIGGER = { pull: 'pierce', pierce: 'pull', charm: 'stun', stun: 'charm' };
+    const selected = { elements: ['fire'], carrier: 'projectile', triggers: ['burst'], buffs: [], pacing: 'balanced' };
     void loadOfflineCompiler().then(({ OFFLINE_RUNE_SLOTS, compileOfflineSpellFromBlocks }) => {
+      const find = (arr, id) => arr?.find(x => x.id === id);
+      const isItemActive = (key, id) => {
+        if (key === 'element') return selected.elements.includes(id);
+        if (key === 'trigger') return selected.triggers.includes(id);
+        if (key === 'buff') return id === 'none' ? selected.buffs.length === 0 : selected.buffs.includes(id);
+        return selected[key] === id;
+      };
       const renderSlots = () => {
+        const maxBuffs = isForbiddenActive() ? 5 : 3;
+        if (selected.buffs.length > maxBuffs) selected.buffs = selected.buffs.slice(-maxBuffs);
+        const hintLine = doc.createElement('p');
+        hintLine.className = 'rune-builder-hint';
+        if (hintLine.style) { hintLine.style.margin = '2px 0 6px'; hintLine.style.fontSize = '12px'; hintLine.style.opacity = '0.82'; }
+        hintLine.textContent = `元素 1–2 · 对敌效果 ${selected.carrier === 'buff' ? '0–3' : '1–3'}（聚怪/击退、魅惑/眩晕互斥） · 增益 0–${maxBuffs}`;
         const groups = [
-          ['element', '元素', OFFLINE_RUNE_SLOTS.elements],
-          ['carrier', '形态', OFFLINE_RUNE_SLOTS.carriers],
-          ['trigger', '效果', OFFLINE_RUNE_SLOTS.triggers],
-          ['pacing', '手感', OFFLINE_RUNE_SLOTS.pacings],
+          ['element', '元素（1–2）', OFFLINE_RUNE_SLOTS.elements],
+          ['carrier', '形态（单选）', OFFLINE_RUNE_SLOTS.carriers],
+          ['trigger', selected.carrier === 'buff' ? '对敌效果（0–3）' : '对敌效果（1–3）', OFFLINE_RUNE_SLOTS.triggers],
+          ['buff', `自身增益（0–${maxBuffs}，可选）`, OFFLINE_RUNE_SLOTS.buffs || [{ id: 'none', label: '无附加', hint: '不附加自身增益' }]],
+          ['pacing', '手感（单选）', OFFLINE_RUNE_SLOTS.pacings],
         ];
         const nodes = groups.map(([key, title, items]) => {
           const wrap = doc.createElement('div');
           wrap.className = 'rune-slot-group';
+          if (wrap.style) { wrap.style.gap = '4px'; wrap.style.maxWidth = '100%'; }
           const lbl = doc.createElement('strong');
           lbl.textContent = title;
           wrap.append(lbl);
           for (const item of items) {
+            const active = isItemActive(key, item.id);
             const btn = doc.createElement('button');
             btn.type = 'button';
-            btn.className = 'rune-chip' + (selected[key] === item.id ? ' is-active' : '');
+            btn.className = 'rune-chip' + (active ? ' is-active' : '');
+            btn.setAttribute?.('aria-pressed', String(active));
             btn.dataset.runeSlot = key;
             btn.dataset.runeId = item.id;
             btn.textContent = labelOf(key, item);
             btn.title = item.hint || labelOf(key, item);
-            btn.onclick = () => { selected[key] = item.id; renderSlots(); };
+            if (btn.style) { btn.style.maxWidth = '100%'; btn.style.boxSizing = 'border-box'; btn.style.whiteSpace = 'nowrap'; }
+            btn.onclick = () => {
+              const id = item.id;
+              if (key === 'element') {
+                const i = selected.elements.indexOf(id);
+                if (i >= 0) { if (selected.elements.length > 1) selected.elements.splice(i, 1); }
+                else { selected.elements.push(id); if (selected.elements.length > 2) selected.elements.shift(); }
+              } else if (key === 'carrier') {
+                selected.carrier = id;
+                if (id !== 'buff' && selected.triggers.length === 0) selected.triggers = ['burst'];
+              } else if (key === 'trigger') {
+                const i = selected.triggers.indexOf(id);
+                const minLen = selected.carrier === 'buff' ? 0 : 1;
+                if (i >= 0) { if (selected.triggers.length > minLen) selected.triggers.splice(i, 1); }
+                else {
+                  const opp = MUTEX_TRIGGER[id];
+                  const oi = opp ? selected.triggers.indexOf(opp) : -1;
+                  if (oi >= 0) selected.triggers[oi] = id;
+                  else { selected.triggers.push(id); if (selected.triggers.length > 3) selected.triggers.shift(); }
+                }
+              } else if (key === 'buff') {
+                if (id === 'none') { selected.buffs = []; }
+                else {
+                  const limit = isForbiddenActive() ? 5 : 3;
+                  const i = selected.buffs.indexOf(id);
+                  if (i >= 0) selected.buffs.splice(i, 1);
+                  else { selected.buffs.push(id); if (selected.buffs.length > limit) selected.buffs.shift(); }
+                }
+              } else {
+                selected[key] = id;
+              }
+              renderSlots();
+            };
             wrap.append(btn);
           }
           return wrap;
@@ -1368,12 +1949,18 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
         fillBtn.className = 'rune-fill-btn';
         fillBtn.textContent = '填入输入框交给 AI';
         fillBtn.onclick = () => {
-          const find = (arr, id) => arr.find(x => x.id === id);
-          const elItem = find(OFFLINE_RUNE_SLOTS.elements, selected.element);
+          const elText = selected.elements.map(id => labelOf('element', find(OFFLINE_RUNE_SLOTS.elements, id))).filter(Boolean).join('与');
           const carItem = find(OFFLINE_RUNE_SLOTS.carriers, selected.carrier);
-          const triItem = find(OFFLINE_RUNE_SLOTS.triggers, selected.trigger);
+          const triText = selected.triggers.map(id => labelOf('trigger', find(OFFLINE_RUNE_SLOTS.triggers, id))).filter(Boolean).join('、');
+          const buffText = selected.buffs.map(id => labelOf('buff', find(OFFLINE_RUNE_SLOTS.buffs, id))).filter(Boolean).join('、');
           const pacItem = find(OFFLINE_RUNE_SLOTS.pacings, selected.pacing);
-          const sentence = `创造一个${labelOf('pacing', pacItem)}的${labelOf('element', elItem)}系${labelOf('carrier', carItem)}魔法，带有${labelOf('trigger', triItem)}效果。`;
+          const buffClause = buffText ? `，并为自身附加「${buffText}」增益` : '';
+          const triClause = triText ? `，带有${triText}效果` : '';
+          const sentence = selected.carrier === 'buff'
+            ? `创造一个${labelOf('pacing', pacItem)}的${elText}系自身增益魔法${buffText ? `，为自身施加「${buffText}」` : ''}${triText ? `，并对敌附带${triText}效果` : ''}。`
+            : selected.carrier === 'hex'
+              ? `创造一个${labelOf('pacing', pacItem)}的${elText}系咒印控制魔法${triText ? `，对敌施加${triText}效果` : ''}${buffClause}。`
+              : `创造一个${labelOf('pacing', pacItem)}的${elText}系${labelOf('carrier', carItem)}魔法${triClause}${buffClause}。`;
           if (reqInput) {
             reqInput.value = sentence;
             reqInput.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
@@ -1390,16 +1977,31 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
           try {
             buildBtn.disabled = true;
             if (statusNode) statusNode.textContent = '正在拼出并自动校验…';
+            const forbidden = isForbiddenActive();
+            const cap = forbidden ? 5 : 3;
+            const buffs = selected.buffs.slice(-cap);
             const candidate = compileOfflineSpellFromBlocks({
-              ...selected,
+              elements: [...selected.elements],
+              carrier: selected.carrier,
+              triggers: [...selected.triggers],
+              buffs: buffs.length ? buffs : ['none'],
+              pacing: selected.pacing,
+              forbidden,
               tier: resolveTier(),
               customName: nameInput.value.trim(),
             });
             const res = await runTrialSpell(candidate, { tier: resolveTier(), commit: true });
             if (res?.ok && res.entry) {
+              const buffSuffix = buffs.length ? `/${buffs.join('+')}` : '';
+              const trace = pushFallbackTrace({
+                prompt: nameInput.value.trim() || `${selected.elements.join('+')}/${selected.carrier}/${selected.triggers.join('+') || 'none'}${buffSuffix}/${selected.pacing}`,
+                mode: 'blocks', tier: resolveTier(), forbidden, channel: 'blocks',
+                rawSource: candidate.source, finalSource: res.entry.source || candidate.source,
+                trialSummary: res.summary || null, spellId: res.entry.id, spellName: res.entry.name, version: res.entry.version || 1, ok: true,
+              });
               if (statusNode) statusNode.textContent = '';
               showWorkshopToast(`已生成「${res.entry.name}」`);
-              showResult(res.entry);
+              showResult(res.entry, trace);
             } else if (statusNode) {
               statusNode.textContent = `校验未通过：${res?.errorSummary || res?.error || '未知错误'}`;
             }
@@ -1410,7 +2012,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
           }
         };
         ops.append(nameInput, fillBtn, buildBtn);
-        runeBody.replaceChildren(...nodes, ops);
+        runeBody.replaceChildren(hintLine, ...nodes, ops);
       };
       renderSlots();
     }).catch(() => {});
@@ -1480,13 +2082,28 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
             model: modelSel.value,
             request: text,
             tier: resolveTier(),
+            forbidden: Boolean(doc.getElementById('forbiddenWorkshopToggle')?.checked),
             trialSpell: runTrialSpell,
             onProgress: msg => { bStatus.textContent = msg; },
           });
           if (res.ok && res.entry) {
+            const trace = pushFallbackTrace({
+              prompt: text, mode: 'create', tier: resolveTier(), forbidden: Boolean(doc.getElementById('forbiddenWorkshopToggle')?.checked),
+              channel: 'local', rawSource: res.entry.source || '', finalSource: res.entry.source || '',
+              spellId: res.entry.id, spellName: res.entry.name, version: res.entry.version || 1,
+              trialSummary: res.summary || null, ok: true,
+            });
             bStatus.textContent = `本机模型造法成功：「${res.entry.name}」已入库。`;
-            showResult(res.entry);
-          } else bStatus.textContent = res.errorMessage || '本机模型造法失败';
+            showResult(res.entry, trace);
+          } else {
+            const trace = pushFallbackTrace({
+              prompt: text, mode: 'create', tier: resolveTier(), forbidden: Boolean(doc.getElementById('forbiddenWorkshopToggle')?.checked),
+              channel: 'local', ok: false, errorCode: 'invalid_output',
+              roundErrors: [{ round: res.rounds || 2, stage: 'local', error: res.errorMessage || '本机模型造法失败' }],
+            });
+            lastFallbackTrace = trace;
+            bStatus.textContent = res.errorMessage || '本机模型造法失败';
+          }
         } catch (error) {
           bStatus.textContent = error.message || '本机模型调用失败';
         } finally {
@@ -1512,7 +2129,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
 
       copyPromptBtn.onclick = async () => {
         const { buildExternalWebAiPrompt } = await loadToyPromptModule();
-        const prompt = buildExternalWebAiPrompt({ request: reqInput?.value?.trim(), tier: resolveTier() });
+        const prompt = buildExternalWebAiPrompt({ request: reqInput?.value?.trim(), tier: resolveTier(), forbidden: isForbiddenActive() });
         try {
           await globalThis.navigator?.clipboard?.writeText(prompt);
           bStatus.textContent = '已复制极简造法提示词！粘贴到任意网页 AI 后把返回 JSON 粘回下方即可。';
@@ -1527,9 +2144,26 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
           const candidate = extractSpellJson(pasteArea.value, { defaultTier: resolveTier() });
           const res = await runTrialSpell(candidate, { tier: resolveTier(), commit: true });
           if (res?.ok && res.entry) {
+            const trace = pushFallbackTrace({
+              prompt: reqInput?.value?.trim() || candidate.description || candidate.name,
+              mode: 'create', tier: resolveTier(), forbidden: Boolean(candidate.forbidden),
+              channel: 'external', rawSource: candidate.source, finalSource: res.entry.source || candidate.source,
+              spellId: res.entry.id, spellName: res.entry.name, version: res.entry.version || 1,
+              trialSummary: res.summary || null, ok: true,
+            });
             bStatus.textContent = `外置咒语导入成功：「${res.entry.name}」已入库。`;
-            showResult(res.entry);
-          } else bStatus.textContent = `试演未通过：${res?.errorSummary || res?.error || '格式或数值不合规'}`;
+            showResult(res.entry, trace);
+          } else {
+            const errMsg = res?.errorSummary || res?.error || '格式或数值不合规';
+            lastFallbackTrace = pushFallbackTrace({
+              prompt: reqInput?.value?.trim() || candidate.description || candidate.name,
+              mode: 'create', tier: resolveTier(), forbidden: Boolean(candidate.forbidden),
+              channel: 'external', rawSource: candidate.source, finalSource: candidate.source,
+              spellName: candidate.name, ok: false, errorCode: 'invalid_output',
+              roundErrors: [{ round: 1, stage: 'trial', error: errMsg }],
+            });
+            bStatus.textContent = `试演未通过：${errMsg}`;
+          }
         } catch (error) {
           bStatus.textContent = error.message || 'JSON 解析失败';
         }
@@ -1658,6 +2292,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
   rangeState.inDurableWorld = inDurableWorld;
   rangeState.skill = pickRangeSkill(state);
   syncRangeButton();
+  syncCapturedOfferBanner(state);
   if(!$('magicList'))return;
   if(p?.companionKind)lastCompanionKind=p.companionKind;
   const sig=JSON.stringify([state?.library,equipped,unlockedSlots(p),p?.inspirationTags,p?.chips,p?.companionKind??null,tier,inDurableWorld]);
@@ -1689,6 +2324,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     const ver=document.createElement('span');ver.className='version-badge';ver.textContent=`v${skill.version||1}`;
     head.append(title,ver);
     if(skill.forbidden){const fb=document.createElement('span');fb.className='fusion-badge forbidden-badge';fb.textContent='禁忌';head.append(fb);}
+    if(isCapturedSkill(skill)){const cb=document.createElement('span');cb.className='fusion-badge captured-badge';cb.textContent='缴获';head.append(cb);}
     const fusion=fusionBadge(skill);if(fusion)head.append(fusion);
     if(index===0)head.append(latestBadge());
     if(skill.parentName){const parent=document.createElement('span');parent.className='parent-badge';parent.textContent=`衍生自 ${skill.parentName}`;head.append(parent);}
@@ -1746,6 +2382,22 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       showWorkshopToast(next === 'private' ? `已将「${skill.name}」设为仅自己可见` : `已将「${skill.name}」设为允许公开分享`);
     };
     row.append(copyShare, cardShare, visBtn);
+    const feedbackBtn = document.createElement('button');
+    feedbackBtn.type = 'button';
+    feedbackBtn.className = 'feedback-row-btn';
+    feedbackBtn.dataset.feedbackSpell = skill.id;
+    feedbackBtn.textContent = '反馈';
+    feedbackBtn.onclick = () => void ensureFeedbackDialog({ entrySource: 'library', defaultTag: 'effect_mismatch', spell: skill });
+    if (isCapturedSkill(skill)) {
+      const reviseCaptured = document.createElement('button');
+      reviseCaptured.type = 'button';
+      reviseCaptured.className = 'captured-revise-btn';
+      reviseCaptured.dataset.capturedRevise = skill.id;
+      reviseCaptured.textContent = '修订/融合缴获法术';
+      reviseCaptured.onclick = () => openCapturedSpellEditor(skill);
+      row.append(reviseCaptured);
+    }
+    row.append(feedbackBtn);
     libraryRows.set(skill.id,{signature:rowSig,row,buttons:[...actions.children].slice(0,ALL_SLOTS.length),remove});rows.push(row);
   }
   for(const id of libraryRows.keys())if(!desired.has(id))libraryRows.delete(id);

@@ -51,13 +51,141 @@ function beamEnds(e) {
   return { x1: x-dx/2, y1: y-dy/2, z1: z, x2: x+dx/2, y2: y+dy/2, z2: z };
 }
 
+const spellFormTextures = new Map();
+function getSpellFormTexture(THREE, kind) {
+  if (spellFormTextures.has(kind)) return spellFormTextures.get(kind);
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function' || !THREE?.CanvasTexture) return null;
+  const canvas = document.createElement('canvas');
+  if (kind === 'wind-blade') {
+    canvas.width = 256; canvas.height = 64;
+  } else {
+    canvas.width = 256; canvas.height = 256;
+  }
+  const ctx = canvas.getContext?.('2d');
+  if (!ctx) return null;
+  if (kind === 'wind-blade') {
+    const w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 2) {
+      const u = x / w;
+      const env = Math.pow(Math.sin(Math.PI * u), 0.72) * (0.28 + 0.72 * u);
+      const yMid = h * (0.54 - 0.08 * Math.sin(u * Math.PI));
+      const half = Math.max(1.5, h * 0.42 * env);
+      const grad = ctx.createLinearGradient(0, yMid - half, 0, yMid + half);
+      grad.addColorStop(0, 'rgba(255,255,255,0)');
+      grad.addColorStop(0.32, `rgba(255,255,255,${(0.36 * env).toFixed(3)})`);
+      grad.addColorStop(0.58, `rgba(255,255,255,${(0.95 * env).toFixed(3)})`);
+      grad.addColorStop(0.80, `rgba(255,255,255,${(0.44 * env).toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, yMid - half, 3, half * 2);
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,0.88)';
+    ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(w * 0.14, h * 0.56); ctx.lineTo(w * 0.94, h * 0.52); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(w * 0.08, h * 0.34); ctx.lineTo(w * 0.78, h * 0.30); ctx.stroke();
+  } else if (kind === 'accretion-halo') {
+    const size = canvas.width, c = size / 2, rMax = size * 0.49;
+    const grad = ctx.createRadialGradient(c, c, rMax * 0.16, c, c, rMax);
+    grad.addColorStop(0, 'rgba(12,6,24,0.82)');
+    grad.addColorStop(0.30, 'rgba(34,14,72,0.52)');
+    grad.addColorStop(0.56, 'rgba(182,128,255,0.92)');
+    grad.addColorStop(0.72, 'rgba(128,74,232,0.46)');
+    grad.addColorStop(0.90, 'rgba(72,34,158,0.14)');
+    grad.addColorStop(1, 'rgba(12,6,24,0)');
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 6; i++) {
+      const a0 = i * (Math.PI / 3) + 0.1;
+      ctx.strokeStyle = 'rgba(232,208,255,0.84)';
+      ctx.lineWidth = 3.2; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(c, c, rMax * 0.62, a0, a0 + 0.72); ctx.stroke();
+      ctx.strokeStyle = 'rgba(176,120,255,0.54)';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath(); ctx.arc(c, c, rMax * 0.76, a0 + 0.25, a0 + 0.95); ctx.stroke();
+    }
+  } else if (kind === 'rune-halo') {
+    const size = canvas.width, c = size / 2, rMax = size * 0.49;
+    const wash = ctx.createRadialGradient(c, c, rMax * 0.24, c, c, rMax);
+    wash.addColorStop(0, 'rgba(255,255,255,0)');
+    wash.addColorStop(0.56, 'rgba(255,255,255,0.14)');
+    wash.addColorStop(0.78, 'rgba(255,255,255,0.46)');
+    wash.addColorStop(0.90, 'rgba(255,255,255,0.82)');
+    wash.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = wash; ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 3; i++) {
+      const a0 = i * ((Math.PI * 2) / 3) + 0.18;
+      ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+      ctx.lineWidth = 4.2; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(c, c, rMax * 0.85, a0, a0 + 1.66); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.52)';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath(); ctx.arc(c, c, rMax * 0.70, a0 + 0.3, a0 + 1.44); ctx.stroke();
+    }
+    for (let i = 0; i < 12; i++) {
+      const a = i * (Math.PI / 6);
+      ctx.strokeStyle = i % 3 === 0 ? 'rgba(255,255,255,0.96)' : 'rgba(255,255,255,0.55)';
+      ctx.lineWidth = i % 3 === 0 ? 2.8 : 1.5;
+      ctx.beginPath();
+      ctx.moveTo(c + Math.cos(a) * rMax * 0.72, c + Math.sin(a) * rMax * 0.72);
+      ctx.lineTo(c + Math.cos(a) * rMax * 0.82, c + Math.sin(a) * rMax * 0.82);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = i * (Math.PI * 0.5), rx = c + Math.cos(a) * rMax * 0.85, ry = c + Math.sin(a) * rMax * 0.85;
+      ctx.save(); ctx.translate(rx, ry); ctx.rotate(a + Math.PI * 0.25);
+      ctx.fillStyle = 'rgba(255,255,255,0.96)'; ctx.fillRect(-3.8, -3.8, 7.6, 7.6); ctx.restore();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  spellFormTextures.set(kind, tex);
+  return tex;
+}
+
+function createWindRibbonGeometry(THREE, innerR = 0.76, outerR = 1.08, arc = Math.PI * 1.55, segments = 36) {
+  const positions = new Float32Array((segments + 1) * 2 * 3);
+  const uvs = new Float32Array((segments + 1) * 2 * 2);
+  const indices = [];
+  for (let i = 0; i <= segments; i++) {
+    const u = i / segments;
+    const a = u * arc;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const yLift = Math.sin(u * Math.PI) * 0.08;
+    const taper = 0.35 + 0.65 * Math.sin(u * Math.PI);
+    const rIn = innerR + (outerR - innerR) * (1 - taper) * 0.5;
+    const rOut = outerR - (outerR - innerR) * (1 - taper) * 0.25;
+    const vBase = i * 2;
+    positions[vBase * 3] = ca * rIn;
+    positions[vBase * 3 + 1] = yLift;
+    positions[vBase * 3 + 2] = sa * rIn;
+    uvs[vBase * 2] = u;
+    uvs[vBase * 2 + 1] = 0;
+    positions[(vBase + 1) * 3] = ca * rOut;
+    positions[(vBase + 1) * 3 + 1] = yLift + 0.025;
+    positions[(vBase + 1) * 3 + 2] = sa * rOut;
+    uvs[(vBase + 1) * 2] = u;
+    uvs[(vBase + 1) * 2 + 1] = 1;
+    if (i < segments) {
+      indices.push(vBase, vBase + 1, vBase + 2, vBase + 1, vBase + 3, vBase + 2);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 /** 共享几何和着色程序常驻；场景中的挂件只保存自己这一份动画状态。 */
 export function createSpellFormsController({ THREE, scene, clippingPlanes = [], oneShotsFromHost = false }) {
   const geometry = {
     funnel: new THREE.CylinderGeometry(1, 0.16, 1, 32, 5, true).translate(0, 0.5, 0),
     disc: new THREE.RingGeometry(0.18, 1, 48, 4).rotateX(-Math.PI/2),
     ring: new THREE.TorusGeometry(1, 0.025, 5, 48).rotateX(-Math.PI/2),
-    blade: new THREE.TorusGeometry(1, 0.043, 4, 24, Math.PI*1.55).rotateX(-Math.PI/2),
+    blade: createWindRibbonGeometry(THREE),
     spike: new THREE.ConeGeometry(0.17, 1, 5).translate(0, 0.5, 0),
     core: new THREE.SphereGeometry(1, 20, 12),
     prism: new THREE.IcosahedronGeometry(1, 0),
@@ -80,15 +208,47 @@ export function createSpellFormsController({ THREE, scene, clippingPlanes = [], 
       flatShading: true, shininess: 80, transparent: true, opacity: 0.88, depthWrite: false, clippingPlanes }), geo);
   }
 
+  const windBladeTex = getSpellFormTexture(THREE, 'wind-blade');
+  const accretionTex = getSpellFormTexture(THREE, 'accretion-halo');
+  const runeHaloTex = getSpellFormTexture(THREE, 'rune-halo');
   const wind = sample(palette(THREE, createVortexShaderMaterial, 'wind', clippingPlanes), geometry.funnel);
   const space = sample(palette(THREE, createVortexShaderMaterial, 'space', clippingPlanes), geometry.disc);
   space.uniforms.uSingularity.value = 1;
   space.uniforms.uSwirlSpeed.value = 1.65;
   const arc = sample(palette(THREE, createArcBoltShaderMaterial, 'lightning', clippingPlanes), geometry.bolt);
   const shield = sample(palette(THREE, createPrismShieldShaderMaterial, 'space', clippingPlanes), geometry.prism);
-  const ice = crystal(0x70d4f2, geometry.spike), jade = crystal(0x42d2ad, geometry.pillar);
-  const dark = solid(0x211442, geometry.core, 0.56), rim = solid(0xb292ff, geometry.ring, 0.81);
-  const mint = solid(0x9ff9e4, geometry.blade, 0.8);
+  const ice = crystal(0x70d4f2, geometry.spike);
+  const dark = solid(0x0c0618, geometry.core, 0.66);
+  const rimGeo = accretionTex ? geometry.ground : geometry.ring;
+  const rim = sample(new THREE.MeshBasicMaterial({
+    ...(accretionTex ? { map: accretionTex, color: 0xffffff } : { color: 0xb292ff }),
+    opacity: 0.9, transparent: true, depthWrite: false, side: THREE.DoubleSide, clippingPlanes,
+  }), rimGeo);
+  const mint = sample(new THREE.MeshBasicMaterial({
+    ...(windBladeTex ? { map: windBladeTex } : {}),
+    color: 0x9ff9e4, opacity: windBladeTex ? 0.92 : 0.8,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, clippingPlanes,
+  }), geometry.blade);
+  const decoyMaterials = new Map();
+  function getDecoyMaterials(element) {
+    const profile = resolveElementProfile(element, 'plant');
+    if (decoyMaterials.has(profile.key)) return decoyMaterials.get(profile.key);
+    const pillarMat = crystal(profile.key === 'plant' ? 0x42d2ad : profile.baseHex, geometry.pillar);
+    const haloGeo = runeHaloTex ? geometry.ground : geometry.ring;
+    const haloMat = sample(new THREE.MeshBasicMaterial({
+      ...(runeHaloTex ? { map: runeHaloTex } : {}),
+      color: profile.baseHex, opacity: runeHaloTex ? 0.88 : 0.78,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, clippingPlanes,
+    }), haloGeo);
+    const bladeMat = sample(new THREE.MeshBasicMaterial({
+      ...(windBladeTex ? { map: windBladeTex } : {}),
+      color: profile.coreHex, opacity: windBladeTex ? 0.9 : 0.8,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, clippingPlanes,
+    }), geometry.blade);
+    const entry = { profile, pillarMat, haloGeo, haloMat, bladeMat };
+    decoyMaterials.set(profile.key, entry);
+    return entry;
+  }
   const tracked = new Map(), flashes = new Set(), seen = new Set();
   let generation = 0, cursor = 0, serial = 0;
 
@@ -192,7 +352,9 @@ export function createSpellFormsController({ THREE, scene, clippingPlanes = [], 
         const disc = part(geometry.disc, space);
         disc.rotation.z = 0.35;
         disc.position.y = 0.55;
-        part(geometry.ring, rim).position.y = 0.51;
+        const halo = part(rimGeo, rim);
+        halo.name = 'blackholeAccretionHalo';
+        halo.position.y = 0.51;
         break;
       }
       case 'ice-prison':
@@ -210,10 +372,18 @@ export function createSpellFormsController({ THREE, scene, clippingPlanes = [], 
         part(geometry.prism, shield).position.y = 0.86;
         break;
       case 'decoy-totem': {
-        const body = part(geometry.pillar, jade);
+        const { profile, pillarMat, haloGeo, haloMat, bladeMat } = getDecoyMaterials(item?.element);
+        root.userData.element = profile.key;
+        const body = part(geometry.pillar, pillarMat);
+        body.name = 'decoyPillar';
         body.scale.set(0.32, 0.8, 0.32);
-        part(geometry.ring, mint).position.y = 0.045;
-        part(geometry.blade, mint).scale.setScalar(0.64);
+        const runeHalo = part(haloGeo, haloMat);
+        runeHalo.name = 'decoyRuneHalo';
+        runeHalo.position.y = 0.045;
+        if (runeHaloTex) runeHalo.scale.setScalar(0.86);
+        const spiritBlade = part(geometry.blade, bladeMat);
+        spiritBlade.name = 'decoySpiritBlade';
+        spiritBlade.scale.setScalar(0.64);
         break;
       }
     }
@@ -263,6 +433,7 @@ export function createSpellFormsController({ THREE, scene, clippingPlanes = [], 
         second.rotation.y = age*0.85;
         third.scale.setScalar(1-cycle*0.75);
         third.rotation.z = -0.2;
+        third.rotation.y = -age*1.45;
         break;
       }
       case 'ice-prison':
@@ -276,6 +447,7 @@ export function createSpellFormsController({ THREE, scene, clippingPlanes = [], 
       case 'decoy-totem':
         first.rotation.y = age*1.3;
         first.position.y = 1.05+0.09*Math.sin(age*3);
+        second.rotation.y = age*0.55;
         third.position.y = 0.45+0.12*Math.sin(age*2.2);
         third.rotation.y = -age*2;
         break;
@@ -314,7 +486,10 @@ export function createSpellFormsController({ THREE, scene, clippingPlanes = [], 
     const type = classifySpellForm(e, { renderKind: kind });
     let rec = tracked.get(key);
     if (!type) return;
-    if (rec?.type !== type) {
+    const decoyChanged = type === 'decoy-totem'
+      && rec?.root?.userData?.element
+      && rec.root.userData.element !== resolveElementProfile(e.element, 'plant').key;
+    if (rec?.type !== type || decoyChanged) {
       rec?.root?.removeFromParent();
       // 普通领域与光束只记落点，消失时生成残痕。
       rec = type === 'residue' ? { type } : build(type, e);
@@ -420,6 +595,7 @@ export function createSpellFormsController({ THREE, scene, clippingPlanes = [], 
       clear();
       for (const slot of residues) slot.mark.removeFromParent();
       residues.length = 0;
+      decoyMaterials.clear();
       for (const mat of samples.keys()) mat.dispose();
       samples.clear();
       for (const key of Object.keys(geometry)) {

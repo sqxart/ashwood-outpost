@@ -95,9 +95,9 @@
       "skillName": "环侧火球",
       "spaceVersion": 1,
       "scenarioName": "outpost-hall",
-      "hash": "21fc3b23497cfa740007d44a732b6d0ba8ad57c7827992bec4d9c3e4a6695be8",
+      "hash": "2bea9eb58c9158ba9ab1254f6d3523444b4712c48b89ea44d3469cf50e0c6156",
       "passed": true,
-      "eventCount": 6,
+      "eventCount": 5,
       "traceCount": 13
     },
     {
@@ -115,9 +115,9 @@
       "skillName": "环侧火球",
       "spaceVersion": 1,
       "scenarioName": "outpost-basement",
-      "hash": "207123d8dff1ec408960a73ebdf2130e83bcc1fbb3b1f43b7922dbb8e8cc398b",
+      "hash": "39a4445f6bf3f3cde7b1e3f7f96671fad79dc2f5e8bbfc15045ac1d7ed609391",
       "passed": true,
-      "eventCount": 6,
+      "eventCount": 5,
       "traceCount": 13
     },
     {
@@ -125,9 +125,9 @@
       "skillName": "风环六球",
       "spaceVersion": 1,
       "scenarioName": "outpost-hall",
-      "hash": "aa139274acc6902ce2df22dde3f833206b24f29a100115813ea7ac94efda66c1",
+      "hash": "cf623d1653ee78618ff2ea804e4f192ffe8a8017c7ec6586f0e60b28c11c23bf",
       "passed": true,
-      "eventCount": 14,
+      "eventCount": 10,
       "traceCount": 13
     },
     {
@@ -135,9 +135,9 @@
       "skillName": "风环六球",
       "spaceVersion": 1,
       "scenarioName": "outpost-terrace",
-      "hash": "4ba61c22925ee694b2a36464dc1a24e828ba1083513957a5142d482975b2f5ca",
+      "hash": "e04101e24ab24ce0f23b3b4c4a2305bec320364fe8f4d8250c84831a251d98d9",
       "passed": true,
-      "eventCount": 14,
+      "eventCount": 10,
       "traceCount": 13
     },
     {
@@ -145,9 +145,9 @@
       "skillName": "风环六球",
       "spaceVersion": 1,
       "scenarioName": "outpost-basement",
-      "hash": "da66492a3cbfa63344070cc65509e034b3d5214db99ef9944c5f80e8a7b98e76",
+      "hash": "54bdc4d50dd8849615e2ce8136e40632c0de84d7ab16f817ae74562156476c59",
       "passed": true,
-      "eventCount": 14,
+      "eventCount": 10,
       "traceCount": 13
     },
     {

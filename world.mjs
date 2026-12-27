@@ -157,7 +157,7 @@ export function observation(w,active,dt=DT){
   return {time:w.time-(active.timeOffset||0),dt,tier,hero:{x:p.x,y:p.y,z:p.z??0,surfaceId:p.surfaceId,layer:p.layer,hp:p.hp,maxHp:p.maxHp,mana:p.mana,shield:p.shield||0,...combatStatus(w,p),lastHit:p.lastHitAt>active.start?{time:+(p.lastHitAt-(active.timeOffset||0)).toFixed(3),amount:p.lastHitAmount||0}:null,...(heroBuffs?{buffs:heroBuffs}:{}),...(heroStacks?{stacks:heroStacks.count}:{})},aim:active.aim,target:active.target||{x:p.x+active.aim.x*6,y:p.y+active.aim.y*6,z:p.z??0,id:null},
   enemies:enemies.filter(e=>inRange(e,enemyRange)).map(e=>({id:e.id,kind:e.kind,x:e.x,y:e.y,z:e.z??0,surfaceId:e.surfaceId,layer:e.layer,hp:e.hp,windup:e.windup>w.time,statuses:observedStatuses(w,e)})),
   objects:objects.filter(e=>inRange(e,objectRange)).map(e=>({id:e.id,kind:e.kind,x:e.x,y:e.y,z:e.z??0,surfaceId:e.surfaceId,layer:e.layer,hp:e.hp,statuses:observedStatuses(w,e)})),
-  bolts:w.projectiles.filter(e=>e.owner===active.id).map(({tag,x,y,z=.6,surfaceId,vx,vy,vz=0,gravity=0})=>({tag,x,y,z,surfaceId,vx,vy,vz,gravity})),remainingPower:active.power,
+  bolts:w.projectiles.filter(e=>e.owner===active.id).map(({tag,x,y,z=.6,surfaceId,vx,vy,vz=0,gravity=0,hitIds})=>({tag,x,y,z,surfaceId,vx,vy,vz,gravity,hitIds:[...(hitIds||[])]})),remainingPower:active.power,
   space:w.space?{version:2,...geo,targetSkyVisible:space.skyVisible(w.space,active.target||p)}:null,
   knownWalls:exploredSet?w.grid.walls.filter(([x,y])=>exploredSet.has(`${x},${y}`)):[]};}
 
@@ -326,7 +326,8 @@ export function damage(w,target,amount,source={}){
   if(source.abilityId&&playerSource){
     let firstHit=true;
     if(source.periodic&&source.hitTargetIds){firstHit=!source.hitTargetIds.includes(target.id);if(firstHit)source.hitTargetIds.push(target.id);}
-    if(firstHit)w.stats.createdHits++;w.stats.createdDamage+=dealt;(w.stats.abilityDamage??={})[source.abilityId]=(w.stats.abilityDamage?.[source.abilityId]||0)+dealt;if(!w.stats.usedSkills.includes(source.abilityId))w.stats.usedSkills.push(source.abilityId);
+    if(firstHit){w.stats.createdHits++;(w.stats.abilityHitsById??={})[source.abilityId]=(w.stats.abilityHitsById?.[source.abilityId]||0)+1;}
+    w.stats.createdDamage+=dealt;(w.stats.abilityDamage??={})[source.abilityId]=(w.stats.abilityDamage?.[source.abilityId]||0)+dealt;if(!w.stats.usedSkills.includes(source.abilityId))w.stats.usedSkills.push(source.abilityId);
   }
   else if(!source.abilityId&&source.team==='hero'&&playerSource)w.stats.basicHits++;
   if(w.enemies.includes(target))elementHit(w,target,dealt,source);
@@ -461,7 +462,7 @@ function spawnCloneBolt(w,direction,element){
   cl.lastFireAt=w.time;
   const dir=unit(direction?.x??p.aimX,direction?.y??p.aimY);
   const ox=p.x-dir.y*0.85,oy=p.y+dir.x*0.85,el=cl.element||element||'shadow';
-  w.projectiles.push({id:id(w,'b'),tag:'clone-bolt',x:ox,y:oy,...(w.space?{z:(p.z??0)+1,vz:0,surfaceId:p.surfaceId}:{}),vx:dir.x*11,vy:dir.y*11,damage:+(14*cl.amount).toFixed(2),radius:.24,life:1.8,until:w.time+1.8,team:'hero',element:el,turnRate:8,pierce:false,hitIds:[]});
+  w.projectiles.push({id:id(w,'b'),tag:'clone-bolt',x:ox,y:oy,...(w.space?{z:(p.z??0)+1,vz:0,surfaceId:p.surfaceId}:{}),vx:dir.x*11,vy:dir.y*11,damage:+(14*cl.amount).toFixed(2),radius:.24,life:1.8,until:w.time+1.8,team:'hero',element:el,turnRate:8,homingSpeed:11,pierce:false,hitIds:[]});
   fx(w,'cast',ox,oy,{z:p.z??0,radius:.7,element:el});
 }
 /** 结算跨槽余韵复合脉冲，并保存施法位置和四秒剑魔附魔。 */
@@ -628,7 +629,12 @@ export function cast(w,slot,aim={x:w.player.aimX,y:w.player.aimY},options={}){
   const backupRefs={...w},draft=cloneSpellState(w),dp=draft.player,direction=finite(aim.x,aim.y)?unit(aim.x,aim.y):{x:dp.aimX,y:dp.aimY};
   const charged=!isEcho&&instantCharge(draft,slot);
   const focused=!isEcho&&dp.focusUntil>draft.time&&dp.focusStacks>=3,overcharged=options.overcharged===true||focused||charged;
-  const caster=buildCasterContext('hero',dp);
+  const heroCastTier=Math.max(
+    dp.tier??2,
+    Number.isInteger(skill.tier)?skill.tier:0,
+    slot==='borrowed'||skill.budgetVersion>=2||skill.forbidden||draft.librarySkillIds?.includes(skill.id)?2:0,
+  );
+  const caster=buildCasterContext('hero',dp,{tier:heroCastTier});
   const active={id:id(draft,'a'),skillId:skill.id,abilityId:skill.id,caster,source:skill.source,spaceVersion:skill.spaceVersion??1,start:draft.time,until:draft.time+skill.duration,memory:{},pendingHits:[],aim:direction,target:capturedTarget(draft,aim,direction,caster),overcharged,power:computeSpellPowerBudget(skill,overcharged),operations:0,finished:false,
     ...(skill.budgetVersion>=2?{budgetVersion:2}:{}),
     ...(skill.forbidden?{forbidden:true}:{})};
@@ -647,11 +653,11 @@ export function cast(w,slot,aim={x:w.player.aimX,y:w.player.aimY},options={}){
     else dp.mana-=skill.manaCost;
     dp.cooldowns[cdKey]=nextCd;
     const echoPower=dp.buffs?getBuffPower(dp,'echo',draft.time):0;
-    if(echoPower>0&&!/\btype\s*:\s*['"]buff['"]/.test(skill.source||'')){
+    if(echoPower>0&&/\btype\s*:\s*['"](?:projectile|beam|burst|field|decoy|status|push|shift)['"]/.test(skill.source||'')){
       ((draft.ext??={}).echoQueue??=[]).push({at:draft.time+0.35,slot,skill:copy(skill),aim:{...aim,...direction}});
     }
   }
-  try{invoke(draft,active,{type:'cast',elapsed:0,dt:DT},{skipClone:true});commitSpellState(w,draft);w.stats.abilityCasts++;markMilestone(w,'cast');
+  try{invoke(draft,active,{type:'cast',elapsed:0,dt:DT},{skipClone:true});commitSpellState(w,draft);w.stats.abilityCasts++;if(skill.id)(w.stats.abilityCastsById??={})[skill.id]=(w.stats.abilityCastsById?.[skill.id]||0)+1;markMilestone(w,'cast');
     if(focused){
       w.player.focusStacks-=3;
       if(w.player.weapon==='rapier')w.player.mana=Math.min(w.player.maxMana,w.player.mana+Math.round(skill.manaCost*.2)
@@ -904,18 +910,27 @@ function enemyStep(w,e,dt){
   if(e.passiveTarget){burnStep(w,e,dt);return;}
   if(e.prismTarget)return;
   if(e.waitForGate&&!w.props?.some(p=>p.id===e.waitForGate&&(p.unlocked||p.active)))return;
+  const rawDt=dt;
+  const chrono=w.player?.buffs?getBuffPower(w.player,'chrono',w.time):0;
+  const chronoScale=chrono>0?Math.max(0.08,1-Math.min(0.92,chrono)):1;
+  if(chronoScale<1){
+    const pause=rawDt*(1-chronoScale);
+    if(e.windup>w.time)e.windup+=pause;
+    if(e.rush>w.time)e.rush+=pause;
+    if(e.cooldown>w.time)e.cooldown+=pause;
+    if(e.castReleaseAt>w.time)e.castReleaseAt+=pause;
+    dt*=chronoScale;
+  }
   if(e.archetype==='spore-bomber' && e.fuseUntil && e.fuseUntil<=w.time){stepArchetype(w,e,w.player,dt);return;}
   if(e.fall)return;
   if(releaseSpeciesCast(w,e)||e.burrowedUntil)return;
   if(e.wardShield>0 && e.wardShieldUntil<=w.time)e.wardShield=0;
   if(w.combatTuning)tuneMonster(w,e);
-  burnStep(w,e,dt);
+  burnStep(w,e,rawDt);
   const ai=entityMeta(e.kind)?.ai;
   if(ai&&ai!=='rusher'&&ai!=='ranger'&&ai!=='elite')return;
   if(e.hp<=0||e.stunUntil>w.time||e.freezeUntil>w.time||e.rootUntil>w.time)return;
   if(e.chillUntil>w.time)dt*=.62;
-  const chrono=w.player?.buffs?getBuffPower(w.player,'chrono',w.time):0;
-  if(chrono>0)dt*=Math.max(0.1,1-Math.min(0.9,chrono));
   const charmed=e.charmUntil>w.time;
   const charmTarget=charmed?w.enemies.filter(o=>o.id!==e.id&&o.hp>0&&(!w.space||space.sameSurface(e,o))&&distance(e,o)<=12).sort((a,b)=>distance(e,a)-distance(e,b))[0]:null;
   const decoy=charmed?charmTarget:(selectSimEnemyTarget(w,e)||[...(w.companions||[]).filter(c=>c&&!c.stasis&&c.hp>0&&c.team==='hero'),...w.props.filter(o=>o.kind==='decoy'&&o.hp>0&&o.until>w.time)].filter(o=>distance(e,o)<=6&&(!w.space||space.sameSurface(e,o))&&lineClear(w,e,o)).sort((a,b)=>distance(e,a)-distance(e,b))[0]);
@@ -974,10 +989,12 @@ function projectilesStep(w,dt){
     if(b.relicProjectile==='starlight-star')steerStar(w,b,dt);
     if(b.turnRate)steerMonsterBolt(w,b,dt);
     if(b.homingSpeed>0&&b.team==='hero'){
-      const t=w.enemies.filter(e=>e.hp>0&&(!w.space||space.sameSurface(e,b))).sort((a,c)=>distance(a,b)-distance(c,b))[0];
+      const t=w.enemies.filter(e=>e.hp>0&&!b.hitIds.includes(e.id)&&(!w.space||space.sameSurface(e,b))).sort((a,c)=>distance(a,b)-distance(c,b))[0];
       if(t){const dx=t.x-b.x,dy=t.y-b.y,d=Math.hypot(dx,dy)||1;b.vx=dx/d*b.homingSpeed;b.vy=dy/d*b.homingSpeed;}
     }
-    const chronoScale=b.team==='enemy'&&w.player?.buffs?Math.max(0.1,1-Math.min(0.9,getBuffPower(w.player,'chrono',w.time))):1;
+    const chrono=w.player?.buffs?getBuffPower(w.player,'chrono',w.time):0;
+    const chronoScale=b.team==='enemy'&&chrono>0?Math.max(0.08,1-Math.min(0.92,chrono)):1;
+    if(chronoScale<1)b.until+=dt*(1-chronoScale);
     const subdivisions=Math.max(1,Math.ceil(Math.hypot(b.vx,b.vy,b.vz||0)*dt/.18));
     b.sx ??= b.x;b.sy ??= b.y;
     for(let i=0;i<subdivisions&&b.until>w.time;i++){

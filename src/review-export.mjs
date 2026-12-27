@@ -27,7 +27,7 @@ function findSecrets(value, secrets = new Set()) {
 }
 
 /** 导出边界再次脱敏；不读取环境变量，也不向调用者返回文件系统错误。 */
-function sanitize(value, secrets = findSecrets(value)) {
+export function sanitize(value, secrets = findSecrets(value)) {
   if (typeof value === 'string') {
     let text = value;
     for (const secret of [...secrets].sort((a, b) => b.length - a.length)) text = text.split(secret).join('〔已隐去〕');

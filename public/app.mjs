@@ -1,7 +1,10 @@
 import { signalTimeout } from './signal-compat.mjs';
 import { checkToyInputSafety } from './toy-bridge.mjs';
-import { detectTouchCapability } from './mobile-controls.mjs';
-import { AFFIX_CATALOG, ARCHETYPES } from './monster-catalog.mjs';
+import { detectTouchCapability, findSmartTarget } from './mobile-controls.mjs';
+import { capTargetIntelChips, collapseTrialGuideIfOpen, computePortraitTargetInfoTop, isAnyModalVisible } from './hud-layout.mjs';
+import { AFFIX_CATALOG, ARCHETYPES, MONSTER_CATALOG } from './monster-catalog.mjs';
+import { createAudioSystem } from './audio.mjs';
+import { drawAmbushDecoyPulse } from './hud-minimap.mjs';
 import { syncLabels } from './hud-labels.mjs';
 import { mergeSnapshot } from './snapshot.mjs';
 import { createInput } from './input.mjs';
@@ -192,6 +195,7 @@ function renderHub(){
   $('difficultyDescription').textContent=difficulties[p.difficulty]?.desc??'';
 
   // 1. 五阶渐进试炼层
+  renderCampExtras(p);
   const skipBtn=$('skipTrialsBtn');
   if(skipBtn){
     const needsUnlock=hub.trials.some(t=>!t.cleared)||!p.sparkAwakened||!p.windAwakened||(p.tier??0)<3;
@@ -363,14 +367,15 @@ function update(next){
       $('missionBox').hidden=false;$('missionGoal').textContent=room?`[房间 ${m.roomIndex+1} / ${m.totalRooms}] · ${room.name} · ${m.goal}`:m.goal;
       const wps=w.ruinWaypoints||[];
       const dirArrow=(dx,dy)=>['→','↘','↓','↙','←','↖','↑','↗'][((Math.round(Math.atan2(dy,dx)/(Math.PI/4))+8)%8)];
-      const nodes=room?room.rewardPreview.map(o=>({name:o.label+' '+o.bonusSummary,restored:false})):m.nodeNames;
-      $('missionNodes').replaceChildren(...nodes.map(n=>{const chip=document.createElement('span');chip.className='mission-node'+(n.restored?' done':'');const wp=!n.restored&&wps.find(x=>x.node===n.node&&!x.restored);const hint=wp?` · ${wp.name.slice(0,2)} ${dirArrow(wp.x-w.x,wp.y-w.y)}${Math.round(Math.hypot(wp.x-w.x,wp.y-w.y))}m`:'';chip.textContent=`${n.restored?'✓':'○'} ${n.name}${hint}`;return chip;}));
+      const nodes=room?room.rewardPreview.map(o=>({name:o.label+' '+o.bonusSummary,hint:o.scoutHint,restored:false})):m.nodeNames;
+      $('missionNodes').replaceChildren(...nodes.map(n=>{const chip=document.createElement('span');chip.className='mission-node'+(n.restored?' done':'');const wp=!n.restored&&wps.find(x=>x.node===n.node&&!x.restored);const hint=wp?` · ${wp.name.slice(0,2)} ${dirArrow(wp.x-w.x,wp.y-w.y)}${Math.round(Math.hypot(wp.x-w.x,wp.y-w.y))}m`:'';chip.textContent=`${n.restored?'✓':'○'} ${n.name}${hint}`;if(n.hint)chip.title='侦察 · '+n.hint;return chip;}));
     }else $('missionBox').hidden=true;
     const routes=[...new Set((scene.labels||[]).filter(mark=>floorOf(mark.z)===floorOf(w.z)).map(mark=>mark.text))];
     $('routeHint').textContent=(routes.length?'本层通路：'+routes.join(' · ')+'。':'沿当前通道探索。')+'窗口与开放边缘允许跨层瞄准；Shift 疾跑。';
     $('sector').textContent=`区块 ${w.center.cx} / ${w.center.cy}`;$('distance').textContent=`行进 ${Math.floor(w.distance)} m`;$('interaction').hidden=w.paused||!state.nearby||modal();
     if(state.nearby)$('activateButton').replaceChildren(Object.assign(document.createElement('kbd'),{textContent:'F'}),' '+(state.nearby.label||'激活设备'));
     drawMap();
+    syncCombatCues(state);
   }
   else renderHub();
   if(state.message!==lastMessage){lastMessage=state.message;event(lastMessage);}
@@ -447,6 +452,7 @@ function drawMap(){
   }
   for(const e of state.entities||[]){
     if(floorOf(e.z??0)!==level||e.hp===0)continue;
+    if(e.ambushDecoy){drawAmbushDecoyPulse(ctx,px(e.x),py(e.y),state.time??0);continue;}
     const enemy=enemyRank(e);
     if(enemy){
       const x=px(e.x),y=py(e.y);
@@ -491,6 +497,301 @@ function castSlot(slot,overcharged=false,explicitTarget=null){
 }
 const MODE_LABELS={create:'新建',revise:'修订',reforge:'重铸',fusion:'融合魔法'},STATUS_LABELS={running:'研发中',ready:'试演通过',failed:'失败',cancelled:'已取消',interrupted:'已中断'};
 const COST_TABLE=ECONOMY.researchCost;
+
+/** 汇总敌人的物种、小队定位、原生术式、窃取术式与词条；字段缺失时返回 null。 */
+function enemyIntel(e){
+  if(!e||e.id==null)return null;
+  const species=MONSTER_CATALOG[e.archetype??e.species]||null;
+  const ids=[...(e.spellAffixes||[]),...(Array.isArray(e.affixes)?e.affixes:[])].map(a=>typeof a==='string'?a:a?.id).filter(Boolean);
+  const affixes=[...new Set(ids)].map(id=>AFFIX_CATALOG[id]).filter(Boolean);
+  const spells=Array.isArray(e.sampledSpells)?e.sampledSpells.filter(s=>s?.name):[];
+  const role=typeof e.squadRoleLabel==='string'?e.squadRoleLabel.trim():'';
+  const primitive=e.nativePrimitive?.label?e.nativePrimitive:null;
+  if(!species&&!affixes.length&&!spells.length&&!role&&!primitive)return null;
+  return {species,affixes,spells,role,primitive};
+}
+const spellNames=(spells,max=2)=>spells.slice(0,max).map(s=>s.name).join('、')+(spells.length>max?` 等 ${spells.length} 个`:'');
+function intelLine(intel){
+  return [intel.role&&'定位 '+intel.role,intel.primitive&&'原生术式 '+intel.primitive.label,intel.spells.length&&'窃取 '+spellNames(intel.spells)].filter(Boolean).join(' · ');
+}
+const spellTipText=item=>String(item?.shortTip||item?.desc||'').trim();
+function counterTip(intel){
+  const base=spellTipText(intel?.species);
+  if(base){
+    const primShort=String(intel?.primitive?.shortTip||'').trim();
+    const affixShort=String(intel?.affixes?.[0]?.shortTip||'').trim();
+    const extra=primShort||affixShort;
+    if(extra&&extra!==base&&!base.includes(extra)&&(base.length+extra.length+3)<=60)return `${base} · ${extra}`;
+    return base;
+  }
+  const parts=[spellTipText(intel?.primitive),spellTipText(intel?.affixes?.[0])].filter(Boolean);
+  return [...new Set(parts)].join(' · ');
+}
+
+// 锁定目标条：桌面只追加文字；触屏单行芯片上限 2 枚（+N 溢出），轻触展开单张两行对策卡。仅在键变化时重建 DOM。
+const TARGET_CARD_AUTO_COLLAPSE_MS=6000;
+const TOUCH_DODGE_SELECTOR='#mobileControlsRoot [data-layout-id], #mobilePauseBtn, #mobileAttackBtn, #mobileDashBtn, #mobileInteractBtn, #mobileBorrowedBtn, #mobileSkillWheel button';
+let targetInfoKey='',targetCardOpen=false,targetCardId=null,targetIntelShown=null,lastTargetTopPx=0,targetCardTimer=null;
+function isPortraitTouch(){return isTouchMode()&&innerWidth<=innerHeight;}
+function clearTargetCardTimer(){
+  if(targetCardTimer!=null){clearTimeout(targetCardTimer);targetCardTimer=null;}
+}
+function scheduleTargetCardCollapse(){
+  clearTargetCardTimer();
+  targetCardTimer=setTimeout(()=>{targetCardTimer=null;collapseTargetCard();},TARGET_CARD_AUTO_COLLAPSE_MS);
+}
+function targetCardTraits(intel){
+  const parts=[
+    intel?.role&&'定位 '+intel.role,
+    intel?.primitive&&'术式 '+intel.primitive.label,
+    ...(intel?.affixes||[]).map(a=>a?.name).filter(Boolean),
+    intel?.spells?.length&&'窃取 '+intel.spells.slice(0,2).map(s=>s.name).join('、')+(intel.spells.length>2?` 等 ${intel.spells.length} 个`:''),
+  ].filter(Boolean);
+  return parts.join(' · ')||({rusher:'近战突进',ranger:'远程施法',elite:'精锐单位'})[intel?.species?.kind]||'常规单位';
+}
+function collectDodgeControlRects(hudTop,exclude){
+  const root=$('mobileControlsRoot');
+  if(root?.hidden)return[];
+  const nodes=document.querySelectorAll?.(TOUCH_DODGE_SELECTOR);
+  if(!nodes)return[];
+  const out=[];
+  for(const node of Array.from(nodes)){
+    if(!node||node===exclude||node.hidden||node.closest?.('[hidden]'))continue;
+    const rect=node.getBoundingClientRect?.();
+    if(!rect||!(rect.width>1)||!(rect.height>1))continue;
+    if(!Number.isFinite(rect.top)||!Number.isFinite(rect.bottom)||!Number.isFinite(rect.left)||!Number.isFinite(rect.right))continue;
+    out.push({left:rect.left,right:rect.right,top:rect.top-hudTop,bottom:rect.bottom-hudTop,width:rect.width,height:rect.height});
+  }
+  return out;
+}
+function collectLeftColumnRects(rangeActive){
+  const rects=[];
+  const push=node=>{
+    if(!node||node.hidden)return;
+    const rect=node.getBoundingClientRect?.();
+    if(rect&&rect.width>1&&rect.height>1)rects.push(rect);
+  };
+  for(const sel of ['.v4-quick-bar','.location-panel','.v4-combat-dock','#v4DebuffHud'])push(document.querySelector?.(sel));
+  if(rangeActive){
+    push($('v45RangeBanner'));
+    push(document.querySelector?.('#worldHud .v4-world-top'));
+    return rects;
+  }
+  // 常态战斗只贴合左侧同列节点（不参考右侧小地图与暂停键），并跳过全屏展开态指引浮层。
+  const worldTop=document.querySelector?.('#worldHud .v4-world-top');
+  if(worldTop?.children){
+    for(const child of Array.from(worldTop.children)){
+      if(!child||child.hidden)continue;
+      if(child.id==='trialGuideBar'&&!child.classList?.contains?.('is-collapsed'))continue;
+      push(child);
+    }
+  }
+  return rects;
+}
+function positionTouchTargetInfo(el){
+  const hud=$('worldHud');
+  if(!el||!hud||!isPortraitTouch()||!el.textContent||typeof el.style?.setProperty!=='function')return;
+  const rangeBanner=$('v45RangeBanner');
+  const rangeActive=Boolean(rangeBanner&&!rangeBanner.hidden);
+  if(rangeActive)el.dataset.rangeActive='1';else el.removeAttribute('data-range-active');
+  const hudTop=hud.getBoundingClientRect?.().top??0;
+  const elRect=el.getBoundingClientRect?.();
+  const controlRects=collectDodgeControlRects(hudTop,el);
+  const topPx=computePortraitTargetInfoTop({
+    hudTop,
+    rects:collectLeftColumnRects(rangeActive),
+    gap:4,
+    minTop:8,
+    controlRects,
+    panelLeft:elRect?.width>1?elRect.left:(rangeActive?8:6),
+    panelWidth:elRect?.width>1?elRect.width:Math.min(280,Math.max(120,innerWidth-102)),
+    panelHeight:elRect?.height>1?elRect.height:(targetCardOpen?76:24),
+    dodgeGap:6,
+    maxTop:Math.max(8,innerHeight-hudTop-8),
+  });
+  if(topPx!==lastTargetTopPx){lastTargetTopPx=topPx;el.style.setProperty('--target-info-top',topPx+'px');}
+}
+function collapseTargetCard(){
+  clearTargetCardTimer();
+  if(!targetCardOpen)return;
+  targetCardOpen=false;targetCardId=null;targetInfoKey='';
+  if(state?.world)syncTargetInfo(scene.aimed,lastTargetText);
+}
+function syncTargetInfo(t,text){
+  const el=$('targetInfo');if(!el)return;
+  const touch=isTouchMode();
+  const blocked=isAnyModalVisible(document,modal());
+  const nextTargetId=text&&t&&!(t.hp<=0)?String(t.id??''):'';
+  const raw=nextTargetId?`${t.id}|${t.archetype??t.species??''}|${t.squadRoleLabel??''}|${t.nativePrimitive?.label??''}|${t.sampledSpells?.[0]?.name??''}:${t.sampledSpells?.length??0}|${t.spellAffixes?.length??0}|${Array.isArray(t.affixes)?t.affixes.length:0}`:'';
+  if(targetCardOpen&&(!nextTargetId||nextTargetId!==targetCardId||blocked)){
+    targetCardOpen=false;targetCardId=null;clearTargetCardTimer();
+  }
+  const key=`${text}|${raw}|${touch?1:0}|${targetCardOpen?1:0}|${blocked?1:0}`;
+  if(key===targetInfoKey){positionTouchTargetInfo(el);return;}targetInfoKey=key;
+  const intel=raw?enemyIntel(t):null;
+  targetIntelShown=intel;
+  if(!intel||blocked){targetCardOpen=false;targetCardId=null;clearTargetCardTimer();}
+  if(!touch||!intel){
+    const extra=intel?intelLine(intel):'';
+    el.textContent=text+(extra?' · '+extra:'');
+    el.removeAttribute('data-expanded');el.removeAttribute('role');el.removeAttribute('aria-expanded');el.removeAttribute('aria-label');
+    positionTouchTargetInfo(el);
+    return;
+  }
+  const shortMain=t?.name?`${t.name}${t.hp?' · '+Math.ceil(t.hp):''}`:text;
+  const main=document.createElement('span');main.className='target-main';main.textContent=shortMain;
+  const allChips=[];
+  if(intel.role)allChips.push(['role',intel.role]);
+  if(intel.primitive)allChips.push(['primitive',intel.primitive.label,intel.primitive.element]);
+  for(const a of intel.affixes)allChips.push(['affix',a.name,a.element]);
+  if(intel.spells.length)allChips.push(['spell',intel.spells.length>1?'窃取×'+intel.spells.length:'窃取 '+intel.spells[0].name,intel.spells[0].element]);
+  const {visible:shownChips,overflow}=capTargetIntelChips(allChips,2);
+  const row=document.createElement('span');row.className='target-chips';
+  for(const [kind,label,element] of shownChips){
+    const chip=document.createElement('span');chip.className='target-chip';chip.dataset.kind=kind;if(element)chip.dataset.element=element;chip.textContent=label;row.append(chip);
+  }
+  if(overflow>0){
+    const more=document.createElement('span');more.className='target-chip';more.dataset.kind='overflow';more.textContent='+'+overflow;row.append(more);
+  }
+  const caret=document.createElement('span');caret.className='target-chip target-caret';caret.textContent=targetCardOpen?'▴':'▾';row.append(caret);
+  const nodes=[main,row];
+  if(targetCardOpen&&!blocked){
+    const card=document.createElement('span');card.id='targetInfoCard';
+    const line1=document.createElement('span'),line2=document.createElement('span');
+    line1.className='target-card-line';line2.className='target-card-line target-card-tip';
+    line1.textContent=targetCardTraits(intel);
+    line2.textContent=counterTip(intel)||'暂无对策记录。';
+    card.append(line1,line2);nodes.push(card);
+  }
+  el.replaceChildren(...nodes);
+  el.setAttribute('role','button');el.setAttribute('aria-expanded',String(targetCardOpen));
+  el.setAttribute('aria-label',targetCardOpen?'收起目标对策':'展开目标对策');
+  if(targetCardOpen&&!blocked)el.dataset.expanded='1';else el.removeAttribute('data-expanded');
+  positionTouchTargetInfo(el);
+}
+$('targetInfo')?.addEventListener('click',ev=>{
+  if(!isTouchMode()||!targetIntelShown||isAnyModalVisible(document,modal()))return;
+  ev.stopPropagation();
+  const nextOpen=!targetCardOpen;
+  targetCardOpen=nextOpen;
+  targetCardId=nextOpen&&scene.aimed&&!(scene.aimed.hp<=0)?String(scene.aimed.id??''):null;
+  if(nextOpen){
+    if(isPortraitTouch())collapseTrialGuideIfOpen(document);
+    scheduleTargetCardCollapse();
+  }else{
+    clearTargetCardTimer();
+  }
+  targetInfoKey='';
+  if(state?.world)syncTargetInfo(scene.aimed,lastTargetText);
+});
+$('worldCanvas')?.addEventListener?.('pointerdown',()=>{collapseTargetCard();});
+document.addEventListener?.('ashwood:touch-layout-changed',()=>{const el=$('targetInfo');if(el)positionTouchTargetInfo(el);});
+document.addEventListener?.('click',ev=>{
+  if(!isPortraitTouch()||!ev?.target?.closest?.('#trialGuideToggle'))return;
+  if($('trialGuideToggle')?.getAttribute?.('aria-expanded')==='true')collapseTargetCard();
+});
+
+// 战斗音效提示：伏击横幅、屏外施法者重蓄力、弹反/打断。音频系统交给 v4-client-boot 初始化与解锁。
+const cueAudio=createAudioSystem({terrainAtFn:terrainAt,seedNumberFn:seedNumber,doc:document});
+const cueState={scope:null,ambushId:null,effectIds:new Set(),eventIds:new Set(),interrupts:new Map(),windups:new Map(),lastHumAt:-Infinity,lastShatterAt:-Infinity};
+function syncCombatCues(snap){
+  const combat=snap?.combat;
+  if(!combat||snap.location!=='world'){cueState.scope=null;return;}
+  const scope=`${snap.world?.id}|${snap.mission?.runId??''}|${snap.mission?.roomIndex??''}|${snap.mission?.floor??''}`;
+  const fresh=cueState.scope!==scope;cueState.scope=scope;
+  const ambushId=combat.ambushBanner?.id??null;
+  if(!fresh&&ambushId!=null&&ambushId!==cueState.ambushId)cueAudio.playAmbushThunder?.();
+  cueState.ambushId=ambushId;
+  let shatter=false;
+  const effectIds=new Set(),eventIds=new Set(),interrupts=new Map();
+  for(const fx of combat.effects??[]){if(fx?.kind!=='parry'||fx.id==null)continue;effectIds.add(fx.id);if(!cueState.effectIds.has(fx.id))shatter=true;}
+  for(const ev of combat.events??[]){if(ev?.id==null||!/parry|interrupt/.test(String(ev.type??ev.kind??'')))continue;eventIds.add(ev.id);if(!cueState.eventIds.has(ev.id))shatter=true;}
+  const t=snap.time??0,nowMs=performance.now(),windups=new Map();
+  const width=scene.canvasRect?.width||scene.canvas?.clientWidth||innerWidth,height=scene.canvasRect?.height||scene.canvas?.clientHeight||innerHeight;
+  for(const e of combat.enemies??[]){
+    if(e?.id==null)continue;
+    const count=e.bossState?.interruptedCount;
+    if(Number.isFinite(count)){interrupts.set(e.id,count);if(count>(cueState.interrupts.get(e.id)??count))shatter=true;}
+    if(!(e.hp>0)||!((e.windup??0)>t)||!(e.nativePrimitive||e.sampledSpells?.length))continue;
+    windups.set(e.id,e.windup);
+    if(fresh||cueState.windups.get(e.id)===e.windup||nowMs-cueState.lastHumAt<1500)continue;
+    const point=scene.project?.(e.x,e.y,(e.z??0)+1);
+    if(!point||point.x>=0&&point.x<=width&&point.y>=0&&point.y<=height)continue;
+    cueState.lastHumAt=nowMs;
+    cueAudio.playCodexWindupHum?.(Math.max(-1,Math.min(1,point.x/width*2-1)));
+  }
+  if(!fresh&&shatter&&nowMs-cueState.lastShatterAt>300){cueState.lastShatterAt=nowMs;cueAudio.playParryShatter?.();}
+  Object.assign(cueState,{effectIds,eventIds,interrupts,windups});
+}
+
+// 据点：轻松漫游存档的难度提示、难度说明与只读图鉴摘要。
+const DIFFICULTY_TIP_KEY='ashwood.tip.hazardDefault.v1';
+function difficultyTipDismissed(){try{return localStorage.getItem(DIFFICULTY_TIP_KEY)==='1';}catch{return false;}}
+function renderCampExtras(p){
+  const panel=document.querySelector('#hubRift .difficulty-panel');if(!panel)return;
+  const diffMap=p.difficulties??{},std=diffMap.standard,hazard=diffMap.hazard;
+  let hint=$('difficultyHelperHint');
+  if(!hint){hint=document.createElement('p');hint.id='difficultyHelperHint';hint.className='difficulty-helper-hint';panel.append(hint);}
+  hint.textContent=std&&hazard?`刚上手可用「${std.label}」熟悉操作；「${hazard.label}」是推荐强度，战利品 ×${hazard.rewardMult}。`:'';
+  hint.hidden=!hint.textContent;
+  const show=p.difficulty==='standard'&&Boolean(hazard)&&!difficultyTipDismissed();
+  let tip=$('difficultyTipBanner');
+  if(show&&!tip){
+    tip=document.createElement('div');tip.id='difficultyTipBanner';tip.className='camp-tip-banner';tip.setAttribute('role','note');
+    const text=document.createElement('span');text.textContent='当前为轻松漫游。想要更有挑战，可切到「险境突变（默认）」';
+    const go=document.createElement('button');go.type='button';go.className='primary';go.textContent='切到险境突变';
+    go.onclick=()=>run(()=>post('difficulty',{key:'hazard'}));
+    const close=document.createElement('button');close.type='button';close.className='camp-tip-close';close.textContent='×';close.setAttribute('aria-label','不再提示');
+    close.onclick=()=>{try{localStorage.setItem(DIFFICULTY_TIP_KEY,'1');}catch{}tip.hidden=true;};
+    tip.append(text,go,close);panel.before(tip);
+  }
+  if(tip)tip.hidden=!show;
+  renderBestiary(p.bestiary,panel);
+}
+const BESTIARY_FIELDS=[
+  ['已遇物种',['species','seen','encountered','speciesMask','seenMask']],
+  ['已击败',['defeated','kills','slain','defeatedCount']],
+  ['识破伏击',['ambush','ambushes','ambushMask','ambushCount']],
+  ['缴获法术',['captured','capturedSpells','capturedCount']],
+  ['首领',['bosses','bossMask','bossCount']],
+];
+function bestiaryCount(v,key=''){
+  if(Array.isArray(v))return v.length;
+  if(typeof v==='number'&&Number.isFinite(v)){
+    if(/Count$|^kills$|^defeated$/i.test(key))return Math.max(0,Math.trunc(v));
+    let n=0,x=Math.trunc(Math.abs(v));while(x>0){n+=x%2;x=Math.floor(x/2);}return n;
+  }
+  if(v&&typeof v==='object')return Object.values(v).filter(Boolean).length;
+  return 0;
+}
+let bestiarySignature='';
+function renderBestiary(bestiary,panel){
+  let drawer=$('bestiaryDrawer');
+  if(!bestiary||typeof bestiary!=='object'){if(drawer)drawer.hidden=true;return;}
+  const sig=JSON.stringify(bestiary);
+  if(drawer&&sig===bestiarySignature){drawer.hidden=false;return;}
+  bestiarySignature=sig;
+  if(!drawer){
+    drawer=document.createElement('details');drawer.id='bestiaryDrawer';drawer.className='bestiary-drawer';
+    drawer.append(document.createElement('summary'),Object.assign(document.createElement('div'),{className:'bestiary-body'}));
+    panel.after(drawer);
+  }
+  drawer.hidden=false;
+  const total=Object.keys(MONSTER_CATALOG).length,stats=[];
+  let speciesCount=0,speciesIds=[];
+  for(const [label,keys] of BESTIARY_FIELDS){
+    const key=keys.find(k=>bestiary[k]!=null);if(!key)continue;
+    const value=bestiary[key],count=bestiaryCount(value,key);
+    if(label==='已遇物种'){speciesCount=count;speciesIds=Array.isArray(value)?value.map(v=>typeof v==='string'?v:v?.id):value&&typeof value==='object'?Object.keys(value).filter(k=>value[k]):[];}
+    stats.push(label==='已遇物种'?`${label} ${count} / ${total}`:`${label} ${count}`);
+  }
+  drawer.firstElementChild.textContent=`图鉴 · ${speciesCount} / ${total}`;
+  const body=drawer.lastElementChild,row=document.createElement('p'),names=speciesIds.map(id=>MONSTER_CATALOG[id]?.name).filter(Boolean);
+  row.className='bestiary-stats';
+  for(const text of stats.length?stats:['尚无记录'])row.append(Object.assign(document.createElement('span'),{textContent:text}));
+  const list=document.createElement('p');list.className='bestiary-names';list.textContent=names.length?names.join('、'):'遇到新敌人后自动登记。';
+  body.replaceChildren(row,list);
+}
 const compass=createSpellCompass();
 function renderCompass(){compass.render();}
 function renderInspirationTags(){
@@ -764,24 +1065,35 @@ function frame(now){
       updateFloorStack();
     }
   }
-  scene.render(now,input.pointer);
+  const pointerOrTouchAim=isTouchMode()&&!input.pointer&&state?.world
+    ?{touchAim:true,target:input.getVirtualTarget?.()??findSmartTarget(state,movement.position||state.world,{maxRange:9.5}),moveAxes:input.axes(),attacking:Boolean(input.attack)}
+    :input.pointer;
+  scene.render(now,pointerOrTouchAim);
   if(state?.world){
     const t=scene.aimed,b=scene.blockedAim,level=floorOf(state.world.z);
     const dz=(t?.z??0)-(state.world.z??0);
     const nextTargetText=t?.name?`${t.name} · ${floorMeta(floorOf(t.z??0)).code} ${floorMeta(floorOf(t.z??0)).name}${Math.abs(dz)>=2?`${dz>0?' ↑':' ↓'} (高差 ${dz>0?'+':''}${dz.toFixed(1)}m)`:''}${t.hp?` · ${Math.ceil(t.hp)} 生命`:''}`:!t&&b?`视线被${b.reason}阻挡`:'';
-    if(nextTargetText!==lastTargetText){lastTargetText=nextTargetText;$('targetInfo').textContent=nextTargetText;}
+    if(nextTargetText!==lastTargetText)lastTargetText=nextTargetText;
+    syncTargetInfo(t,lastTargetText);
     const enemyItems=[];
+    const touchBadges=isTouchMode();
     for(const {g,e} of scene.dynamic.values()){
       if(!g.visible||!(e.hp>0)||floorOf(e.z??0)!==level)continue;
       const rank=enemyRank(e);
-      if(!rank||rank==='normal'&&!e.ward&&!e.spellAffixes?.length)continue;
+      const stolen=Array.isArray(e.sampledSpells)?e.sampledSpells.filter(s=>s?.name):[];
+      if(!rank||rank==='normal'&&!e.ward&&!e.spellAffixes?.length&&!e.squadRoleLabel&&!e.nativePrimitive?.label&&!stolen.length)continue;
       const labels=[];
       if(rank==='boss')labels.push(e.kind==='defector'?'☠ 宿敌':'👑 首领');
       if(rank==='elite')labels.push('👑 精锐');
       if(e.ward)labels.push(({magic:'🛡 源能甲',overcharge:'🛡 过载甲','fall-or-resonance':'🛡 风旋甲'})[e.ward]);
+      if(e.squadRoleLabel)labels.push(e.squadRoleLabel);
+      if(e.nativePrimitive?.label)labels.push('◆ '+e.nativePrimitive.label);
       for(const id of e.spellAffixes||[])if(AFFIX_CATALOG[id])labels.push(AFFIX_CATALOG[id].name);
+      if(stolen.length)labels.push('窃取 '+stolen[0].name+(stolen.length>1?' +'+(stolen.length-1):''));
+      const rawLabels=labels.filter(Boolean);
+      const badgeText=touchBadges?(()=>{const capped=capTargetIntelChips(rawLabels,2);return capped.visible.join(' · ')+(capped.overflow>0?` +${capped.overflow}`:'');})():rawLabels.join(' · ');
       const point=scene.project(e.x,e.y,(e.z??0)+2.35*g.scale.y);
-      enemyItems.push({text:labels.filter(Boolean).join(' · '),x:Math.round(point.x),y:Math.round(point.y),css:rank==='boss'?'#e7b2ff':'#ffe19b'});
+      enemyItems.push({text:badgeText,x:Math.round(point.x),y:Math.round(point.y),css:rank==='boss'?'#e7b2ff':'#ffe19b'});
     }
     const badgeSig=JSON.stringify(enemyItems);
     if(badgeSig!==enemyBadgeSignature){syncLabels($('enemyBadges'),enemyItems);enemyBadgeSignature=badgeSig;}
@@ -1322,7 +1634,7 @@ function inspectCard(e,snapshot){
   const fmt=typeof formatTouchEvent==='function'?formatTouchEvent:(x=>x);
   let title=e.name||inspectNames[e.kind]||e.kind;
   const lines=[];
-  if(e.portal)return {title:'裂隙传送门 · '+e.portalOption.label,detail:fmt(e.portalOption.bonusSummary+'\n'+(e.active?'靠近按 F 进入':'肃清当前房间后开启'))};
+  if(e.portal)return {title:'裂隙传送门 · '+e.portalOption.label,detail:fmt(e.portalOption.bonusSummary+(e.portalOption.scoutHint?'\n侦察 · '+e.portalOption.scoutHint:'')+'\n'+(e.active?'靠近按 F 进入':'肃清当前房间后开启'))};
   if(e.watchtowerBeacon)return {title:'远古瞭望烽火塔',detail:fmt(e.active?'烽火已点亮，周边 90 米内的未探索奇遇已标在地图上。':'登顶击退哨兵，按 F 点亮烽火，照亮周边 90 米。')};
   if(e.raidAnvil||e.raidWager){
     const m=snapshot.mission,room=m?.rooms?.[m.roomIndex],option=m?.rooms?.[m.roomIndex-1]?.rewardPreview?.find(o=>o.layoutId===room.layoutId);
@@ -1383,12 +1695,14 @@ function inspectCard(e,snapshot){
   }
   if(Number.isFinite(e.hp)&&['companion','defector','rusher','ranger','elite','spore-nest','brood-sac','crate','barrel','decoy'].includes(e.kind))
     lines.unshift(`生命 ${Math.ceil(e.hp)}${Number.isFinite(e.maxHp)?' / '+e.maxHp:''}`);
-  const role=e.archetype && ARCHETYPES[e.archetype];
+  const intel=typeof enemyIntel==='function'?enemyIntel(e):null,role=intel?.species||(e.archetype&&ARCHETYPES[e.archetype]);
   if(role){title=role.name;lines.push(role.desc);}
+  if(intel?.role)lines.push('小队定位 · '+intel.role);
+  if(intel?.primitive)lines.push('原生术式 · '+intel.primitive.label+(intel.primitive.desc?' — '+intel.primitive.desc:''));
+  if(intel?.spells.length&&e.kind!=='defector')lines.push('窃取术式 · '+intel.spells.map(s=>s.name).join('、'));
   if(e.wardShield>0)lines.push('奥术织盾 · '+Math.ceil(e.wardShield)+' 点');
-  for(const id of e.spellAffixes??[]){
-    const spell=AFFIX_CATALOG[id];if(spell)lines.push(spell.name+' · '+spell.desc);
-  }
+  if(intel){for(const spell of intel.affixes)lines.push(spell.name+' · '+spell.desc);}
+  else{for(const id of e.spellAffixes??[]){const spell=AFFIX_CATALOG[id];if(spell)lines.push(spell.name+' · '+spell.desc);}}
   if(wardHints[e.ward])lines.push(wardHints[e.ward]);
   if(e.adaptations?.length)lines.push('变异 · '+e.adaptations.map(a=>inspectAffixes[a.replace(/^adapt-/,'')]||a).join('、'));
   return {title,detail:lines.join('\n')};
@@ -1470,7 +1784,7 @@ void import('./v4-client-boot.mjs').then(({ mountV4Client }) => {
     post, run, poll, clearInput,
     showEvent: event,
     isWorkshopVisible, isModalOpen: modal,
-    terrainAtFn: terrainAt, seedNumberFn: seedNumber, weapons: WEAPONS,
+    terrainAtFn: terrainAt, seedNumberFn: seedNumber, weapons: WEAPONS, audio: cueAudio,
   });
 }).catch(() => {}).finally(() => {
   bootAudioReady = true;

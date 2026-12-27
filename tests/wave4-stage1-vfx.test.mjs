@@ -234,7 +234,7 @@ test('输入处理在 HTTP 前移动和出刀，预支时长仅计一次，认�
   const source=readFileSync(new URL('../public/app.mjs',import.meta.url),'utf8');
   const handler=source.slice(source.indexOf('function handleInputAction('),source.indexOf("window.addEventListener('pagehide'"));
   const helpers=source.slice(source.indexOf('function triggerLocalDash('));
-  const frame=source.slice(source.indexOf('function frame(now){'),source.indexOf('  scene.render(now,input.pointer);'));
+  const frame=source.slice(source.indexOf('function frame(now){'),source.indexOf('  const pointerOrTouchAim='));
   const movement=new MovementPrediction('test-controller'), state=snapshot();
   Object.assign(state.world,mobilityDefaults,{z:0,weapon:'rapier',cooldowns:{melee:12}});
   state.location='world';state.combat.player={...state.world};

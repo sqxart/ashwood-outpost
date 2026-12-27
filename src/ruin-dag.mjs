@@ -1,6 +1,8 @@
 import { placeStructure, validateStructure } from './structures.mjs';
 import { ecologyDefaults } from './entity-kinds.mjs';
 import { layerOfZ, round6, validateStructureReachability } from './pieces.mjs';
+import { MONSTER_CATALOG } from '../public/monster-catalog.mjs';
+import { decorateRoomGuards, ruinGuardSpecies } from './encounter-director.mjs';
 
 const SIDES = ['north', 'east', 'south', 'west'];
 const OPPOSITE = { north: 'south', south: 'north', east: 'west', west: 'east' };
@@ -832,7 +834,21 @@ function generateSlot(slotId, seedText, placement, options) {
   const rng = makeRng(`${seedText}:${slotId}`);
   const encounterKind = ['hold', 'prism-seal', 'defector'][hashStr(`${seedText}:${slotId}`) % 3];
   /** 在所有随机与回退拓扑中使用同一确定性遭遇定义。 */
-  const compile = spec => compileRuinBlueprint({ ...spec, encounterKind }, placement);
+  const compile = spec => {
+    const built = compileRuinBlueprint({ ...spec, encounterKind }, placement);
+    if (options?.version === 'greywood-layers-4') {
+      const biome = options.biome || 'ashwood';
+      for (const [i, a] of built.anchors.entries()) {
+        if (!a.boss && !a.archetype && a.team !== 'hero' && (a.kind === 'rusher' || a.kind === 'ranger')) {
+          const picked = ruinGuardSpecies(biome, a.z ?? 0, ((hashStr(`${seedText}:${slotId}:${i}`) >>> 0) % 1000) / 1000, { restrictBiome: true });
+          const info = MONSTER_CATALOG[picked.archetype];
+          if (info) Object.assign(a, { archetype: picked.archetype, kind: info.kind, name: info.name, hp: info.hp, maxHp: info.hp, ...(info.kind === 'elite' ? { elite: true } : {}) });
+        }
+      }
+      decorateRoomGuards(built.anchors, { seed: `${seedText}:${slotId}`, key: `${slotId}:${biome}`, roleId: 'balanced-triad', level: 2 });
+    }
+    return built;
+  };
 
   if (slotId === 'ruin-skybridge') {
     const spec = { id: slotId, name: '断桥风廊', theme: 'skybridge', coreName: '断桥风廊核心', nodes: [] };
@@ -916,5 +932,14 @@ export function generateFarBiomeRuin(slotId, seedText, placement = {}, { biome, 
     { id: 'core', pieces: [z > 0 ? 'core-sky-altar' : 'core-root-shrine'] },
   ];
   if (!attachChain(spec,rng,chain,{ guardEntryApron: true })) throw new Error('远方遗迹无法拼接');
-  return compileRuinBlueprint(spec,placement);
+  const built = compileRuinBlueprint(spec,placement);
+  for (const [i, a] of built.anchors.entries()) {
+    if (!a.boss && !a.archetype && a.team !== 'hero' && (a.kind === 'rusher' || a.kind === 'ranger')) {
+      const picked = ruinGuardSpecies(biome, a.z ?? 0, ((hashStr(`${seedText}:${slotId}:${i}`) >>> 0) % 1000) / 1000, { restrictBiome: true });
+      const info = MONSTER_CATALOG[picked.archetype];
+      if (info) Object.assign(a, { archetype: picked.archetype, kind: info.kind, name: info.name, hp: info.hp, maxHp: info.hp, ...(info.kind === 'elite' ? { elite: true } : {}) });
+    }
+  }
+  decorateRoomGuards(built.anchors, { seed: `${seedText}:${slotId}`, key: `${slotId}:${biome}`, roleId: z >= 2 ? 'anti-melee' : z <= -2 ? 'stealth-pack' : 'balanced-triad', level: 3 });
+  return built;
 }

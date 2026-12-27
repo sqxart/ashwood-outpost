@@ -53,6 +53,7 @@ test('法术事务只挂起挑战箱，真实档案在恢复、领取与旧检�
   t.after(() => unregisterSimSystem(ENCOUNTER_SYSTEM_ID));
   const open = database(t);
   let g = new StreamingWorld(open(), { startTier: 4 });
+  g.setDifficulty('standard');
   g.startMission('T1');
   const p = g.runtime.player, chest = { id: 'reward-crate', name: '挑战箱', kind: 'crate', challengeChest: true,
     chestState: 'sealed', hp: 12, maxHp: 36, ward: 'magic', x: p.x, y: p.y - 2, z: p.z, surfaceId: p.surfaceId };
@@ -264,6 +265,7 @@ test('三剑未专精的第三段保留 1.4 倍与原扇面，整备购买、应
     near(e.lastHitAmount, weapon.damage * 1.4); assert.equal(e.lastHitAt, w.time); assert.equal(e.lastHitElement, 'neutral');
   }
   const open = database(t); let g = new StreamingWorld(open(), { startTier: 4 });
+  g.setDifficulty('standard');
   g.startMission('T1'); g.profile.grant({ salvage: 20 }, 'test', '整备');
   assert.equal(g.upgrade('swordFinisher').level, 1); assert.equal(g.profile.state.salvage, 0);
   assert.equal(g.runtime.player.bonuses.swordFinisherLevel, 1); assert.throws(() => g.upgrade('swordFinisher'), /最高/);

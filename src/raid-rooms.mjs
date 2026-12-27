@@ -4,6 +4,7 @@ import { layerOfZ, validateStructureReachability } from './pieces.mjs';
 import { bodyBlocked, inside } from './space.mjs';
 import { BOSS_CATALOG, MONSTER_CATALOG } from '../public/monster-catalog.mjs';
 import { ecologyDefaults } from './entity-kinds.mjs';
+import { decorateRoomGuards, raidRoomRole } from './encounter-director.mjs';
 export const point = (x, y, z = 0, surfaceId = 'floor') => ({ x, y, z, surfaceId, layer: layerOfZ(z) });
 export const floor = (id, label, rect, z) => ({ id, label, rect, z, layer: layerOfZ(z), holes: [], walkable: true });
 export const wall = (id, rect, z2, kind = 'wall', z1 = 0) => ({ id, kind, rect, z1, z2 });
@@ -273,6 +274,11 @@ export function buildRoomFromTemplate(room, index = room.roomIndex) {
     walls:[wall('north',[0,0,W,.35],2.2),wall('south',[0,D-.35,W,D],1.15),
       wall('west',[0,0,.35,D],1.6),wall('east',[W-.35,0,W,D],1.6)]};
   layouts[room.templateId](s,room);
+  const roleId = raidRoomRole(room.templateId, room.variantId ?? index);
+  if (roleId) {
+    decorateRoomGuards(s.anchors, { seed: room.layoutId || room.templateId,
+      key: `${room.templateId}:${room.variantId ?? index}`, roleId, level: Math.max(1, (room.roomIndex ?? index ?? 0) + 1), props: s.anchors });
+  }
   const portalSurface = room.doubleWave ? s.surfaces.find(f => f.id === 'gallery')
     : room.templateId === 'boss-sanctum-stepped' ? s.surfaces.find(f => f.id === 'sanctuary')
     : room.templateId === 'wind-spiral' ? s.surfaces.find(f => f.id === 'crown')

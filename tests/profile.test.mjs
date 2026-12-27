@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { WorldStore } from '../src/store.mjs';
 import { StreamingWorld } from '../src/world.mjs';
-import { ECONOMY } from '../src/economy.mjs';
+import { DIFFICULTIES, ECONOMY } from '../src/economy.mjs';
 import { Profile } from '../src/profile.mjs';
 import { GENERATOR_VERSION_V2, structuresFor } from '../src/generator.mjs';
 import { registerEncountersSystem, unregisterEncountersSystem } from '../src/encounters.mjs';
@@ -132,8 +132,9 @@ test('档案回调和 SQLite 写入失败不泄露半次扣点，重启读取同
   assert.deepEqual(structuredClone(p.public()),before);
   assert.deepEqual(structuredClone(new Profile(store).public()),before);
   store.db.exec('DROP TRIGGER reject_ledger');
+  const rp = 10, scaledRp = Math.round(rp * DIFFICULTIES[p.state.difficulty].rewardMult);
   p.grant({rp:10},'grant','works');
-  assert.equal(new Profile(store).state.researchPoints,before.researchPoints+10);
+  assert.equal(new Profile(store).state.researchPoints,before.researchPoints+scaledRp);
 });
 
 test('新档案从灰林来客起步：入口按权限逐级开放，未取得火种不能施法', () => {
@@ -148,7 +149,9 @@ test('新档案从灰林来客起步：入口按权限逐级开放，未取得�
   game.startMission('T1');
   assert.equal(game.snapshot().mission.id, 'T1'); assert.equal(game.snapshot().world.kind, 'trial');
   assert.deepEqual(game.snapshot().profile.unlockedSlots,['q']);
-  assert.throws(() => game.cast('q', { x: 16, y: 10, z: 0, surfaceId: 'outpost:hall' }), /尚不支持.*field/, '旧夹具的二阶法术不能在初阶越级执行');
+  // V5.8.5 方案 A：已装配的合法预置/二阶法术不再在 T1/T2 实战被阶位拦截，E 槽仍按成长阶段锁定。
+  assert.equal(game.cast('q', { x: 16, y: 10, z: 0, surfaceId: 'outpost:hall' }), true);
+  assert.throws(() => game.cast('e', { x: 16, y: 10, z: 0, surfaceId: 'outpost:hall' }), /E 槽/);
   store.close();
 });
 
@@ -157,7 +160,8 @@ test('三阶试炼逐层解锁 Tier 1–3，区域行动完成后跃迁 Tier 4�
   if (!hadEncounters) { registerEncountersSystem(); t.after(unregisterEncountersSystem); }
   const { store, game } = open('ladder');
   game.startMission('T1'); light(game, 'ground');
-  let s = game.profile.state; assert.equal(s.tier, 1); assert.equal(s.researchPoints, ECONOMY.initialResearchPoints + 15);
+  let s = game.profile.state; assert.equal(s.tier, 1);
+  assert.equal(s.researchPoints, ECONOMY.initialResearchPoints + Math.round(15 * DIFFICULTIES[s.difficulty].rewardMult));
   assert.equal(game.runtime.mission.completed, true);
   assert.throws(() => game.cast('e', { x: 16, y: 10, z: 0, surfaceId: 'outpost:hall' }), /E 槽/);
   game.camp();
@@ -165,8 +169,9 @@ test('三阶试炼逐层解锁 Tier 1–3，区域行动完成后跃迁 Tier 4�
   // 重玩：实例被重置（信标回到未点亮），只给练习奖励
   game.startMission('T1');
   assert.ok(game.runtime.props.filter(e => e.kind === 'beacon').every(e => !e.active));
+  const mult = DIFFICULTIES[game.profile.state.difficulty].rewardMult;
   const before = game.profile.state.researchPoints; light(game, 'ground');
-  assert.equal(game.profile.state.researchPoints, before + ECONOMY.rewards.trialReplay.rp); assert.equal(game.profile.state.trials.T1.clears, 2);
+  assert.equal(game.profile.state.researchPoints, before + Math.round(ECONOMY.rewards.trialReplay.rp * mult)); assert.equal(game.profile.state.trials.T1.clears, 2);
   game.camp();
 
   game.startMission('T2'); light(game, 'upper'); assert.equal(game.profile.state.tier, 1, '只点亮一处不应完成'); light(game, 'basement');
@@ -184,9 +189,9 @@ test('三阶试炼逐层解锁 Tier 1–3，区域行动完成后跃迁 Tier 4�
   const salvageBeforeThird = game.profile.state.salvage;
   lightRaid(game, 'ruin-skybridge');
   const r = ECONOMY.rewards;
-  assert.equal(game.profile.state.researchPoints, rp + r.raidNode.rp * 2 + r.raidSuccess.rp);
-  assert.ok(game.profile.state.salvage >= salvageBeforeThird + r.raidNode.salvage + r.raidFullRestore.salvage
-    + (r.raidNode.rp + r.raidFullRestore.rp) * ECONOMY.rpToSalvageRate);
+  assert.equal(game.profile.state.researchPoints, rp + Math.round(r.raidNode.rp * mult) * 2 + Math.round(r.raidSuccess.rp * mult));
+  assert.ok(game.profile.state.salvage >= salvageBeforeThird + Math.round(r.raidNode.salvage * mult) + Math.round(r.raidFullRestore.salvage * mult)
+    + (Math.round(r.raidNode.rp * mult) + Math.round(r.raidFullRestore.rp * mult)) * ECONOMY.rpToSalvageRate);
   assert.ok(game.profile.state.relics.pendingChoices.length >= 3, '点亮三座遗迹核心应触发待选圣物');
   game.camp();
   s = game.profile.state; assert.equal(s.raid.runs, 1); assert.equal(s.raid.successes, 1); assert.equal(s.raid.fullRestores, 1);
@@ -218,11 +223,12 @@ test('击毁回收残骸材料只结算一次，持久世界首次点亮信标�
   const enemy = game.runtime.enemies[0], crate = game.runtime.props.find(e => e.kind === 'crate');
   enemy.hp = 0; crate.hp = 0;
   game.setInput({}); game.tick(.05); game.setInput({}); game.tick(.05);
-  assert.equal(game.profile.state.salvage, ECONOMY.rewards.kill[enemy.kind] + ECONOMY.rewards.kill.crate);
+  const mult = DIFFICULTIES[game.profile.state.difficulty].rewardMult;
+  assert.equal(game.profile.state.salvage, Math.round(ECONOMY.rewards.kill[enemy.kind] * mult) + Math.round(ECONOMY.rewards.kill.crate * mult));
   const rp = game.profile.state.researchPoints; light(game, 'ground');
-  assert.equal(game.profile.state.researchPoints, rp + ECONOMY.rewards.beacon.rp); assert.equal(game.profile.state.restoredBeacons, 1);
+  assert.equal(game.profile.state.researchPoints, rp + Math.round(ECONOMY.rewards.beacon.rp * mult)); assert.equal(game.profile.state.restoredBeacons, 1);
   game.camp(); game.enter('A'); game.setInput({}); game.tick(.05);
-  assert.equal(game.profile.state.salvage, ECONOMY.rewards.kill[enemy.kind] + ECONOMY.rewards.kill.crate + ECONOMY.rewards.beacon.salvage, '重新载入不应重复结算');
+  assert.equal(game.profile.state.salvage, Math.round(ECONOMY.rewards.kill[enemy.kind] * mult) + Math.round(ECONOMY.rewards.kill.crate * mult) + Math.round(ECONOMY.rewards.beacon.salvage * mult), '重新载入不应重复结算');
   store.close();
 });
 
@@ -234,6 +240,6 @@ test('旧存档首次建档迁移为复合学者，可直接进入旧世界并�
   const s = game.profile.state; assert.equal(s.legacy, true); assert.equal(s.tier, 2); assert.equal(s.researchPoints, ECONOMY.legacyResearchPoints);
   game.enter('A'); game.camp();
   game.startMission('T1'); light(game, 'ground');
-  assert.equal(game.profile.state.researchPoints, ECONOMY.legacyResearchPoints + ECONOMY.rewards.trialFirstClear.T1.rp);
+  assert.equal(game.profile.state.researchPoints, ECONOMY.legacyResearchPoints + Math.round(ECONOMY.rewards.trialFirstClear.T1.rp * DIFFICULTIES[game.profile.state.difficulty].rewardMult));
   store.close();
 });

@@ -105,7 +105,7 @@ try {
   await pcPage.locator('#campPanel').waitFor({ state: 'visible' });
   await pcPage.locator('#hubWorkshopBtn').click();
   await pcPage.locator('#workshopHallTab').click();
-  await pcPage.locator('#hallCountBadge').filter({ hasText: '共 106 / 106 项' }).waitFor({ timeout: 10000 });
+  await pcPage.locator('#hallCountBadge').filter({ hasText: '共 170 / 170 项' }).waitFor({ timeout: 10000 });
 
   // 确认零横向溢出与卡片按钮零碰撞
   assert.equal(await pcPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false, 'PC 殿堂页横向溢出');
@@ -128,7 +128,7 @@ try {
   await pcPage.locator('#hallSearchInput').fill('黑洞吞星域');
   assert.equal(await pcPage.locator('#hallSpellGrid .hall-card').count(), 1);
   await pcPage.locator('#hallSearchInput').fill('');
-  await pcPage.locator('#hallCountBadge').filter({ hasText: '共 106 / 106 项' }).waitFor();
+  await pcPage.locator('#hallCountBadge').filter({ hasText: '共 170 / 170 项' }).waitFor();
 
   // 偏好设置持久化
   await pcPage.locator('#hallPrefsPanel summary').click();
@@ -151,7 +151,7 @@ try {
   await dismissTierPopups(pcPage);
   await pcPage.screenshot({ path: join(evidence, 'pc-range-trial.png') });
   // 退出靶场回据点
-  const exitBtn = pcPage.locator('#v45RangeBanner button, [data-exit-range]');
+  const exitBtn = pcPage.locator('#v45RangeExitBtn');
   if (await exitBtn.count()) await exitBtn.first().click();
   else await pcPage.evaluate(() => fetch('/api/trial-range', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'exit' }) }));
   await pcPage.locator('#campPanel').waitFor({ state: 'visible', timeout: 10000 });
@@ -238,7 +238,7 @@ try {
   await mPage.locator('#bootSplash').waitFor({ state: 'hidden', timeout: 10000 }).catch(() => {});
   await mPage.locator('#hubWorkshopBtn').click();
   await mPage.locator('#workshopHallTab').click();
-  await mPage.locator('#hallCountBadge').filter({ hasText: '共 106 / 106 项' }).waitFor({ timeout: 10000 });
+  await mPage.locator('#hallCountBadge').filter({ hasText: '共 170 / 170 项' }).waitFor({ timeout: 10000 });
   await dismissTierPopups(mPage);
   await mPage.locator('#workshopHallSection').scrollIntoViewIfNeeded();
   await delay(250);

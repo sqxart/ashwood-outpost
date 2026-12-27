@@ -1,8 +1,9 @@
 import { hash, seedNumber } from './generator.mjs';
 import { tuneMonster } from './monster-affixes.mjs';
 import { eventSpawnPoints, soldier } from './raid-rooms.mjs';
+import { applyMemberToEntity, composeEncounter, maybeOfferCapturedSpell } from './encounter-director.mjs';
 
-export const ROGUE_EVENT_KINDS = Object.freeze(['blood-pact', 'overload-forge', 'bounty-trial', 'salvage-broker']);
+export const ROGUE_EVENT_KINDS = Object.freeze(['blood-pact', 'overload-forge', 'bounty-trial', 'salvage-broker', 'codex-gambit']);
 
 /** 冻结事件卡及其各项选项，抽取时再复制。 */
 function eventCard(title, subtitle, choices) {
@@ -28,6 +29,10 @@ export const ROGUE_EVENTS = Object.freeze({
     { id: 'broker-relic', label: '残骸换圣物', costText: '消耗 20 残骸', rewardText: '立即获得 1 次战术圣物抉择', riskText: '消耗较多残骸材料' },
     { id: 'broker-supply', label: '废料换补给', costText: '无', rewardText: '回收废料获得 18 残骸，回复 30% 生命与 40% 魔力', riskText: '无' },
     { id: 'skip', label: '谢绝交易', costText: '无', rewardText: '保留材料直接离开', riskText: '无' },
+  ]),
+  'codex-gambit': eventCard('秘典破阵赌局', '残破的秘典封阵仍在脉动，破除咏唱团即可缴获其法术。', [
+    { id: 'gambit-accept', label: '破阵赌局', costText: '封闭北门并迎战秘典咏唱团', rewardText: '必得一次缴获法术认领、1 次圣物抉择与 32 残骸', riskText: '敌方施法频率较高，需留意预警圈' },
+    { id: 'skip', label: '绕过法阵', costText: '无', rewardText: '保持通路畅通', riskText: '放弃秘典战利品' },
   ]),
 });
 
@@ -79,9 +84,13 @@ function startBountyTrial(game, event, { structure, onSpawnEnemy }) {
   const room = m.abyss ? m.rooms[0] : m.rooms[m.roomIndex];
   const points = eventSpawnPoints(structure ?? w.space?.structures?.[0], 2);
   if (points.length !== 2) throw new Error('当前房间没有足够的悬赏落点');
+  const squad = composeEncounter({ seed: m.seed || w.seed, key: event.id,
+    level: Math.max(2, m.floor ?? ((m.roomIndex ?? 0) + 1)), deck: w.ext?.encounterDirector?.deck ?? null, size: 2, eliteChance: 1 });
   const spawned = points.map((at, index) => {
     const enemy = soldier(`${event.id}:elite-${index + 1}`, 'elite', '裂隙精锐', at, 115,
       { bountyTrialId: event.id, elite: true, cooldown: w.time + 1.5 });
+    const member = squad.members[index];
+    if (member) applyMemberToEntity(enemy, { ...member, elite: true }, squad, { overrideSpecies: false });
     tuneMonster(w, enemy);
     onSpawnEnemy?.(w, enemy);
     return enemy;
@@ -91,6 +100,30 @@ function startBountyTrial(game, event, { structure, onSpawnEnemy }) {
   room.cleared = false;
   for (const door of w.props) if (door.portal) door.active = false;
   m.goal = game.message = '悬赏已立，击败两名裂隙精锐后开启传送门并领取赏金。';
+}
+
+/** 秘典破阵赌局：召出四象咏唱团，击败后保底掉落一件秘典法术并结算赏金。 */
+function startCodexGambit(game, event, { structure, onSpawnEnemy }) {
+  const w = game.runtime, m = w.mission;
+  const room = m.abyss ? m.rooms[0] : m.rooms[m.roomIndex];
+  const points = eventSpawnPoints(structure ?? w.space?.structures?.[0], 2);
+  if (points.length !== 2) throw new Error('当前房间没有足够的赌局落点');
+  const squad = composeEncounter({ seed: m.seed || w.seed, key: event.id,
+    level: Math.max(3, m.floor ?? ((m.roomIndex ?? 0) + 1)), deck: w.ext?.encounterDirector?.deck ?? null, roleId: 'mage-coven', size: 2 });
+  const spawned = points.map((at, index) => {
+    const member = squad.members[index];
+    const enemy = soldier(`${event.id}:coven-${index + 1}`, member.kind, member.name, at, member.hp,
+      { bountyTrialId: event.id, codexGambit: true, elite: index === 0 || member.elite, cooldown: w.time + 1.5 });
+    applyMemberToEntity(enemy, member, squad, { overrideSpecies: true });
+    tuneMonster(w, enemy);
+    onSpawnEnemy?.(w, enemy);
+    return enemy;
+  });
+  w.enemies.push(...spawned);
+  room.bountyTrial = { eventId: event.id, enemyIds: spawned.map(e => e.id), kind: 'codex-gambit', salvage: 32, claimed: false };
+  room.cleared = false;
+  for (const door of w.props) if (door.portal) door.active = false;
+  m.goal = game.message = '秘典破阵赌局已开启，击破咏唱团即可缴获法术与赏金。';
 }
 
 /** 由宿主检查点提交选项的资源、房间和事件状态。 */
@@ -139,6 +172,9 @@ export function resolveRogueEventChoice(game, choiceId, options = {}) {
     case 'bounty-accept':
       startBountyTrial(game, event, options);
       break;
+    case 'gambit-accept':
+      startCodexGambit(game, event, options);
+      break;
     case 'broker-relic':
       profile.checkSalvageCost(20);
       profile.spendSalvage(20, 'rogue-event', '残骸置换商·残骸换圣物');
@@ -167,8 +203,13 @@ export function settleBountyTrial(w, room, ctx = {}) {
   const node = `${trial.eventId}:bounty`;
   const settle = () => {
     trial.claimed = true;
-    ctx.profile.grant({ salvage: 36 }, 'rogue-bounty', '悬赏试炼奖赏', `${runId}:${node}`);
+    const isGambit = trial.kind === 'codex-gambit';
+    ctx.profile.grant({ salvage: trial.salvage ?? 36 }, 'rogue-bounty', isGambit ? '秘典破阵赌局奖赏' : '悬赏试炼奖赏', `${runId}:${node}`);
     ctx.profile.offerRelicChoice(runId, node, m.seed || w.seed || 'ashwood', m.floor ?? ((m.roomIndex ?? 0) + 1));
+    if (isGambit && !w.capturedSpellOffer) {
+      const caster = w.enemies.find(e => trial.enemyIds.includes(e.id) && e.codexSpellId);
+      if (caster) maybeOfferCapturedSpell(w, caster, { force: true });
+    }
     return true;
   };
   try {

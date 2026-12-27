@@ -5,6 +5,7 @@ import { scaleReward } from './economy.mjs';
 import { tuneMonster } from './monster-affixes.mjs';
 import { equipDefector } from './nemesis.mjs';
 import { settleBountyTrial } from './rogue-events.mjs';
+import { composeEncounter, applyMemberToEntity } from './encounter-director.mjs';
 
 /** 遭遇系统的显式注册标识。 */
 export const ENCOUNTER_SYSTEM_ID = 'encounters';
@@ -73,9 +74,14 @@ function spawnHoldWave(w, e) {
   const count = Math.min(2, 4 - alive);
   if (!count) return;
   const points = spawnPoints(w, e, count);
+  const squad = composeEncounter({ seed: w.seed ?? 'ashwood', key: `${e.id}:wave-${enc.wave}`,
+    level: Math.max(2, (enc.wave ?? 0) + 2), deck: w.ext?.encounterDirector?.deck ?? null, size: Math.max(2, count) });
   for (const [i, point] of points.entries()) {
     const kind = i === 0 ? 'rusher' : 'ranger';
-    (w.enemies ??= []).push(makeEnemy(w, e, point, `${e.id}:wave-${enc.wave}-${i}`, kind, kind === 'rusher' ? 42 : 36, kind === 'rusher' ? '遗迹突袭者' : '遗迹哨兵'));
+    const enemy = makeEnemy(w, e, point, `${e.id}:wave-${enc.wave}-${i}`, kind, kind === 'rusher' ? 42 : 36, kind === 'rusher' ? '遗迹突袭者' : '遗迹哨兵');
+    const member = squad.members[i];
+    if (member) applyMemberToEntity(enemy, member, squad, { overrideSpecies: false });
+    (w.enemies ??= []).push(enemy);
   }
   enc.wave++;
 }

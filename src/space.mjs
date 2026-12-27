@@ -406,11 +406,12 @@ export function navigation(space,e,requested,obstacles=noObstacles,props=noObsta
   }
   // 相同 f 按入队顺序取出，与线性扫描选取第一个最小值一致。
   const open=[{x:e.x,y:e.y,z:e.z,surfaceId:e.surfaceId,g:0,f:d,seq:0,first:null}],seen=new Map();
-  let seq=0;
+  let seq=0,best=null;
   const probe=navigationProbe(),{previous,next,buckets}=navigationSearch(space,e,localObstacles);
   for(let i=0;open.length&&i<240;i++){
     const n=popOpen(open);
     if(Math.hypot(n.x-target.x,n.y-target.y)<.8&&Math.abs(n.z-target.z)<.5)return unit(n.first||target);
+    if(n.first){const h=n.f-n.g;if(!best||h<best.h)best={h,first:n.first};}
     const cell=gridKey(Math.floor(n.x/CELL),Math.floor(n.y/CELL)),nearby=buckets.get(cell)||noObstacles;
     const origin=gridKey(Math.round(n.x*2),Math.round(n.y*2)),old=previous?.get(origin);
     // 格键只用于定位，精确起点及楼层相同的边才可复用（包括楼梯侧滑）。
@@ -438,5 +439,5 @@ export function navigation(space,e,requested,obstacles=noObstacles,props=noObsta
       const first=n.first||{x:p.x,y:p.y};
       pushOpen(open,{x:p.x,y:p.y,z:p.z,surfaceId:p.surfaceId,g,f,seq:++seq,first});
     }
-  }return {x:0,y:0};
+  }return open.length&&best&&e.surfaceId===target.surfaceId&&best.h<d?unit(best.first):{x:0,y:0};
 }

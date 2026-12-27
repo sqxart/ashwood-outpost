@@ -259,6 +259,7 @@ test('P1-04 双波房清房失败保留最后一击，下一拍的圣物和出�
 
 for (const fault of ['grant', 'checkpoint']) test('P1-05 ' + fault + ' 故障后整批标志可重试，重开无重复奖励', t => {
   const open = worlds(t), game = open();
+  game.setDifficulty('standard');
   game.store.createWorld('A', '回收测试', 'batch1b', 'persistent', GENERATOR_VERSION_V2);
   game.enter('A');
   const [hunter, ranger, crate, chest] = ['rusher', 'ranger', 'crate', 'crate'].map((kind, i) =>

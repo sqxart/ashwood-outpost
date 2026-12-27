@@ -1,15 +1,21 @@
 import * as THREE from './vendor/three/three.module.js';
 
 export function createContactShadow(){
-  const n=48,data=new Uint8Array(n*n*4);
+  const n=96,data=new Uint8Array(n*n*4);
   for(let j=0;j<n;j++)for(let i=0;i<n;i++){
-    const x=(i+.5)/n*2-1,y=(j+.5)/n*2-1,at=(j*n+i)*4;
-    const falloff=Math.max(0,Math.exp(-3.4*(x*x+y*y))-.035);
-    data[at]=data[at+1]=data[at+2]=255;data[at+3]=Math.round(153*falloff);
+    const x=(i+.5)/n*2-1,y=(j+.5)/n*2-1,at=(j*n+i)*4,r2=x*x+y*y;
+    const inner=Math.max(0,Math.exp(-10.5*r2)-.02);
+    const outer=Math.max(0,Math.exp(-2.85*r2)-.055);
+    const aIn=.72*inner,aOut=.38*outer,alpha=aIn+aOut*(1-aIn);
+    const wIn=alpha>1e-4?aIn/alpha:0;
+    data[at]=Math.round(14*wIn+31*(1-wIn));
+    data[at+1]=Math.round(23*wIn+57*(1-wIn));
+    data[at+2]=Math.round(24*wIn+60*(1-wIn));
+    data[at+3]=Math.round(Math.min(1,alpha)*255);
   }
   const texture=new THREE.DataTexture(data,n,n);texture.magFilter=texture.minFilter=THREE.LinearFilter;texture.needsUpdate=true;
-  const material=new THREE.MeshBasicMaterial({map:texture,color:0x1a292b,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1});
-  const geo=new THREE.PlaneGeometry(2.1,1.38);geo.rotateX(-Math.PI/2);
+  const material=new THREE.MeshBasicMaterial({map:texture,color:0xffffff,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1});
+  const geo=new THREE.PlaneGeometry(2.25,1.52);geo.rotateX(-Math.PI/2);
   return {attach(root,scale=1){
     const shadow=new THREE.Mesh(geo,material);
     shadow.name='actorContact';shadow.scale.setScalar(scale);

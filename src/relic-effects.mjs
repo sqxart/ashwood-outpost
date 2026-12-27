@@ -55,7 +55,8 @@ function projectile(w, origin, angle, tag, element, power) {
 }
 
 function project(w, kind, entity, skill, target, scale, relicId) {
-  const ctx = buildCasterContext(kind, entity, { damageScale: scale, tier: w.player.tier,
+  const ctx = buildCasterContext(kind, entity, { damageScale: scale,
+    tier: Math.max(w.player.tier ?? 2, Number.isInteger(skill?.tier) ? skill.tier : 0, 2),
     abilityNs: relicId, areaScale: w.player.bonuses?.areaScale ?? 1 });
   ctx.relicProjection = relicId;
   castAs(w, ctx, skill, { x: target.x - entity.x, y: target.y - entity.y,

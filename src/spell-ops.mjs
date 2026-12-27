@@ -78,7 +78,41 @@ function handleSteer(w,active,op,event,{p,caster,range,maxRadius,areaScale,shiel
       if(!finite(op.vx,op.vy)||Math.hypot(op.vx,op.vy)>maxSpeed)throw new Error(`火弹速度不超过${maxSpeed}`);
       if(op.vz!==undefined)bounded(op.vz,-12,12,'垂直速度');
       const bolt=w.projectiles.find(b=>b.owner===active.id&&b.tag===op.tag);if(!bolt)return false;
-      bolt.vx=op.vx;bolt.vy=op.vy;if(op.vz!==undefined)bolt.vz=op.vz;
+      let nvx=op.vx,nvy=op.vy;
+      const oldSpd=Math.hypot(bolt.vx,bolt.vy),reqSpd=Math.hypot(nvx,nvy);
+      const isReversing=oldSpd>0.1&&reqSpd>0.1&&(bolt.vx*nvx+bolt.vy*nvy)<0;
+      if(bolt._noFlipUntil&&w.time<bolt._noFlipUntil&&isReversing)return true;
+      const foes=targetsFor(w,caster.team||'hero').filter(e=>e.hp>0&&(!w.space||space.sameSurface(e,bolt)));
+      const isPiercing=bolt.pierce===true||bolt.pierce>0;
+      if(isPiercing&&bolt.hitIds?.length&&reqSpd>0.1){
+        const hitNear=foes.find(e=>bolt.hitIds.includes(e.id)&&Math.hypot(e.x-bolt.x,e.y-bolt.y)<=1.45&&((e.x-bolt.x)*nvx+(e.y-bolt.y)*nvy)>0);
+        if(hitNear){
+          const next=foes.filter(e=>!bolt.hitIds.includes(e.id)&&Math.hypot(e.x-bolt.x,e.y-bolt.y)<=8.5)
+            .sort((a,b)=>Math.hypot(a.x-bolt.x,a.y-bolt.y)-Math.hypot(b.x-bolt.x,b.y-bolt.y))[0];
+          if(next){const dx=next.x-bolt.x,dy=next.y-bolt.y,d=Math.hypot(dx,dy)||1;nvx=dx/d*reqSpd;nvy=dy/d*reqSpd;}
+          else if(isReversing)return true;
+        }
+      }
+      const nextSpd=Math.hypot(nvx,nvy);
+      if(oldSpd>0.2&&nextSpd>0.2&&((bolt.vx*nvx+bolt.vy*nvy)/(oldSpd*nextSpd))<-0.5){
+        const prev=bolt._lastFlip;
+        if(prev&&Math.hypot(bolt.x-prev.x,bolt.y-prev.y)<0.85){
+          prev.count=(prev.count||1)+1;prev.x=bolt.x;prev.y=bolt.y;
+          if(prev.count>=2){
+            if(!isPiercing){bolt.until=0;return true;}
+            bolt._noFlipUntil=w.time+0.28;prev.count=0;return true;
+          }
+        }else{bolt._lastFlip={x:bolt.x,y:bolt.y,count:1};}
+      }
+      bolt.vx=nvx;bolt.vy=nvy;
+      if(op.vz!==undefined)bolt.vz=op.vz;
+      else if(w.space&&!bolt.gravity&&nextSpd>0.1){
+        const aimE=foes.find(e=>!bolt.hitIds?.includes(e.id)&&Math.hypot(e.x-bolt.x,e.y-bolt.y)<4.5&&Math.hypot(e.x-bolt.x,e.y-bolt.y)>0.1&&(((e.x-bolt.x)*nvx+(e.y-bolt.y)*nvy)/(Math.hypot(e.x-bolt.x,e.y-bolt.y)*nextSpd))>=0.88);
+        if(aimE){
+          const d2=Math.hypot(aimE.x-bolt.x,aimE.y-bolt.y),dz=((aimE.z??0)+0.7)-(bolt.z??0.6);
+          if(Math.abs(dz)>=0.25&&Math.abs(dz)<=2.6)bolt.vz=clamp(dz*nextSpd/Math.max(0.6,d2),-8,8);
+        }
+      }
 
   return true;
 }
@@ -278,10 +312,17 @@ function handleStatus(w,active,op,event,{p,caster,range,maxRadius,areaScale,shie
   return true;
 }
 function handlePush(w,active,op,event,{p,caster,range,maxRadius,areaScale,shieldCap,abilityId,source}){
-      const force=bounded(op.force,.2,3,'推动距离'),dir=unit(op.dx,op.dy);
-      if(!finite(op.dx,op.dy)||Math.hypot(op.dx,op.dy)<.01)throw new Error('推动方向无效');
+      const force=bounded(op.force,.2,3,'推动距离');
+      if(op.dx===undefined&&op.dy===undefined)throw new Error('推动方向无效');
       const e=targetsFor(w,caster.team).find(e=>e.id===op.targetId&&e.hp>0);
       if(!e||e===w.player&&caster.preventHardControl||distance(p,e)>range||!lineClear(w,p,e)||!scoped(w,active,e))return false;
+      let rdx=op.dx,rdy=op.dy;
+      if(!finite(rdx,rdy)||Math.hypot(rdx,rdy)<.01){
+        const ex=e.x-p.x,ey=e.y-p.y;
+        if(finite(ex,ey)&&Math.hypot(ex,ey)>.01){rdx=ex;rdy=ey;}
+        else{rdx=active.aim?.x||1;rdy=active.aim?.y||0;}
+      }
+      const dir=unit(rdx,rdy);
       spend(active,force<=.6?force*.8:force*2);pushTarget(w,e,dir.x*force,dir.y*force,10);
       e.stunUntil=Math.max(e.stunUntil||0,w.time+.45);e.windup=0;e.rush=0;fx(w,'wind',e.x,e.y,{...source,abilityId,z:e.z??0,surfaceId:e.surfaceId??null,radius:1});
 

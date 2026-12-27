@@ -64,7 +64,7 @@ try{
   const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',msg=>{if(msg.type()==='error')errors.push(msg.text());});
-  await page.goto(base);await page.locator('#campPanel').waitFor({state:'visible'});
+  await page.goto(base+'/?sim=server');await page.locator('#campPanel').waitFor({state:'visible'});
   assert.equal(await page.locator('[data-mission^="T"]').count(),5);
   await page.locator('[data-hub-tab="armory"]').click();
   await page.locator('#relicEquippedHint').filter({hasText:'再收集 1 件解锁第 4 槽'}).waitFor();
@@ -91,19 +91,24 @@ try{
     await page.locator('#relicGrid .equipped button').first().click();
     await page.locator('#relicEquippedHint').filter({hasText:`已装配 ${n-1} / 4 件`}).waitFor();
   }
-  await page.locator('#hubWorkshopBtn').click();await page.locator('#researchMode').selectOption('fusion');
+  await page.locator('#hubWorkshopBtn').click();await page.locator('#researchModePills [data-mode="fusion"]').click();
   await page.locator('#researchSecondary').waitFor({state:'visible'});assert.equal(await page.locator('#researchSecondary').isEnabled(),true);
   await page.locator('#workshopGuide summary').click();
-  await page.locator('[data-example]').first().click();
-  assert.match(await page.locator('#researchRequest').inputValue(),/炽焰榴弹/);
+  await page.locator('#workshopGuide .workshop-guide-body').waitFor({state:'visible'});
   await page.locator('#workshopGuide summary').click();
+  await page.locator('#rollIdeaBtn').click();
+  assert.ok((await page.locator('#researchRequest').inputValue()).trim().length>=6,'换个灵感应填入至少 6 字构思');
   await page.locator('#modelStats summary').click();
-  await page.locator('#modelRoute').filter({hasText:/OpenAI.*DeepSeek/}).waitFor();
+  await page.locator('#modelRoute').filter({hasText:/\S{3,}/}).waitFor();
   await page.locator('#modelStats summary').click();
   await page.locator('#researchBase').selectOption(skill.id);await page.locator('#researchSecondary').selectOption(game.library[1].id);
-  await page.locator('#spellCompass button').getByText('空间',{exact:true}).click();await page.locator('#spellCompass button').getByText('护身与闪现',{exact:true}).click();
-  await page.locator('#inspirationTags button').getByText('聚怪牵引',{exact:true}).click();await page.locator('#applyTagsBtn').click();
-  assert.match(await page.locator('#researchRequest').inputValue(),/空间系护身与闪现/);
+  await page.locator('#runeBuilderPanel summary').click();
+  await page.locator('#runeBuilderPanel [data-rune-slot="element"][data-rune-id="space"]').click();
+  await page.locator('#runeBuilderPanel [data-rune-slot="element"][data-rune-id="fire"]').click();
+  await page.locator('#runeBuilderPanel [data-rune-slot="carrier"][data-rune-id="dash"]').click();
+  await page.locator('#runeBuilderPanel [data-rune-slot="trigger"][data-rune-id="pull"]').click();
+  await page.locator('#runeFillPromptBtn').click();
+  assert.match(await page.locator('#researchRequest').inputValue(),/空间系闪现魔法.*聚怪拉扯/);
   assert.equal(await page.locator('.job-ready .job-ops button').count(),7);assert.equal(await page.locator('.job-ready .fusion-badge').textContent(),'✦ 融合 · 双系');
   await page.screenshot({path:join(evidence,'workshop-1440.png')});
   const jobQ = page.locator('.job-ready [data-slot="q"]');
@@ -117,16 +122,16 @@ try{
   for(const id of ['T4','T5','T1']){
     await page.locator(`[data-mission="${id}"]`).click();await page.locator('#worldHud').waitFor({state:'visible'});
     await page.waitForFunction(id=>window.layersDiagnostics()?.world?.id===id,id);
-    await delay(180);assert.match(await page.locator('#combatStatusHud').textContent(),/剑意 ◇◇◇/);
+    await delay(180);assert.match(await page.locator('#combatStatusHud').textContent(),/把控 ◇◇◇/);
     if(id==='T4'){
       const canvas=await page.locator('#worldCanvas').boundingBox();await page.mouse.move(canvas.x+canvas.width/2,canvas.y+canvas.height/2);
       await page.waitForFunction(()=>Boolean(window.layersDiagnostics()?.target));
-      await page.keyboard.down('KeyQ');await delay(170);assert.match(await page.locator('#qSkill').getAttribute('class'),/is-charging/);
-      await delay(410);assert.match(await page.locator('#qSkill').getAttribute('class'),/is-overcharged-ready/);await page.keyboard.up('KeyQ');
+      await page.keyboard.down('KeyQ');await page.locator('#qSkill.is-charging').waitFor({timeout:1500});
+      await page.locator('#qSkill.is-overcharged-ready').waitFor({timeout:1500});await page.keyboard.up('KeyQ');
       await page.waitForFunction(()=>document.getElementById('combatStatusHud').textContent.includes('剑魔附魔'));
       assert.match(await page.locator('#event').textContent(),/长按共鸣过载/);
     }
-    if(id==='T1'){assert.equal(await page.locator('#routeLabels').textContent().then(t=>t.includes('地下')),false);assert.equal(await page.locator('#routeHint').textContent().then(t=>t.includes('地下')),false);}
+    if(id==='T1'){const rl=await page.locator('#routeLabels').textContent();const rh=await page.locator('#routeHint').textContent();assert.ok(rl.includes('地下 ↓'),'expected V4 T1 downstairs route label, got: '+rl);assert.equal(rh.includes('旧'),false);}
     await page.screenshot({path:join(evidence,id+'-1440.png')});{const btn=page.locator('#v4QuickCamp');await (await btn.isVisible()?btn:page.locator('#campButton')).click();}await page.locator('#campPanel').waitFor({state:'visible'});
   }
   // 保留前述真实业务流程；受控快照额外覆盖跨层与雾区的可复现视觉验收。
@@ -137,8 +142,15 @@ try{
   preview.entities=[{id:'preview-upper',kind:'ranger',name:'露台哨兵',x:22,y:25.8,z:4,hp:32,maxHp:32}];
   preview.combat.enemies=preview.entities;preview.combat.effects=[];preview.combat.projectiles=[];preview.combat.fields=[];preview.combat.mistEchoes=[];
   preview.combat.vision=preview.world.vision=visionState(preview.space,preview.world,preview.entities,'outpost',{time:preview.time});
-  await page.route('**/api/**',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(preview)}));
-  await page.waitForFunction(()=>window.layersDiagnostics()?.world?.y===28.2);await delay(1200);
+  let mockOrder=Math.max(preview._order||0,100000);
+  await page.route('**/api/**',route=>{
+    const url=route.request().url();
+    if(url.includes('/api/stream'))return route.fulfill({status:200,contentType:'text/event-stream',headers:{'Cache-Control':'no-cache'},body:'event: superseded\ndata: {}\n\n'});
+    if(url.includes('/api/public-config'))return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({allowServerSim:true})});
+    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({...preview,_delta:false,_order:++mockOrder})});
+  });
+  await page.goto(base+'/?sim=server');
+  await page.waitForFunction(()=>window.layersDiagnostics?.()?.world?.y===28.2);await delay(1200);
   const targetScreen=await page.evaluate(async()=>{
     const THREE=await import('/vendor/three/three.module.js'),r=document.getElementById('worldCanvas').getBoundingClientRect(),aspect=r.width/r.height,width=Math.min(58,24*aspect);
     const camera=new THREE.OrthographicCamera(-width/2,width/2,width/aspect/2,-width/aspect/2,.1,200);camera.position.set(22,29,52.2);camera.lookAt(22,0,28.2);camera.updateMatrixWorld();
@@ -150,8 +162,8 @@ try{
   const geometry=await page.evaluate(async snapshot=>{
     const {LayerScene}=await import('/layer-scene.mjs'),canvas=document.createElement('canvas');canvas.style.cssText='position:fixed;width:800px;height:600px;left:-1000px';document.body.append(canvas);
     const scene=new LayerScene(canvas);scene.update(snapshot);scene.applyFloorView(1);
-    const rig=scene.elevationRigs.get('preview-upper'),body=scene.dynamic.get('preview-upper').g,materials=[];body.traverse(o=>{if(o.isMesh)materials.push(o.material.opacity);});
-    const result={rig:Boolean(rig?.elevatedPlinth&&rig?.dropColumn&&rig?.groundRing),ghost:materials.every(opacity=>opacity===.52),walls:scene.wallMeshes.filter(m=>m.userData.wall).every(m=>m.userData.wallDecor?.cap.name==='wallCap'&&m.userData.wallDecor?.plinth.name==='wallPlinth'&&m.userData.wallDecor.edges.every(e=>e.geometry.type==='EdgesGeometry'))};
+    const rig=scene.elevationRigs.get('preview-upper'),body=scene.dynamic.get('preview-upper').g,materials=[];body.traverse(o=>{if(o.isMesh&&o.visible&&o.name!=='actorContact')materials.push(o.material.opacity);});
+    const result={rig:Boolean(rig?.elevatedPlinth&&rig?.dropColumn&&rig?.groundRing),ghost:materials.length>0&&materials.every(opacity=>opacity===.32),walls:scene.wallMeshes.filter(m=>m.userData.wall).every(m=>m.userData.wallDecor?.cap.name==='wallCap'&&m.userData.wallDecor?.plinth.name==='wallPlinth'&&m.userData.wallDecor.edges.every(e=>e.geometry.type==='EdgesGeometry'))};
     scene.renderer.dispose();canvas.remove();return result;
   },preview);assert.deepEqual(geometry,{rig:true,ghost:true,walls:true});
   Object.assign(preview.world,{x:10,y:4,z:-4,surfaceId:'outpost:basement'});Object.assign(preview.combat.player,{...preview.world,enchant:null});

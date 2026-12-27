@@ -9,6 +9,8 @@ import { seedNumber, isV3Plus, v3SpawnSafe } from './generator.mjs';
 import { isMission } from './missions.mjs';
 import * as space from './space.mjs';
 import { registerSimSystem, unregisterSimSystem } from './sim-hooks.mjs';
+import { CODEX_ENEMY_SPELLS, codexEnemySpell } from './codex-enemy-pool.mjs';
+import { CODEX_ELITE_CAST, DEFECTOR_CAST, canStartEnemyProgram, drainDiscoveries, recordEnemyCast, releaseAttackToken, requestAttackToken } from './encounter-director.mjs';
 
 export const NEMESIS_SYSTEM_ID = 'nemesis';
 const cache = new Map();
@@ -114,12 +116,13 @@ export function clearNemesisCache() { cache.clear(); hashKeys.clear(); hashRefer
 
 /** 仅保存执行所需的 JSON 字段，避免把库中的检查器和临时对象带进存档。 */
 function spellDefinition(skill, moduleHash) {
-  return { ...normalizeAbility(skill, Math.max(skill.tier || 2, 2)), id: String(skill.id || moduleHash), moduleHash,
+  const withDesc = skill?.description ? skill : { ...skill, description: skill?.summary || skill?.name || '秘典法术' };
+  return { ...normalizeAbility(withDesc, Math.max(skill.tier || 2, 2)), id: String(skill.id || moduleHash), moduleHash,
     element: skill.element || 'fire', previewRadius: Number.isFinite(skill.previewRadius) && skill.previewRadius > 0 ? skill.previewRadius : 2.2 };
 }
 
-/** 先稳定排序再按种子无放回抽样；空池始终提供一项本地保底。 */
-export function sampleNemesisSpells(library, { seed = 0, count = 2, readyOnly = false } = {}) {
+/** 先稳定排序再按种子无放回抽样；空池始终提供一项本地保底。includeCodex=true 时混入已烘焙秘典池。 */
+export function sampleNemesisSpells(library, { seed = 0, count = 2, readyOnly = false, includeCodex = false } = {}) {
   const pool = new Map();
   for (const skill of library || []) {
     const result = inspectNemesisSpell(skill,{readyOnly});
@@ -129,13 +132,36 @@ export function sampleNemesisSpells(library, { seed = 0, count = 2, readyOnly = 
     }
   }
   const candidates = [...pool].sort(([a,x],[b,y])=>x.moduleHash<y.moduleHash?-1:x.moduleHash>y.moduleHash?1:a<b?-1:a>b?1:0).map(([,skill])=>skill);
-  if (!candidates.length) return [spellDefinition(fallback, 'nemesis-fireball-v1')];
+  const amount = Math.max(1, Math.min(3, Number.isFinite(count) ? Math.trunc(count) : 2));
   let random = seedNumber(seed);
-  const amount = Math.min(candidates.length, Math.max(1, Math.min(3, Number.isFinite(count) ? Math.trunc(count) : 2)));
-  const sampled = [];
-  while (sampled.length < amount) {
+  const nextRand = () => {
     random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
-    sampled.push(candidates.splice(random % candidates.length, 1)[0]);
+    return random;
+  };
+  if (includeCodex) {
+    const sampled = [];
+    const seenIds = new Set();
+    // 玩家合格法术优先入选首槽，确保既有测试与玩家复刻体验不被稀释。
+    const playerPool = [...candidates];
+    const playerQuota = Math.min(playerPool.length, amount === 1 ? 1 : Math.max(1, amount - 1));
+    while (sampled.length < playerQuota && playerPool.length) {
+      const picked = playerPool.splice(nextRand() % playerPool.length, 1)[0];
+      sampled.push(picked);
+      seenIds.add(picked.id);
+    }
+    const codexPool = CODEX_ENEMY_SPELLS.filter(spell => !seenIds.has(spell.id));
+    while (sampled.length < amount && codexPool.length) {
+      const baked = codexPool.splice(nextRand() % codexPool.length, 1)[0];
+      sampled.push({ ...spellDefinition(baked, baked.moduleHash), codex: true });
+      seenIds.add(baked.id);
+    }
+    return sampled.length ? sampled : [spellDefinition(fallback, 'nemesis-fireball-v1')];
+  }
+  if (!candidates.length) return [spellDefinition(fallback, 'nemesis-fireball-v1')];
+  const take = Math.min(candidates.length, amount);
+  const sampled = [];
+  while (sampled.length < take) {
+    sampled.push(candidates.splice(nextRand() % candidates.length, 1)[0]);
   }
   return sampled;
 }
@@ -185,8 +211,10 @@ export function markNonBlockingNemesis(target) {
 }
 
 export function equipDefector(w, e, library) {
+  const useCodex = Boolean(e.boss || e.useCodexPool || w?.combatTuning);
+  const count = e.boss ? 3 : 2;
   if (!e.sampledSpells?.length) e.sampledSpells = sampleNemesisSpells(library, {
-    seed: `${w.seed}:${e.id}`, readyOnly: nonBlockingWorlds.has(w),
+    seed: `${w.seed}:${e.id}`, count, readyOnly: nonBlockingWorlds.has(w), includeCodex: useCodex,
   });
   e.telegraphUntil ??= null;
   e.telegraphTarget ??= null;
@@ -194,6 +222,60 @@ export function equipDefector(w, e, library) {
   e.cooldownUntil ??= 0;
   e.spellIndex ??= 0;
   e.adaptations ??= [];
+}
+
+const isCodexElite = e => !isDefector(e) && Boolean(e.codexElite && (e.codexSpellId || e.sampledSpells?.some(s => s?.codex)));
+
+function resolveCodexEliteSpell(e) {
+  const id = e.codexSpellId ?? e.sampledSpells?.find(s => s?.codex)?.id;
+  const baked = id ? codexEnemySpell(id) : null;
+  if (!baked) return null;
+  return { ...spellDefinition(baked, baked.moduleHash), codex: true };
+}
+
+function stepCodexElites(w) {
+  for (const id of w.enemies.filter(isCodexElite).map(e => e.id)) {
+    const e = w.enemies.find(item => item.id === id);
+    if (!e) continue;
+    if (e.hp <= 0 || controlled(w, e) || e.fall) {
+      cancelTelegraph(w, e);
+      continue;
+    }
+    const target = selectTarget(w, e);
+    if (e.pendingCast) {
+      if (w.time < e.telegraphUntil) continue;
+      const pending = e.pendingCast, skill = resolveCodexEliteSpell(e);
+      cancelTelegraph(w, e);
+      if (!skill || !target) continue;
+      if (!canStartEnemyProgram(w)) {
+        fireMonsterBolt(w, e, target, { tag: 'codex-fallback', speed: 8.5, damage: 7, element: skill.element || 'space' });
+        const current = w.enemies.find(item => item.id === id);
+        if (current) current.cooldownUntil = w.time + CODEX_ELITE_CAST.cooldown * monsterCooldown(w, current);
+        continue;
+      }
+      const ctx = buildCasterContext('nemesis', e, {
+        allowedOps: [...allowedOps], damageScale: CODEX_ELITE_CAST.damageScale,
+        heroDamageCapPerCast: CODEX_ELITE_CAST.heroDamageCapPerCast, preventHardControl: true,
+      });
+      const aim = { ...pending.aim, targetId: '' };
+      const active = castAs(w, ctx, skill, aim);
+      if (active?.id) recordEnemyCast(w, active.id, { attackerName: e.name, spellName: skill.name, element: skill.element });
+      const current = w.enemies.find(item => item.id === id);
+      if (current) current.cooldownUntil = w.time + Math.max(CODEX_ELITE_CAST.cooldown, skill.cooldown || CODEX_ELITE_CAST.cooldown) * monsterCooldown(w, current);
+      continue;
+    }
+    if (!target || e.cooldownUntil > w.time || distance(e, target) > 13 || !lineClear(w, e, target)) continue;
+    const skill = resolveCodexEliteSpell(e);
+    if (!skill) continue;
+    if (!requestAttackToken(w, e, CODEX_ELITE_CAST.windup)) continue;
+    const x = target.x, y = target.y, z = target.z ?? 0, surfaceId = target.surfaceId ?? null;
+    const radius = skill.previewRadius || 2.2, element = skill.element || 'space', telegraphId = `codex-telegraph-${w.nextId++}`;
+    e.telegraphUntil = w.time + CODEX_ELITE_CAST.windup;
+    e.telegraphTarget = { x, y, z, radius, label: skill.name };
+    e.pendingCast = { skillId: skill.id, skillName: skill.name, element,
+      aim: { x: x - e.x, y: y - e.y, targetX: x, targetY: y, targetZ: z, surfaceId, targetId: target.id || 'hero' }, telegraphId };
+    w.effects.push({ id: telegraphId, kind: 'telegraph', x, y, z, surfaceId, radius, label: skill.name, element, startedAt: w.time, until: e.telegraphUntil });
+  }
 }
 
 export function onEnter(w, ctx = {}) {
@@ -238,6 +320,7 @@ function finishPrograms(w,e){
 }
 
 function cancelTelegraph(w, e) {
+  releaseAttackToken(w, e);
   if(e.hp<=0)finishPrograms(w,e);
   if (e.pendingCast) w.effects = w.effects.filter(fx => fx.id !== e.pendingCast.telegraphId);
   e.pendingCast = null;
@@ -246,7 +329,7 @@ function cancelTelegraph(w, e) {
 }
 
 export function onDamage(w, target) {
-  if (isDefector(target) && (target.hp <= 0 || controlled(w, target))) {
+  if ((isDefector(target) || isCodexElite(target)) && (target.hp <= 0 || controlled(w, target))) {
     cancelTelegraph(w, target);
     if (target.tacticalMode === true) target.windup = 0;
   }
@@ -255,6 +338,9 @@ export function onDamage(w, target) {
 /** 显式绑定档案也可用于 JSON 恢复后的首帧；弱引用不进入世界状态。 */
 export function flushNemesisCodex(w, profile = profiles.get(w)) {
   if (profile) profiles.set(w, profile);
+  if (profile?.recordBestiaryDiscovery) {
+    for (const [kind, id] of drainDiscoveries(w)) profile.recordBestiaryDiscovery(kind, id);
+  }
   if (profile?.state.codex.includes('defector') && w.ext?.nemesis?.revealedInRun?.includes('defector')) return;
   const defectors = w.enemies.filter(e => isDefector(e) && e.hp > 0);
   if (!defectors.length) return;
@@ -406,6 +492,11 @@ function tacticalAction(w, e, target, velocity, dt) {
 }
 
 export function step(w, dt, { profile } = {}) {
+  if (profile?.recordBestiaryDiscovery || profiles.get(w)?.recordBestiaryDiscovery) {
+    const activeProfile = profile || profiles.get(w);
+    for (const [kind, id] of drainDiscoveries(w)) activeProfile.recordBestiaryDiscovery(kind, id);
+  }
+  if (w.enemies.some(isCodexElite)) stepCodexElites(w);
   if (!w.enemies.some(isDefector) && !w.ext?.nemesis) return;
   if (w.ext?.nemesis) w.ext.nemesis.intelCards = w.ext.nemesis.intelCards.filter(card => card.until > w.time);
   flushNemesisCodex(w, profile);
@@ -430,11 +521,18 @@ export function step(w, dt, { profile } = {}) {
       const pending = e.pendingCast, skill = e.sampledSpells.find(s => s.id === pending.skillId);
       cancelTelegraph(w, e);
       if (!skill) continue;
-      const ctx = buildCasterContext('nemesis', e, { allowedOps: [...allowedOps], damageScale: .45, heroDamageCapPerCast: 22, preventHardControl: true });
+      if (!canStartEnemyProgram(w) && target) {
+        fireMonsterBolt(w, e, target, { tag: 'nemesis-fallback', speed: 9, damage: 8, element: skill.element || 'fire' });
+        const current = w.enemies.find(e => e.id === id);
+        if (current) current.cooldownUntil = w.time + Math.max(4, skill.cooldown || 5) * (tactical ? monsterCooldown(w,current) : 1);
+        continue;
+      }
+      const ctx = buildCasterContext('nemesis', e, { allowedOps: [...allowedOps], damageScale: DEFECTOR_CAST.damageScale, heroDamageCapPerCast: DEFECTOR_CAST.heroDamageCapPerCast, preventHardControl: true });
       // 空 ID 禁止引擎重新追踪单位，保持预警时已经锁定的落点。
       const aim = { ...pending.aim, targetId: '' };
       if (tactical) Object.assign(aim, { x: aim.targetX - e.x, y: aim.targetY - e.y });
-      castAs(w, ctx, skill, aim);
+      const active = castAs(w, ctx, skill, aim);
+      if (active?.id) recordEnemyCast(w, active.id, { attackerName: e.name, spellName: skill.name, element: skill.element });
       const current = w.enemies.find(e => e.id === id);
       current.cooldownUntil = w.time + Math.max(4, skill.cooldown || 5) * (tactical ? monsterCooldown(w,current) : 1);
       continue;
@@ -446,16 +544,17 @@ export function step(w, dt, { profile } = {}) {
     }
     if (!tactical && (distance(e, target) > 10 || !lineClear(w, e, target))) { moveToward(w, e, target, dt); continue; }
     if (e.cooldownUntil > w.time) continue;
+    if (w.combatTuning && !requestAttackToken(w, e, DEFECTOR_CAST.windup)) continue;
     const skill = e.sampledSpells[e.spellIndex % e.sampledSpells.length];
     e.spellIndex++;
     const point = tactical ? predictTarget(w, target, velocity, .45) : target;
     const x = point.x, y = point.y, z = point.z ?? 0, surfaceId = point.surfaceId ?? null;
     const radius = skill.previewRadius || 2.2, element = skill.element || 'fire', telegraphId = `nemesis-telegraph-${w.nextId++}`;
-    e.telegraphUntil = w.time + 1;
+    e.telegraphUntil = w.time + DEFECTOR_CAST.windup;
     e.telegraphTarget = { x, y, z, radius, label: skill.name };
     e.pendingCast = { skillId: skill.id, skillName: skill.name, element,
       aim: { x: x - e.x, y: y - e.y, targetX: x, targetY: y, targetZ: z, surfaceId, targetId: target.id || 'hero' }, telegraphId };
-    w.effects.push({ id: telegraphId, kind: 'telegraph', x, y, z, surfaceId, radius, label: skill.name, element, startedAt: w.time, until: w.time + 1 });
+    w.effects.push({ id: telegraphId, kind: 'telegraph', x, y, z, surfaceId, radius, label: skill.name, element, startedAt: w.time, until: w.time + DEFECTOR_CAST.windup });
   }
 }
 

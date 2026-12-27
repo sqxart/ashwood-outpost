@@ -55,6 +55,7 @@ export class IpRateLimiter {
     this.rules = {
       create: [createLimit, 3_600_000],
       review: [positiveInt(limits.review, 30), 60_000],
+      feedback: [positiveInt(limits?.feedback, 5), 60_000],
       ai: [aiLimit, 86_400_000],
       switch: [switchLimit, 60_000],
       vip: [switchLimit, 60_000],
@@ -90,14 +91,14 @@ export class IpRateLimiter {
 }
 
 export class SessionHub {
-  constructor({ directory = process.env.ASHWOOD_DATA_DIR || process.env.LAYERS_DATA_DIR || fileURLToPath(new URL('../data', import.meta.url)), maxActive = Number(process.env.ASHWOOD_MAX_ACTIVE || 10), scheduler = new JobScheduler(), budget = null, limiter = new IpRateLimiter(), now = Date.now, startTier, researchOptions = {} } = {}) {
+  constructor({ directory = process.env.ASHWOOD_DATA_DIR || process.env.LAYERS_DATA_DIR || fileURLToPath(new URL('../data', import.meta.url)), maxActive = Number(process.env.ASHWOOD_MAX_ACTIVE || 10), scheduler = new JobScheduler(), budget = null, limiter = new IpRateLimiter(), now = Date.now, startTier, researchOptions = {}, onResearchFinish = null, onRetentionEvent = null } = {}) {
     this.directory = resolve(directory);
     this.players = join(this.directory, 'players');
     this.indexFile = join(this.directory, 'sessions.json');
     this.index = existsSync(this.indexFile) ? JSON.parse(readFileSync(this.indexFile, 'utf8')) : { cookies: {}, exports: {} };
     this.handles = new Map(); this.locks = new Map();
     this.nextCookieExpiry = 0;
-    Object.assign(this, { maxActive, scheduler, limiter, now, startTier, researchOptions });
+    Object.assign(this, { maxActive, scheduler, limiter, now, startTier, researchOptions, onResearchFinish, onRetentionEvent });
     // 旧索引未记签发时间，迁移时给予最后一个完整有效期并保存截止时间。
     if (Object.values(this.index.cookies).some(value => typeof value === 'string')) {
       for (const [hash, key] of Object.entries(this.index.cookies)) if (typeof key === 'string')
@@ -238,7 +239,7 @@ export class SessionHub {
       if (!store.library()) store.saveLibrary(seedSpells);
       handle.ledger = new JobLedger({ session: handle, filename: join(handle.dir, 'jobs.json'), outputRoot: join(handle.dir, 'generated'), budget: this.budget, now: this.now });
       const blueprintForge = new BlueprintForge(handle.dir, { outputRoot: join(handle.dir, 'generated'), autoRefill: false, scheduler: this.scheduler, ledger: handle.ledger, sessionKey: handle.key });
-      const game = new StreamingWorld(store, { startTier: this.startTier, blueprintForge, scheduler: this.scheduler, ledger: handle.ledger, dataDir: handle.dir, sessionKey: handle.key });
+      const game = new StreamingWorld(store, { startTier: this.startTier, blueprintForge, scheduler: this.scheduler, ledger: handle.ledger, dataDir: handle.dir, sessionKey: handle.key, onRetentionEvent: this.onRetentionEvent });
       game.epoch += parseInt(handle.key.slice(0, 8), 16);
       if (fresh) {
         game.profile.state.equipped = { q: seedSpells[0].id, e: seedSpells[1].id };
@@ -254,6 +255,7 @@ export class SessionHub {
       const finish = job => {
         const row = handle.ledger.jobs.get(job.reservationId || job.id);
         if (row) handle.ledger.finish(row.id, { status: job.status, candidate: job.result?.candidate, calls: Math.max(0, (job.result?.attempts?.length || job.attempts?.length || 0) - row.previousCalls) });
+        try { this.onResearchFinish?.(job, handle); } catch { /* 遥测异常不阻塞结算 */ }
       };
       handle.research = new Research(handle.dir, {
         ...this.researchOptions, outputRoot: join(handle.dir, 'generated'), sessionKey: handle.key, withSession: within,

@@ -44,6 +44,14 @@ test('targeting filters distance, floor, dead enemies and decoys before selectin
   assert.equal(findSmartTarget(state, origin).id, 'keg');
   assert.equal(findSmartTarget(state, origin, {includeMechanisms:true}).id, 'rod');
   assert.deepEqual(findSmartTarget(state, origin, {maxRange:.2}), {x:10,y:16.5,z:2,surfaceId:'deck',worldSpace:true});
+  const t2State = { combat: { enemies: [], props: [
+    { ...entity('t2-stele', 'trial-stele', 0.6) },
+    { ...entity('upper-return-draft', 'wind-turbine', 1.2), active: true, descentLanding: { x: 16, y: 11, z: 0 } },
+    { ...entity('done-rod', 'lightning-rod', 1.8), active: true },
+    { ...entity('done-turbine', 'wind-turbine', 2.2), active: true },
+    { ...entity('wind-turbine', 'wind-turbine', 4.1), active: false },
+  ] } };
+  assert.equal(findSmartTarget(t2State, origin, { maxRange: 15, includeMechanisms: true }).id, 'wind-turbine');
 });
 
 test('wheel scales to 15 m, with a 16 px aim threshold and explicit cancel hit testing', () => {

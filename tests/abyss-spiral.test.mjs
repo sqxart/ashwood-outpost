@@ -248,9 +248,9 @@ test('49–72 层牌组可重现，跨圈不连续复用骨架、转角组合或
   }
   for (let floor=1; floor<49; floor++) {
     const assembly = abyssAssembly(seed,floor,templateId);
-    assert.equal(assembly.coverVariant,'none');
-    assert.equal(assembly.formationId,null);
-    if (floor===1) assert.ok(['sentries','vanguard','spores'].includes(assembly.squadId));
+    assert.ok(assembly.coverVariant && assembly.coverVariant!=='none');
+    assert.ok(assembly.formationId && ABYSS_ELITE_FORMATIONS.some(f=>f.id===assembly.formationId));
+    if (floor===1) assert.ok(['sentries','vanguard','spores','casters','grove'].includes(assembly.squadId));
   }
   const combatDecks = Array.from({length:90}, (_,i)=>49+i)
     .filter(floor=>floor%3!==0 && floor%5!==0)
@@ -320,6 +320,7 @@ test('画像只统计玩家命中，抗性、控制、反震和偏转依层生�
   const store = new WorldStore(':memory:');
   t.after(()=>store.close());
   const game = new StreamingWorld(store,{startTier:4,registerSystems:true});
+  game.setDifficulty('standard');
   game.startMission('ABYSS',{seed:'abyss-test-1'});
   const w = game.runtime, evo = w.mission.abyssEvolution;
   assert.equal(evo.enabled,true);
@@ -634,7 +635,7 @@ test('深渊一至十层经权威入口清层、择门、结算与重开，整�
         assert.equal(w.player.mana, Math.min(w.player.maxMana, 20 + w.player.maxMana * .6));
         const salvage = game.profile.state.salvage;
         interact(game, anvil);
-        assert.equal(game.profile.state.salvage - salvage, 18);
+        assert.equal(game.profile.state.salvage - salvage, 23);
         assert.equal(w.player.forgedSwordUntil, w.time + 45);
       }
     }
@@ -665,8 +666,10 @@ test('深渊一至十层经权威入口清层、择门、结算与重开，整�
       assert.ok(game.profile.state.relics.pendingChoices.some(choice => choice.choiceId === m.runId + ':abyss-boss-f' + floor));
       const rewards = game.profile.ledger(8);
       const factor = room.rewardMultiplier * (m.activeMutations.includes('mut-rich-spoils') ? 1.25 : 1);
+      const bossRp = Math.round(10 * factor * 1.3), bossSal = Math.round(10 * factor * 1.3);
+      const flrRp = Math.round(8 * factor * 1.3), flrSal = Math.round(14 * factor * 1.3);
       assert.deepEqual(rewards.filter(row => ['abyss-floor', 'abyss-boss'].includes(row.kind)).slice(0, 2)
-        .map(({ rp, salvage }) => [rp, salvage]), [[0, 30 * factor], [0, 30 * factor]]);
+        .map(({ rp, salvage }) => [rp, salvage]), [[0, bossSal + bossRp * 2], [0, flrSal + flrRp * 2]]);
     }
     assert.throws(() => game.chooseAbyssBoon('boon-missing'), /请选择/);
     const option = options[floor % 2 === 0 ? 0 : 1];
@@ -959,7 +962,7 @@ test('连通七十层的增幅、异变和进化，环阶切换双域律，移�
     if (floor === 10 || floor === 20) {
       const reward = game.profile.ledger(8).find(row=>row.kind==='abyss-floor');
       assert.equal(reward.rp,0);
-      assert.equal(reward.salvage,floor===10?75:82.5);
+      assert.equal(reward.salvage,floor===10?98:108);
     }
     if (floor%10===0) {
       assert.ok(m.pendingBoonChoice.some(id=>ABYSS_BOONS.find(boon=>boon.id===id)?.highTier));

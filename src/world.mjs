@@ -14,7 +14,9 @@ import { ensurePendingEvent, resolveRogueEventChoice, projectPendingEvent } from
 import { chestReward, chestRewardMessage, siteInteraction, useFieldSite, batheInSpring } from './field-sites.mjs';
 import { keyAt } from './chunk-key.mjs';
 import { visible,isSolidObstacle,supportNear,visionState,isEntityRevealed } from './space.mjs';
-import { makeWorld,stepWorld,entityCastSources,equip,cast,copy,clearAbilityStatuses,combatStatus,resolveSkillElement,triggerDash,damage,swordAttack,note,DT } from '../world.mjs';
+import { makeWorld,stepWorld,entityCastSources,equip,cast,copy,clearAbilityStatuses,combatStatus,resolveSkillElement,triggerDash,damage,swordAttack,note,fx,DT } from '../world.mjs';
+import { placeStructure } from './structures.mjs';
+import { fireMonsterBolt } from './enemy-primitives.mjs';
 import { clearRunSpellStacks, getBuffPower, getHeroStacks, observedHeroBuffs } from './hero-buffs.mjs';
 import { compileCheckAbility, hasQuickJSInstance } from '../ability.mjs';
 import { decodeSpellShareCode, normalizeSharedSpell } from './spell-share.mjs';
@@ -34,7 +36,7 @@ import { registerMechanismsSystem, stepMechanisms, plantTotemOnPad } from './mec
 import { registerModifiersSystem, computeStaticModifiers, evaluateZoneModifiers } from './modifiers.mjs';
 import { EVOLUTION_SYSTEM_ID, registerEvolutionSystem } from './evolution.mjs';
 import { ENCOUNTER_SYSTEM_ID, registerEncountersSystem, triggerChallengeChest, restoreEncounterGuards } from './encounters.mjs';
-import { MONSTER_AFFIXES_SYSTEM_ID, registerMonsterAffixesSystem, tuneMonster, removeExpiredSummons } from './monster-affixes.mjs';
+import { MONSTER_AFFIXES_SYSTEM_ID, registerMonsterAffixesSystem, tuneMonster, removeExpiredSummons, shieldFaces } from './monster-affixes.mjs';
 import { NEMESIS_SYSTEM_ID, registerNemesisSystem, flushNemesisCodex, markNonBlockingNemesis } from './nemesis.mjs';
 
 /** 幂等注册奇观、巡修员、语义机关、演化、遭遇与宿敌模拟系统，供真实服务与全链路测试调用。 */
@@ -46,6 +48,15 @@ export function registerWorldSystems(){
   // 试炼机关沿用机关系统的扣血通知，模拟沙箱仍共用原注册表。
   const mechanisms=listSimSystems().find(s=>s.id==='mechanisms')??registerMechanismsSystem();
   mechanisms.onDamage??=(w,target,amount,source)=>{
+    // 靶场锁血模式下在 emitSimDamage 阶段立即回满，避免单帧多段/爆发伤害跌至 0 后污染 settledDeaths、击杀计数或清掉持续状态。
+    if(w.mission?.kind==='range'&&target?.rangeDummy&&w.mission.rangeOptions?.immortal!==false&&target.hp<Math.max(2,target.maxHp*0.5)){
+      const refill=target.maxHp-target.hp;
+      target.hp=target.maxHp;
+      const tracked=w.mission.dummyHp??={};
+      if(Number.isFinite(tracked[target.id]))tracked[target.id]+=refill;
+      else tracked[target.id]=target.maxHp+Math.max(0,target.shield||0);
+      return;
+    }
     // 导雷桩是机关，普通攻击不能提前拆掉唯一的开门触点。
     if(w.mission?.id==='T1'&&target.kind==='lightning-rod'&&!target.active&&source?.element!=='lightning')
       target.hp=target.maxHp??target.hp;
@@ -326,19 +337,94 @@ function hasDamageBudget(w, active) {
 }
 
 const RANGE_DUMMIES = Object.freeze([
-  { id: 'range-dummy-a', kind: 'rusher', name: '靶场石桩 · 主靶', x: 16, y: 13, z: 0, hp: 300, maxHp: 300, shield: 0, maxShield: 0 },
-  { id: 'range-dummy-b', kind: 'rusher', name: '靶场石桩 · 左靶', x: 13.5, y: 12.5, z: 0, hp: 300, maxHp: 300, shield: 0, maxShield: 0 },
-  { id: 'range-dummy-c', kind: 'elite', name: '靶场护盾桩 · 破甲靶', x: 18.5, y: 12.5, z: 0, hp: 360, maxHp: 360, shield: 60, maxShield: 60, ward: 'overcharge' },
+  { id: 'range-dummy-b', kind: 'rusher', name: '靶场石桩 · 前左', x: 12.8, y: 12.9, z: 0, hp: 3000, maxHp: 3000, shield: 0, maxShield: 0 },
+  { id: 'range-dummy-a', kind: 'rusher', name: '靶场石桩 · 主靶', x: 15.6, y: 13.2, z: 0, hp: 3000, maxHp: 3000, shield: 0, maxShield: 0 },
+  { id: 'range-dummy-f', kind: 'rusher', name: '靶场石桩 · 前右', x: 18.2, y: 13.0, z: 0, hp: 3000, maxHp: 3000, shield: 0, maxShield: 0 },
+  { id: 'range-dummy-d', kind: 'rusher', name: '靶场石桩 · 后左', x: 13.6, y: 10.4, z: 0, hp: 3000, maxHp: 3000, shield: 0, maxShield: 0 },
+  { id: 'range-dummy-e', kind: 'ranger', name: '靶场石桩 · 后中', x: 16.2, y: 10.2, z: 0, hp: 3000, maxHp: 3000, shield: 0, maxShield: 0 },
+  { id: 'range-dummy-c', kind: 'elite', name: '靶场护盾桩 · 破甲靶', x: 18.8, y: 10.6, z: 0, hp: 3600, maxHp: 3600, shield: 60, maxShield: 60, ward: 'overcharge' },
 ]);
+
+/** 靶场中心区可切换的四种木桩预设；标准桩采用双排错位 6 靶（精锐护盾桩后右），避免斜向 3D 视角遮挡并避开东侧坡道与西侧风轮。 */
+const RANGE_PRESETS = Object.freeze({
+  static: RANGE_DUMMIES,
+  caster: Object.freeze([
+    { id: 'range-caster-a', kind: 'ranger', name: '弹幕施法桩', x: 14.5, y: 12.5, z: 0, hp: 3200, maxHp: 3200, shield: 0, maxShield: 0, rangeRole: 'caster', boltEvery: 2.4, boltPhase: 0 },
+    { id: 'range-caster-b', kind: 'ranger', name: '弹幕施法桩', x: 17.5, y: 12.5, z: 0, hp: 3200, maxHp: 3200, shield: 0, maxShield: 0, rangeRole: 'caster', boltEvery: 2.4, boltPhase: 1.2 },
+  ]),
+  shield: Object.freeze([
+    { id: 'range-shield-a', kind: 'rusher', archetype: 'shieldbearer', name: '塔盾折光桩', x: 16, y: 12.5, z: 0, hp: 3600, maxHp: 3600, shield: 0, maxShield: 0, rangeRole: 'shield', faceX: 0, faceY: 1 },
+  ]),
+  blink: Object.freeze([
+    { id: 'range-blink-a', kind: 'rusher', name: '闪现风筝桩', x: 14.5, y: 13, z: 0, hp: 3000, maxHp: 3000, shield: 0, maxShield: 0, rangeRole: 'blink' },
+    { id: 'range-blink-b', kind: 'rusher', name: '闪现风筝桩', x: 17.5, y: 13, z: 0, hp: 3000, maxHp: 3000, shield: 0, maxShield: 0, rangeRole: 'blink' },
+  ]),
+});
+export const RANGE_DUMMY_PRESETS = Object.freeze(Object.keys(RANGE_PRESETS));
+const RANGE_PRESET_LABELS = Object.freeze({ static: '标准桩', caster: '弹幕施法桩', shield: '塔盾折光桩', blink: '闪现风筝桩' });
+export const RANGE_MANA_MODES = Object.freeze(['infinite', 'real']);
+export const RANGE_RAPID_COOLDOWN = 0.5;
+/** 不随预设切换的固定靶：北侧高台崖边靶（可击落）与西区棱镜受击靶。 */
+const RANGE_FIXED_DUMMIES = Object.freeze([
+  { id: 'range-terrace', kind: 'rusher', name: '高台靶 · 可击落', x: 15.2, y: 5.15, z: 4, surfaceId: 'range:terrace', layer: 'upper', hp: 3000, maxHp: 3000, shield: 0, maxShield: 0, rangeRole: 'terrace' },
+  { id: 'range-prism-target', kind: 'rusher', name: '棱镜受击靶', x: 4, y: 9, z: 0, hp: 2400, maxHp: 2400, shield: 0, maxShield: 0, rangeRole: 'prism' },
+]);
+const RANGE_RESPAWN_PROPS = Object.freeze(['range:barrel']);
+const rangeDummySpecs = preset => [...(RANGE_PRESETS[preset] ?? RANGE_DUMMIES), ...RANGE_FIXED_DUMMIES];
+const freshRangeStats = time => ({ lastCastDmg: 0, totalDmg: 0, dps: 0, resetAt: time, hits: 0, firstHitAt: null, lastHitAt: null, lastCastAt: null });
+/** 首火缓冲：尚未通关 T1 时按 1.0x 标准强度、零额外词缀生成，解锁 Q 后才套用所选难度。 */
+export function firstSparkCushion(state, missionId) {
+  if (missionId !== 'T1' || !state) return false;
+  const t1 = state.trials?.T1;
+  return !(t1?.cleared || t1?.skipped) && !((state.tier ?? 0) >= 1);
+}
+
+/** 32×32 试法庭院：出生点 (16,24) 与中心通道留空，西区机关、东区生态、北侧 z=4 高台。 */
+function rangeCourtyardBlueprint() {
+  const at = (x, y, z, surfaceId) => ({ x, y, z, surfaceId, layer: z > 0 ? 'upper' : z < 0 ? 'basement' : 'ground' });
+  const b = { theme: 'range', name: '前哨全能试法庭院', bounds: [0, 0, 32, 32], spawn: at(16, 24, 0, 'terrain'),
+    surfaces: [], walls: [], links: [], anchors: [], terrainHoles: [], mistZones: [], decors: [] };
+  b.surfaces.push({ id: 'terrace', label: '北侧高台', rect: [10, 1, 22, 6], z: 4, layer: 'upper', walkable: true, holes: [] });
+  b.surfaces.push({ id: 'ramp', label: '高台坡道', rect: [19.5, 6, 22, 10], z: 4, zEnd: 0, axis: 'y', layer: 'stairs', walkable: true, holes: [] });
+  b.links.push({ id: 'ramp', kind: 'stair', surface: 'ramp', from: 'terrace', to: 'terrain', start: at(20.75, 6, 4, 'terrace'), end: at(20.75, 10, 0, 'terrain') });
+  b.walls.push({ id: 'terrace-north', kind: 'wall', rect: [10, 1, 22, 1.4], z1: 0, z2: 3.9 },
+    { id: 'terrace-west', kind: 'wall', rect: [10, 1, 10.4, 6], z1: 0, z2: 3.9 },
+    { id: 'terrace-south', kind: 'wall', rect: [10, 5.6, 19.5, 6], z1: 0, z2: 3.9 });
+  const start = at(12, 8.5, 0, 'terrain'), landing = at(12, 4, 4, 'terrace');
+  b.links.push({ id: 'updraft', kind: 'lift', from: 'terrain', to: 'terrace', start, end: landing, landing, requiresMechanism: 'wind' });
+  b.anchors.push(
+    { id: 'turbine', kind: 'wind-turbine', name: '常驻上升气流', ...start, active: true, chargedUntil: null, rangeAlwaysOn: true,
+      updraft: { ...start, radius: 1.4, height: 4, targetSurfaceId: 'terrace', landing } },
+    { id: 'prism', kind: 'refract-prism', name: '能量折射棱镜', ...at(5.5, 13, 0, 'terrain'), radius: .65, lastRefractAt: null },
+    { id: 'barrel', kind: 'barrel', name: '爆炸桶', ...at(3.5, 16.5, 0, 'terrain'), hp: 9, maxHp: 9, burnUntil: 0 },
+    { id: 'pad', kind: 'plant-pad', name: '古木压板（图腾演示）', ...at(6, 19.5, 0, 'terrain'), trigger: 'plant-decoy', active: false, radius: 1.4 },
+    { id: 'cluster', kind: 'mana-cluster', name: '高能晶簇', ...at(26.5, 11.5, 0, 'terrain'), radius: 2.6, nextPulseAt: null },
+    { id: 'slipstream', kind: 'autumn-slipstream', name: '秋林顺风带', ...at(27, 15.5, 0, 'terrain'), radius: 2.2 },
+    { id: 'spring', kind: 'gale-rift', name: '微光清泉', ...at(24.5, 19.5, 0, 'terrain'), poiKind: 'glimmer-spring', radius: 1.6 },
+  );
+  b.mistZones.push({ id: 'mist', label: '蚀雾测试圈', rect: [27.5, 18.5, 30.5, 21.5], z: 0, layer: 'ground', corrosive: true, severity: 1 });
+  return b;
+}
+let rangeLayoutCache = null;
+/** 放置后的庭院结构与道具模板只构建一次；每次进场深拷贝道具，结构本体冻结共享。 */
+function rangeLayout() {
+  if (rangeLayoutCache) return rangeLayoutCache;
+  const placed = placeStructure(rangeCourtyardBlueprint(), { id: 'range' });
+  const props = placed.anchors.map(a => ({ ...a }));
+  rangeLayoutCache = { structure: { ...placed, anchors: [] }, props };
+  return rangeLayoutCache;
+}
 
 function makeRangeDummy(spec, time = 0) {
   return {
     ...spec,
     homeX: spec.x,
     homeY: spec.y,
-    surfaceId: 'terrain',
-    layer: 'ground',
+    homeZ: spec.z ?? 0,
+    surfaceId: spec.surfaceId ?? 'terrain',
+    layer: spec.layer ?? 'ground',
     elite: spec.kind === 'elite',
+    ...(spec.kind !== 'elite' ? { baseMaxHp: 60 } : {}),
     speed: 0,
     damage: 0,
     cooldown: time + 9999,
@@ -352,6 +438,86 @@ function makeRangeDummy(spec, time = 0) {
     passiveTarget: true,
     rangeDummy: true,
   };
+}
+
+/** 所有靶场假人均自由受击退/牵引/坠落影响，不再钉回或定时归位；仅越界时兜底救援，崖壁坠落重叠时推至墙外侧。 */
+function holdRangeDummy(w, e, spec) {
+  e.cooldown = w.time + 9999; e.windup = 0; e.rush = 0;
+  if (spec.shield > 0 && e.shield > 0) e.shieldUntil = w.time + 120;
+  const z = e.z ?? 0;
+  if (!Number.isFinite(e.x) || !Number.isFinite(e.y) || !Number.isFinite(z)
+    || e.x < 1 || e.x > 31 || e.y < 1 || e.y > 31 || z < -5) {
+    Object.assign(e, { x: spec.x, y: spec.y, z: spec.z ?? 0, surfaceId: spec.surfaceId ?? 'terrain', layer: spec.layer ?? 'ground', vx: 0, vy: 0 });
+    delete e.nav; delete e.fall;
+    return;
+  }
+  // 高台靶坠落至 z=0 时若落点嵌入 terrace-south/terrace-west 墙体，顺势推到墙外侧以便继续自由受推。
+  if (!e.fall && e.surfaceId === 'terrain' && z < 1) {
+    if (e.x > 9.7 && e.x < 19.8 && e.y >= 5.5 && e.y < 6.32) e.y = 6.32;
+    else if (e.x > 9.68 && e.x <= 10.7 && e.y >= 1 && e.y < 6.32) e.x = 9.68;
+  }
+}
+
+const RANGE_BOLT_ELEMENTS = ['fire', 'ice', 'lightning'];
+/** 弹幕施法桩：0.5 秒蓄光预警后向玩家射出可格挡的慢速飞弹。 */
+function stepRangeCaster(w, e, spec, dt = 1 / 30) {
+  e.nextBoltAt ??= w.time + 1 + (spec.boltPhase || 0);
+  const chrono = w.player?.buffs ? getBuffPower(w.player, 'chrono', w.time) : 0;
+  if (chrono > 0) {
+    const chronoScale = Math.max(0.08, 1 - Math.min(0.92, chrono));
+    if (e.nextBoltAt > w.time) e.nextBoltAt += dt * (1 - chronoScale);
+  }
+  if (!e.boltWarned && w.time >= e.nextBoltAt - .5) {
+    e.boltWarned = true;
+    fx(w, 'burst', e.x, e.y, { z: (e.z ?? 0) + .9, radius: .7, element: RANGE_BOLT_ELEMENTS[(e.boltCount ?? 0) % 3] });
+  }
+  if (w.time < e.nextBoltAt || (e.stunUntil ?? 0) > w.time) return;
+  const element = RANGE_BOLT_ELEMENTS[(e.boltCount ?? 0) % 3];
+  fireMonsterBolt(w, e, w.player, { tag: 'range-caster', speed: 7, damage: 5, element, radius: .26, life: 3.2 });
+  e.boltCount = (e.boltCount ?? 0) + 1; e.boltWarned = false;
+  e.nextBoltAt = w.time + (spec.boltEvery || 2.4);
+}
+/** 塔盾折光桩：正面弹体每 3 秒折返一枚（伤害压到 6），绕后或重击破盾可破解。 */
+function stepRangeShield(w, e) {
+  if (e.mirrorReadyAt > w.time) return;
+  for (const b of w.projectiles) {
+    if (b.team !== 'hero' || b.rangeMirrored) continue;
+    const dx = b.x - e.x, dy = b.y - e.y;
+    if (Math.hypot(dx, dy) > 1.4 || !shieldFaces(w, e, dx, dy)) continue;
+    Object.assign(b, { team: 'enemy', vx: -b.vx, vy: -b.vy, vz: -(b.vz || 0), hitIds: [], damage: Math.min(b.damage || 6, 6), rangeMirrored: true, turnRate: 0, targetId: 'hero', preventHardControl: true });
+    fx(w, 'shield', b.x, b.y, { z: b.z ?? .6, radius: .9, element: 'space' });
+    e.mirrorReadyAt = w.time + 3;
+    note(w, '塔盾折光桩折返了一枚弹体：绕到背后或用重击破盾。', 'combat');
+    break;
+  }
+}
+/** 闪现风筝桩：受击后向玩家侧翼闪现，冷却 1.6 秒，落点限制在中心区。 */
+function stepRangeBlink(w, e, damageDealt = 0) {
+  const dmgDone = (e.rangeBlinkDmg ?? 0) + (damageDealt > 0 ? damageDealt : 0);
+  const hpDropped = Number.isFinite(e.rangeBlinkHp) && e.hp < e.rangeBlinkHp;
+  const dealtMore = damageDealt > 0 || (w.mission?.dummyDmg?.[e.id] ?? 0) > (e.rangeBlinkDmg ?? 0);
+  if ((hpDropped || dealtMore) && !(e.blinkReadyAt > w.time)) {
+    const p = w.player, side = (e.blinkCount ?? 0) % 2 ? -1 : 1;
+    const angle = Math.atan2(e.y - p.y, e.x - p.x) + side * Math.PI / 2;
+    const x = Math.min(21, Math.max(11, e.x + Math.cos(angle) * 3.2)), y = Math.min(15.5, Math.max(9.8, e.y + Math.sin(angle) * 3.2));
+    fx(w, 'burst', e.x, e.y, { z: (e.z ?? 0) + .5, radius: 1, element: 'space' });
+    e.x = x; e.y = y; delete e.nav;
+    e.blinkReadyAt = w.time + 1.6; e.blinkCount = (e.blinkCount ?? 0) + 1;
+  }
+  e.rangeBlinkHp = e.hp;
+  e.rangeBlinkDmg = Math.max(dmgDone, w.mission?.dummyDmg?.[e.id] ?? 0);
+}
+
+/** 把遭遇导演写入运行时的伏击横幅、重击复盘与缴获法术投影进快照；缴获法术不外发源码。 */
+function projectEncounterNotices(w) {
+  const out = {};
+  const banner = w.lastAmbushBanner;
+  if (banner && typeof banner === 'object') out.ambushBanner = { id: banner.id ?? null, title: String(banner.title ?? ''), subtitle: String(banner.subtitle ?? ''), at: Number.isFinite(banner.at) ? banner.at : null };
+  const tip = w.lastHeavyHitTip;
+  if (tip && typeof tip === 'object') out.heavyHitTip = { attackerName: String(tip.attackerName ?? ''), spellName: String(tip.spellName ?? ''), element: tip.element ?? null, counterTip: String(tip.counterTip ?? ''), at: Number.isFinite(tip.at) ? tip.at : null };
+  const offer = w.capturedSpellOffer;
+  if (offer && typeof offer === 'object') out.capturedSpellOffer = { id: offer.id ?? null, spellId: offer.spellId ?? null, name: String(offer.name ?? offer.spell?.name ?? ''), element: offer.element ?? offer.spell?.element ?? null, sourceName: String(offer.sourceName ?? ''), at: Number.isFinite(offer.at) ? offer.at : null, claimable: typeof offer.spell?.source === 'string' && Boolean(offer.spell.source.trim()) };
+  return out;
 }
 
 function sharedSpellId(spell) {
@@ -378,6 +544,8 @@ export class StreamingWorld {
     this.sessionKey=options.sessionKey??null;
     this.scheduler=options.scheduler??null;
     this.ledger=options.ledger??null;
+    this.onRetentionEvent=typeof options.onRetentionEvent==='function'?options.onRetentionEvent:null;
+    this.retentionEmitted=new Set();
     this.cachedWorlds=null;this.inspectedLibrary=null;this.worldSignature=null;
     this.store=store;this.profile=new Profile(store,options);this.world=null;this.runtime=null;this.chunks=new Map();this.epoch=1;this.combatEventSeq=0;this.input={};this.lastInputActive=false;this.inputAt=-Infinity;this.clock=0;this.savedAt=0;this.loadedTotal=0;this.unloadedTotal=0;this.peakChunks=0;this.peakEntities=0;this.message='欢迎回到灰林前哨据点。';this.lastSaved=new Date().toISOString();
     const savedLibrary=this.store.library();
@@ -507,7 +675,9 @@ export class StreamingWorld {
     this.runtime=Object.assign(layeredRuntime(this.library,{seed:this.world.seed,world:this.world,blueprint:this.worldBlueprint,deferStructures:true}),this.world.state);
     this.runtime.space={version:2,structures:[],terrainOptions:{...worldOptions,seedNum:seedNumber(this.world.seed)}};
     this.runtime.seed=this.world.seed;
-    this.runtime.combatTuning={...(DIFFICULTIES[this.profile.state.difficulty]||DIFFICULTIES.standard),baseSpeedMult:1.35,baseCooldownMult:.84};
+    this.runtime.combatTuning=firstSparkCushion(this.profile.state,id)
+      ?{...DIFFICULTIES.standard,affixBonusChance:0,extraMinAffix:0,firstSparkCushion:true,baseSpeedMult:1.35,baseCooldownMult:.84}
+      :{...(DIFFICULTIES[this.profile.state.difficulty]||DIFFICULTIES.standard),baseSpeedMult:1.35,baseCooldownMult:.84};
     if(this.runtime.tacticalPaused)this.runtime.paused=Boolean(this.runtime.defeated);
     this.runtime.tacticalPaused=false;
     this.runtime.ext ??= {};this.runtime.companions ??= [];
@@ -1188,29 +1358,186 @@ export class StreamingWorld {
     if(!w||w.mission?.kind!=='range')return;
     delete w.removedEntityIds;
     if(w.paused)return;
+    const m=w.mission,opts=m.rangeOptions??={manaMode:'infinite',dummyPreset:'static',immortal:true};
+    if(typeof opts.immortal!=='boolean')opts.immortal=true;
+    const immortal=opts.immortal!==false;
     const p=w.player;
     p.hp=p.maxHp;
-    p.mana=Math.min(p.maxMana,(p.mana??0)+Math.max(0,dt)*60);
-    p.mistCorrosion=0;
+    if(opts.manaMode==='infinite'){p.mana=p.maxMana;this.clampRangeCooldowns();}
     w.defeated=false;
     if(w.drops?.length)w.drops=[];
-    const respawns=w.mission.dummyRespawns??={};
-    for(const spec of RANGE_DUMMIES){
+    const respawns=m.dummyRespawns??={},tracked=m.dummyHp??={};
+    const stats=m.rangeStats??=freshRangeStats(w.time);
+    let dealt=0;
+    for(const spec of rangeDummySpecs(opts.dummyPreset)){
       const alive=w.enemies.find(e=>e.id===spec.id);
-      if(alive&&alive.hp>0){
+      let specDealt=0;
+      if(alive){
+        const rawPool=alive.hp+Math.max(0,alive.shield||0);
+        const pool=Math.max(0,rawPool),prev=tracked[spec.id];
+        if(Number.isFinite(prev)&&prev>pool){specDealt=prev-pool;dealt+=specDealt;}
+        if(immortal&&alive.hp<Math.max(1,alive.maxHp*0.2))alive.hp=alive.maxHp;
+        tracked[spec.id]=Math.max(0,alive.hp)+Math.max(0,alive.shield||0);
+      }
+      if(alive&&(immortal||alive.hp>0)){
         delete respawns[spec.id];
-        alive.x=spec.x;alive.y=spec.y;alive.z=spec.z;
-        alive.vx=0;alive.vy=0;alive.cooldown=w.time+9999;alive.windup=0;alive.rush=0;
-        if(spec.shield>0&&alive.shield>0)alive.shieldUntil=w.time+120;
+        holdRangeDummy(w,alive,spec);
+        if(spec.rangeRole==='caster')stepRangeCaster(w,alive,spec,dt);
+        else if(spec.rangeRole==='shield')stepRangeShield(w,alive);
+        else if(spec.rangeRole==='blink')stepRangeBlink(w,alive,specDealt);
         continue;
       }
-      if(alive&&alive.hp<=0)w.enemies=w.enemies.filter(e=>e.id!==spec.id);
+      if(alive)w.enemies=w.enemies.filter(e=>e!==alive);
       respawns[spec.id]??=w.time+1.2;
       if(w.time>=respawns[spec.id]){
         delete respawns[spec.id];
-        w.enemies.push(makeRangeDummy(spec,w.time));
+        const fresh=makeRangeDummy(spec,w.time);
+        w.enemies.push(fresh);
+        tracked[spec.id]=fresh.hp+(fresh.shield||0);
       }
     }
+    if(dealt>0){
+      const amount=Math.round(dealt*10)/10;
+      stats.totalDmg=Math.round((stats.totalDmg+amount)*10)/10;
+      stats.lastCastDmg=Math.round((stats.lastCastDmg+amount)*10)/10;
+      stats.hits++;
+      stats.firstHitAt??=w.time;stats.lastHitAt=w.time;
+    }
+    if(stats.firstHitAt!=null)stats.dps=Math.round(stats.totalDmg/Math.max(1,stats.lastHitAt-stats.firstHitAt));
+    this.stepRangeProps();
+  }
+  /** 无限魔力模式下把法术槽冷却压到 0.5 秒内；近战、冲刺等动作冷却保持原样。 */
+  clampRangeCooldowns(){
+    const w=this.runtime,cds=w?.player?.cooldowns;
+    if(!cds)return;
+    const cap=w.time+RANGE_RAPID_COOLDOWN;
+    for(const key of Object.keys(cds)){
+      if(!(ALL_SLOTS.includes(key)||key.startsWith('borrowed')))continue;
+      if(cds[key]>cap)cds[key]=cap;
+    }
+  }
+  /** 西区爆炸桶 3 秒后复位；古木压板被植物图腾压下 8 秒后自动抬起；上升气流常驻。 */
+  stepRangeProps(){
+    const w=this.runtime,m=w.mission,respawns=m.propRespawns??={};
+    for(const id of RANGE_RESPAWN_PROPS){
+      const alive=w.props.find(e=>e.id===id);
+      if(alive&&alive.hp>0){delete respawns[id];continue;}
+      if(alive)w.props=w.props.filter(e=>e!==alive);
+      respawns[id]??=w.time+3;
+      if(w.time>=respawns[id]){
+        delete respawns[id];
+        const spec=rangeLayout().props.find(e=>e.id===id);
+        if(spec)w.props.push({...spec});
+      }
+    }
+    for(const prop of w.props){
+      if(prop.kind==='wind-turbine'&&prop.rangeAlwaysOn){prop.active=true;prop.chargedUntil=w.time+4;continue;}
+      if(prop.kind!=='plant-pad')continue;
+      if(prop.active){
+        if(w.time>=(prop.rangeResetAt??0)){prop.active=false;if(w.ext?.unlockedPads)delete w.ext.unlockedPads[prop.id];}
+        continue;
+      }
+      if(!plantTotemOnPad(w,prop))continue;
+      prop.active=true;prop.rangeResetAt=w.time+8;
+      ((w.ext??={}).unlockedPads??={})[prop.id]=true;
+      this.message='古木压板被植物图腾压下（演示），8 秒后复位。';
+    }
+  }
+  /** 靶场一键选项：魔力模式、木桩预设、锁血不死、假人复位与伤害统计清零；只改内存，不写存档。 */
+  setRangeOptions(data={}){
+    const w=this.runtime;
+    if(!w||w.mission?.kind!=='range')throw new Error('当前不在法术靶场中');
+    const m=w.mission,opts=m.rangeOptions??={manaMode:'infinite',dummyPreset:'static',immortal:true};
+    if(typeof opts.immortal!=='boolean')opts.immortal=true;
+    const notes=[];
+    if(data.manaMode!=null){
+      if(!RANGE_MANA_MODES.includes(data.manaMode))throw new Error('未知的魔力模式');
+      if(opts.manaMode!==data.manaMode){
+        opts.manaMode=data.manaMode;
+        if(data.manaMode==='infinite'){w.player.mana=w.player.maxMana;this.clampRangeCooldowns();}
+        notes.push(data.manaMode==='infinite'?'无限魔力 · 0.5 秒冷却':'真实魔力与冷却');
+      }
+    }
+    if(data.immortal!=null){
+      if(typeof data.immortal!=='boolean')throw new Error('未知的锁血选项');
+      if(opts.immortal!==data.immortal){
+        opts.immortal=data.immortal;
+        if(opts.immortal){
+          for(const spec of rangeDummySpecs(opts.dummyPreset)){
+            const alive=w.enemies.find(e=>e.id===spec.id);
+            if(alive&&alive.hp<=0){alive.hp=alive.maxHp;delete m.dummyRespawns?.[spec.id];}
+            else if(!alive){
+              const fresh=makeRangeDummy(spec,w.time);
+              w.enemies.push(fresh);delete m.dummyRespawns?.[spec.id];
+              (m.dummyHp??={})[spec.id]=fresh.hp+(fresh.shield||0);
+            }
+          }
+        }
+        notes.push(opts.immortal?'锁血不死':'可击杀模式');
+      }
+    }
+    let presetChanged=false;
+    if(data.dummyPreset!=null){
+      if(!RANGE_DUMMY_PRESETS.includes(data.dummyPreset))throw new Error('未知的木桩预设');
+      if(opts.dummyPreset!==data.dummyPreset){
+        const before=new Set(rangeDummySpecs(opts.dummyPreset).map(s=>s.id));
+        opts.dummyPreset=data.dummyPreset;
+        const keep=rangeDummySpecs(opts.dummyPreset);
+        const keepIds=new Set(keep.map(s=>s.id));
+        w.enemies=w.enemies.filter(e=>!before.has(e.id)||keepIds.has(e.id));
+        if(w.projectiles?.length)w.projectiles=w.projectiles.filter(b=>b.tag!=='range-caster');
+        m.dummyHp={};
+        for(const spec of keep){
+          let alive=w.enemies.find(e=>e.id===spec.id);
+          if(!alive){alive=makeRangeDummy(spec,w.time);w.enemies.push(alive);delete m.dummyRespawns?.[spec.id];}
+          m.dummyHp[spec.id]=Math.max(0,alive.hp)+Math.max(0,alive.shield||0);
+        }
+        presetChanged=true;
+        notes.push(RANGE_PRESET_LABELS[opts.dummyPreset]);
+      }
+    }
+    if(data.resetDummies){
+      const specs=rangeDummySpecs(opts.dummyPreset);
+      const specIds=new Set(specs.map(s=>s.id));
+      w.enemies=w.enemies.filter(e=>!e.rangeDummy&&!specIds.has(e.id));
+      if(w.projectiles?.length)w.projectiles=w.projectiles.filter(b=>b.tag!=='range-caster');
+      m.dummyRespawns={};
+      m.dummyHp={};
+      for(const spec of specs){
+        const fresh=makeRangeDummy(spec,w.time);
+        w.enemies.push(fresh);
+        m.dummyHp[spec.id]=fresh.hp+(fresh.shield||0);
+      }
+      notes.push('靶场假人已复位');
+    }
+    if(data.resetStats||presetChanged){m.rangeStats=freshRangeStats(w.time);if(data.resetStats)notes.push('伤害统计已清零');}
+    this.rangePrefs={manaMode:opts.manaMode,dummyPreset:opts.dummyPreset,immortal:opts.immortal!==false};
+    this.epoch++;
+    if(notes.length===1&&data.resetDummies&&notes[0]==='靶场假人已复位')this.message='靶场假人已复位。';
+    else if(notes.length)this.message='靶场设置：'+notes.join('，')+'。';
+    return {rangeOptions:{...opts},rangeStats:{...m.rangeStats}};
+  }
+  /** 收录击败法团或秘典精英后掉落的缴获法术：沙箱复核后写入魔法库并标记为缴获来源。 */
+  claimCapturedSpell(data={}){
+    const w=this.runtime,offer=w?.capturedSpellOffer;
+    if(!offer)throw new Error('当前没有可收录的缴获法术');
+    if(data.id!=null&&data.id!==offer.id)throw new Error('这道缴获法术已失效');
+    if(!offer.spell||typeof offer.spell.source!=='string'||!offer.spell.source.trim())throw new Error('这道缴获法术暂时无法收录');
+    const spell=normalizeSharedSpell({...offer.spell,name:offer.spell.name||offer.name,element:offer.spell.element||offer.element});
+    this.verifySharedSpellSandbox(spell);
+    const existing=this.library.find(s=>s.source===spell.source&&s.name===spell.name);
+    let entry=existing;
+    if(!existing){
+      let id='captured-'+sharedSpellId(spell).slice(7);
+      if(this.library.some(s=>s.id===id))id=`${id}-${randomUUID().slice(0,6)}`;
+      entry=this.recordSkill({...spell,id,version:1,captured:true,capturedFrom:String(offer.sourceName||'').slice(0,24)});
+    }
+    delete w.capturedSpellOffer;
+    try{this.profile.recordBestiaryDiscovery?.('codex',offer.spellId??entry.id);}catch{}
+    this.cachedWorlds=null;this.epoch++;
+    this.message=existing?`魔法库已收录「${entry.name}」。`:`已收录缴获法术「${entry.name}」，可在工坊修订或融合。`;
+    this.save();
+    return {entry,duplicate:Boolean(existing)};
   }
   stepTrial(dt){
     const w=this.runtime;
@@ -1447,6 +1774,7 @@ export class StreamingWorld {
     }
     if(m.restored.length<m.need){this.message=`${display}已点亮${progress}。`;return;}
     if(m.completed)return;m.completed=true;m.settled=true;const res=this.profile.clearTrial(m.id,m.runId);
+    this.recordRetentionOnClear('trial_clear',m.id);
     const resSummary=formatGrantedReward(res.reward);
     this.message=`${def.short}${res.first?'已通关':'练习已通关'}！${resSummary}${res.tierUp?`${resSummary?'。':''}权限跃迁：${tierInfo(def.grantsTier).title}`:''}。可按 M 键返回营地。`;
   }
@@ -1509,9 +1837,55 @@ export class StreamingWorld {
       }
     }
     const p=this.runtime.player;
+    const equippedSkill=slot==='borrowed'?null:this.runtime.skills.find(s=>s.slot===slot);
+    const rangeMission=this.runtime.mission?.kind==='range'?this.runtime.mission:null;
+    const rangeInfinite=rangeMission&&(rangeMission.rangeOptions?.manaMode??'infinite')==='infinite';
+    if(rangeInfinite){p.mana=p.maxMana;this.clampRangeCooldowns();}
     const result=cast(this.runtime,slot,{x:target.x-p.x,y:target.y-p.y,targetX:target.x,targetY:target.y,targetZ:target.z,targetId:target.id,surfaceId:target.surfaceId},options);
+    if(rangeMission){
+      const stats=rangeMission.rangeStats??=freshRangeStats(this.runtime.time);
+      stats.lastCastDmg=0;stats.lastCastAt=this.runtime.time;
+      if(rangeInfinite){p.mana=p.maxMana;this.clampRangeCooldowns();}
+    }
     if(this.movement.session)this.movement.combatMoveUntil=this.runtime.player.combatMoveUntil;
+    if(equippedSkill&&this.runtime.mission?.kind!=='range'){
+      const casts=this.runtime.stats?.abilityCastsById?.[equippedSkill.id]||0;
+      if(casts>=5)this.emitRetentionEvent(equippedSkill,'casts>=5',this.runtime.mission?.id||this.world?.id||'world',casts);
+    }
     this.save();this.combatEventSeq++;this.message=result.message;return true;
+  }
+  isPlayerForgedSkill(skill){
+    if(!skill||typeof skill.id!=='string'||!skill.id)return false;
+    if(starterSpellIds.has(skill.id)||skill.id.startsWith('seed-')||skill.id.startsWith('manual-'))return false;
+    return true;
+  }
+  emitRetentionEvent(skill,reason,missionId,casts){
+    if(!this.onRetentionEvent||!this.isPlayerForgedSkill(skill))return false;
+    this.retentionEmitted??=new Set();
+    const key=`${skill.id}:${reason}`;
+    if(this.retentionEmitted.has(key))return false;
+    this.retentionEmitted.add(key);
+    const count=Number.isFinite(casts)?casts:(this.runtime?.stats?.abilityCastsById?.[skill.id]||0);
+    try{
+      this.onRetentionEvent({
+        event:'playable_verified',
+        spellId:skill.id,
+        spellName:skill.name||'',
+        tier:skill.tier??2,
+        forbidden:skill.forbidden===true,
+        reason,
+        casts:count,
+        missionId:missionId||this.runtime?.mission?.id||this.world?.id||'world',
+        ts:new Date().toISOString(),
+      });
+    }catch{ /* 留存标签异常不影响战斗 */ }
+    return true;
+  }
+  recordRetentionOnClear(reason,missionId){
+    if(!this.onRetentionEvent||!this.runtime?.skills?.length)return;
+    for(const skill of this.runtime.skills){
+      if(this.isPlayerForgedSkill(skill))this.emitRetentionEvent(skill,reason,missionId);
+    }
   }
   /** 在据点或世界中装配六槽，并持久化默认配置。 */
   equip(id,slot){
@@ -1775,7 +2149,8 @@ export class StreamingWorld {
     this.world={id:'RANGE',name:'法术靶场',seed:'trial-range',kind:'trial',version:GENERATOR_VERSION_V4,transient:true,worldModifiers:{traits:[]}};
     this.blueprintRevisions=new Map();this.worldBlueprint=null;this.towerSurveys=new Map();this.worldOptions=chunkOptionsForWorld(this.world);this.pendingAttack=null;
     this.runtime=layeredRuntime([],{seed:'trial-range',world:this.world,deferStructures:true});
-    this.runtime.space={version:2,structures:[],arenaBounds:[0,0,32,32],arenaLabel:'前哨法术靶场',terrainOptions:{...this.worldOptions,seedNum:seedNumber('trial-range')}};
+    const layout=rangeLayout();
+    this.runtime.space={version:2,structures:[layout.structure],arenaBounds:[0,0,32,32],arenaLabel:'前哨全能试法庭院',terrainOptions:{...this.worldOptions,seedNum:seedNumber('trial-range')}};
     this.runtime.seed='trial-range';
     this.runtime.combatTuning={...(DIFFICULTIES[this.profile.state.difficulty]||DIFFICULTIES.standard),baseSpeedMult:1.35,baseCooldownMult:.84};
     this.runtime.ext={};this.runtime.companions=[];
@@ -1787,16 +2162,21 @@ export class StreamingWorld {
     p.tier=Math.max(p.tier??0,...slotsToMount.map(x=>x.skill.tier??2),2);
     p.sparkAwakened=true;p.windAwakened=true;p.hp=p.maxHp;p.mana=p.maxMana;
     this.runtime.skills=slotsToMount.map(({skill,slot})=>({...copy(skill),slot}));
-    this.runtime.enemies=RANGE_DUMMIES.map(spec=>makeRangeDummy(spec,this.runtime.time));
-    this.runtime.props=[];this.runtime.obstacles=[];
+    const prefs={manaMode:RANGE_MANA_MODES.includes(this.rangePrefs?.manaMode)?this.rangePrefs.manaMode:'infinite',
+      dummyPreset:RANGE_DUMMY_PRESETS.includes(this.rangePrefs?.dummyPreset)?this.rangePrefs.dummyPreset:'static',
+      immortal:this.rangePrefs?.immortal!==false};
+    this.rangePrefs={...prefs};
+    this.runtime.enemies=rangeDummySpecs(prefs.dummyPreset).map(spec=>makeRangeDummy(spec,this.runtime.time));
+    this.runtime.props=layout.props.map(prop=>structuredClone(prop));this.runtime.obstacles=[];
     const goalText=isMultiEquipped
       ?`正在试放当前已装配全部术式（${slotsToMount.map(x=>x.slot.toUpperCase()).join('/')}），按对应槽位键施放`
       :`正在试放「${primarySkill.name}」，按 Q 或点击 Q 槽施放`;
-    this.runtime.mission={id:'RANGE',runId:randomUUID(),kind:'range',name:'法术靶场',goal:goalText,trialRangeMode:equippedMode?'equipped':'single',trialSpellCount:slotsToMount.length,trialSpellId:primarySkill.id,trialSpellName:rangeLabel,dummyRespawns:{}};
+    this.runtime.mission={id:'RANGE',runId:randomUUID(),kind:'range',name:'前哨全能试法庭院',goal:goalText,trialRangeMode:equippedMode?'equipped':'single',trialSpellCount:slotsToMount.length,trialSpellId:primarySkill.id,trialSpellName:rangeLabel,dummyRespawns:{},
+      rangeOptions:prefs,rangeStats:freshRangeStats(this.runtime.time),dummyHp:Object.fromEntries(this.runtime.enemies.map(e=>[e.id,e.hp+(e.shield||0)]))};
     this.staticEntities=null;this.input={};this.inputAt=-Infinity;this.center={cx:0,cy:0};
-    this.chunks=new Map([['0,0',{key:'0,0',cx:0,cy:0,structures:[],entities:[],terrain:'outpost',revision:1}]]);
+    this.chunks=new Map([['0,0',{key:'0,0',cx:0,cy:0,structures:[layout.structure],entities:[],terrain:'outpost',revision:1}]]);
     this.epoch++;
-    this.message=isMultiEquipped?`已进入法术靶场，已带入当前全部 ${slotsToMount.length} 个已装配术式。`:`已进入法术靶场，按 Q 或点击 Q 槽试放「${primarySkill.name}」。`;
+    this.message=isMultiEquipped?`已进入试法庭院，已带入当前全部 ${slotsToMount.length} 个已装配术式。`:`已进入试法庭院，按 Q 或点击 Q 槽试放「${primarySkill.name}」。`;
     return {trialSpellId:primarySkill.id,trialSpellName:rangeLabel,trialSpellCount:slotsToMount.length,mode:equippedMode?'equipped':'single'};
   }
   /** 安静退出瞬态靶场回据点，不触发任务结算也不写入存储。 */
@@ -2064,7 +2444,7 @@ export class StreamingWorld {
       combat:w?{boss:projectBossSnapshot(w),paused:Boolean(w.paused),tacticalPaused:Boolean(w.tacticalPaused),player:{...p,...combatStatus(w),...relicChargeStatus(w),debuffs:playerDebuffs(w,vision),activeBuffs:observedHeroBuffs(p,w.time)||[],spellStacks:getHeroStacks(w)},vision,mistEchoes,enemies:w.enemies.filter(e=>revealed.has(e)),companions:w.companions||[],props:projectedProps,projectiles:w.projectiles,fields:w.fields,effects:relicFieldEffects(w),drops:w.drops,skills:sameProfile?null:w.skills.map(skill=>{
         const {source,inspector,...s}=skill;
         return {...s,element:s.element||resolveSkillElement(skill)};
-      }),active:w.active.map(({source,memory,...a})=>a),defeated:w.defeated,stats:w.stats,events:w.events.slice(-15)}:null,
+      }),active:w.active.map(({source,memory,...a})=>a),defeated:w.defeated,stats:w.stats,events:w.events.slice(-15),...projectEncounterNotices(w)}:null,
       library:sameEpoch?null:this.getInspectedLibrary({nonBlocking:true}),stats:{activeChunks:this.chunks.size,entities:allEntities.length,programs:w?.active.length||0,loaded:this.loadedTotal,unloaded:this.unloadedTotal,peakChunks:this.peakChunks,peakEntities:this.peakEntities,chunkSize:CHUNK_SIZE,loadRadius:LOAD_RADIUS}};
   }
 }

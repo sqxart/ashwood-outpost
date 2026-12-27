@@ -26,6 +26,7 @@ const ELEMENT_LABELS = Object.freeze({
 });
 
 const ARCHETYPE_RULES = [
+  ['buff', /type\s*:\s*['"]buff['"]/i],
   ['totem', /type\s*:\s*['"]decoy['"]/i],
   ['shield', /type\s*:\s*['"]shield['"]/i],
   ['shift', /type\s*:\s*['"]shift['"]/i],
@@ -41,6 +42,7 @@ const ARCHETYPE_RULES = [
 ];
 
 const ARCHETYPE_TAGS = Object.freeze({
+  buff: '增益',
   projectile: '弹道',
   beam: '射线',
   burst: '爆发',
@@ -238,9 +240,12 @@ function hasEffectiveCombatMetric(rangeRes, suiteRes, archetypes, normalized) {
   const ctrl = sum.controlTargets || {};
   const totalCtrl = (ctrl.frozen || 0) + (ctrl.chilled || 0) + (ctrl.rooted || 0) + (ctrl.vulnerable || 0);
   if (sum.totalDamage > 0) return true;
-  if (sum.heroShield > 0) return true;
+  if (sum.heroShield > 0 || (rangeRes.metrics?.maxHeroShield || 0) > 0) return true;
   if (sum.heroDistanceMoved >= 0.5) return true;
   if (totalCtrl > 0) return true;
+  if ((sum.heroBuffsApplied || 0) > 0) return true;
+  const statusesTotal = Object.values(rangeRes.metrics?.statusesAppliedByTarget || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+  if (statusesTotal > 0) return true;
   if (archetypes.includes('totem') && normalized) {
     if (verifyDecoySpawned(normalized)) return true;
   }
@@ -268,9 +273,16 @@ function validateAndNormalizeEntry(raw, meta, usedIds, usedSourceHashes, usedNam
   const rawDesc = cleanTextPrefix(raw.description || raw.summary || rawName);
   const tier = Number.isInteger(raw.tier) ? Math.min(5, Math.max(1, raw.tier)) : 2;
   const spaceVersion = raw.spaceVersion === 1 || raw.spaceVersion === 2 ? raw.spaceVersion : 2;
-  const manaCost = Math.min(tier >= 2 ? 60 : 35, Math.max(8, Number(raw.manaCost) || 24));
-  const cooldown = Math.min(16, Math.max(3, Number(raw.cooldown) || 6));
-  const duration = Math.min(tier >= 2 ? 16 : 4, Math.max(0.1, Number(raw.duration) || 3));
+  const isV58 = Number(raw.budgetVersion) >= 2
+    || /type\s*:\s*['"]buff['"]/.test(String(raw.source || ''))
+    || /effect\s*:\s*['"](?:charm|volatile|contagion|link|stun|execute|weaken)['"]/.test(String(raw.source || ''))
+    || /\breflect\s*:\s*true\b/.test(String(raw.source || ''));
+  const maxMana = isV58 ? (tier >= 2 ? 80 : 45) : (tier >= 2 ? 60 : 35);
+  const maxDur = isV58 ? (tier >= 2 ? 30 : 8) : (tier >= 2 ? 16 : 4);
+  const maxCd = isV58 ? 24 : 16;
+  const manaCost = Math.min(maxMana, Math.max(8, Number(raw.manaCost) || 24));
+  const cooldown = Math.min(maxCd, Math.max(2, Number(raw.cooldown) || 6));
+  const duration = Math.min(maxDur, Math.max(0.1, Number(raw.duration) || 3));
   const element = inferElement(raw);
   const fusionElements = inferFusionElements(raw, element);
 
@@ -297,6 +309,7 @@ function validateAndNormalizeEntry(raw, meta, usedIds, usedSourceHashes, usedNam
     description: rawDesc,
     element,
     ...(fusionElements.length === 2 ? { fusionElements } : {}),
+    ...(isV58 ? { budgetVersion: 2 } : {}),
     manaCost,
     cooldown,
     duration,
@@ -349,6 +362,7 @@ function validateAndNormalizeEntry(raw, meta, usedIds, usedSourceHashes, usedNam
       archetypes,
       tier: normalized.tier,
       spaceVersion: normalized.spaceVersion,
+      ...(normalized.budgetVersion >= 2 ? { budgetVersion: 2 } : {}),
       manaCost: normalized.manaCost,
       cooldown: normalized.cooldown,
       duration: normalized.duration,
@@ -468,28 +482,136 @@ function summarizeDistribution(spells) {
   return { total: spells.length, byCreator, byElement, byTier, byArchetype };
 }
 
-function main() {
+const ENEMY_POOL_PER_ELEMENT = 9;
+const ENEMY_POOL_TARGET = 45;
+
+/**
+ * 从公开秘典离线烘焙敌方法术池：逐条跑宿敌 QuickJS 试演，只保留可对玩家造成真实威胁、
+ * 持续时间短且不含越权原语的条目，并按源系均衡抽取约 45 条写成静态模块，运行时零扫描。
+ */
+export async function bakeEnemyCodexPool({
+  codexPath = join(ROOT, 'public/assets/codex/spells-v1.json'),
+  outPath = join(ROOT, 'src/codex-enemy-pool.mjs'),
+  perElement = ENEMY_POOL_PER_ELEMENT,
+  target = ENEMY_POOL_TARGET,
+} = {}) {
+  const { computeNemesisInspection } = await import('../src/nemesis.mjs');
+  const payload = JSON.parse(readFileSync(codexPath, 'utf8'));
+  const list = Array.isArray(payload) ? payload : payload.spells;
+  const byElement = Object.fromEntries(ELEMENTS.map(el => [el, []]));
+  const rejected = [];
+  for (const item of list) {
+    if (!ELEMENTS.includes(item.element)) continue;
+    if (!(item.duration <= 8) || !(item.cooldown <= 16) || String(item.source).length > 4200) {
+      rejected.push({ id: item.id, reason: 'budget' });
+      continue;
+    }
+    const skill = { ...item, tier: Math.max(2, item.tier || 2), previewRadius: 2.2 };
+    let report;
+    try { report = computeNemesisInspection(skill); } catch (error) { rejected.push({ id: item.id, reason: error.message }); continue; }
+    if (!report.eligible || !(report.metrics.heroDamageTaken > 0)) {
+      rejected.push({ id: item.id, reason: report.eligible ? 'no-hero-threat' : 'ineligible' });
+      continue;
+    }
+    byElement[item.element].push({ item, moduleHash: report.moduleHash, threat: +report.metrics.heroDamageTaken.toFixed(2) });
+  }
+  const order = entry => sha256Hex(`enemy-pool:${entry.item.id}`);
+  for (const el of ELEMENTS) byElement[el].sort((a, b) => order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0);
+  const picked = Object.fromEntries(ELEMENTS.map(el => [el, byElement[el].slice(0, perElement)]));
+  let total = ELEMENTS.reduce((n, el) => n + picked[el].length, 0);
+  while (total > target) {
+    const richest = [...ELEMENTS].sort((a, b) => picked[b].length - picked[a].length)[0];
+    picked[richest].pop(); total--;
+  }
+  const spells = [];
+  for (const el of ELEMENTS) for (const { item, moduleHash, threat } of picked[el]) {
+    spells.push({
+      id: item.id, short: spells.length.toString(36).padStart(2, '0'), name: item.name, summary: item.summary,
+      element: item.element, tier: Math.max(2, item.tier || 2), spaceVersion: item.spaceVersion ?? 2,
+      manaCost: item.manaCost, cooldown: item.cooldown, duration: item.duration, previewRadius: 2.2,
+      moduleHash, threat, nemesisEligible: true, preventHardControl: true, source: item.source,
+    });
+  }
+  const body = `// 自动生成：node scripts/build-spell-codex.mjs --enemy-pool（源：public/assets/codex/spells-v1.json）。
+// 每条均已通过宿敌 QuickJS 试演（eligible 且对玩家造成真实伤害），运行时直接查表，不再扫描或试演。
+// 请勿手工编辑；重新烘焙会整体覆盖本文件。
+
+export const CODEX_ENEMY_POOL_META = Object.freeze(${JSON.stringify({ codexVersion: payload.codexVersion ?? 'v1', scanned: list.length, accepted: spells.length, perElement })});
+
+export const CODEX_ENEMY_SPELLS = Object.freeze([
+${spells.map(s => '  Object.freeze(' + JSON.stringify(s) + ')').join(',\n')},
+]);
+
+const BY_ID = new Map(CODEX_ENEMY_SPELLS.map(spell => [spell.id, spell]));
+const BY_SHORT = new Map(CODEX_ENEMY_SPELLS.map(spell => [spell.short, spell]));
+const BY_ELEMENT = Object.freeze(Object.fromEntries(${JSON.stringify(ELEMENTS)}.map(el =>
+  [el, Object.freeze(CODEX_ENEMY_SPELLS.filter(spell => spell.element === el))])));
+
+/** 按 ID 或两位短码取条目，未知时返回 null。 */
+export const codexEnemySpell = id => BY_ID.get(id) ?? BY_SHORT.get(id) ?? null;
+/** 按源系返回冻结列表；未知源系返回全池。 */
+export const codexEnemySpellsByElement = element => BY_ELEMENT[element] ?? CODEX_ENEMY_SPELLS;
+/** 图鉴压缩存储使用的两位短码。 */
+export const codexShortId = id => BY_ID.get(id)?.short ?? null;
+`;
+  writeFileSync(outPath, body, 'utf8');
+  return { outPath, bytes: Buffer.byteLength(body, 'utf8'), accepted: spells.length,
+    byElement: Object.fromEntries(ELEMENTS.map(el => [el, picked[el].length])), rejected: rejected.length };
+}
+
+async function main() {
   const { values } = parseArgs({
     options: {
+      'enemy-pool': { type: 'boolean', default: false },
+      'enemy-pool-out': { type: 'string' },
+      'base-codex': { type: 'string' },
       extra: { type: 'string', multiple: true },
       out: { type: 'string', default: join(ROOT, 'public/assets/codex/spells-v1.json') },
       'dump-failures': { type: 'string' },
       'verify-only': { type: 'boolean', default: false },
       'min-count': { type: 'string', default: String(MIN_CODEX_COUNT) },
       'allow-partial': { type: 'boolean', default: false },
+      'max-bytes': { type: 'string', default: String(MAX_CODEX_BYTES) },
     },
   });
+  if (values['enemy-pool']) {
+    const res = await bakeEnemyCodexPool(values['enemy-pool-out'] ? { outPath: resolve(values['enemy-pool-out']) } : {});
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
   const outPath = resolve(values.out);
   const minCount = Number(values['min-count']) || MIN_CODEX_COUNT;
+  const maxBytes = Number(values['max-bytes']) || MAX_CODEX_BYTES;
 
   if (values['verify-only']) {
-    const res = verifyCodexFile(outPath, { minCount });
+    const res = verifyCodexFile(outPath, { minCount, maxBytes });
     const list = Array.isArray(res.payload) ? res.payload : res.payload.spells;
-    console.log(JSON.stringify({ ok: true, bytes: res.bytes, maxBytes: MAX_CODEX_BYTES, ...summarizeDistribution(list) }, null, 2));
+    console.log(JSON.stringify({ ok: true, bytes: res.bytes, maxBytes, ...summarizeDistribution(list) }, null, 2));
     return;
   }
 
-  const groups = collectExistingSources();
+  const usedIds = new Set();
+  const usedSourceHashes = new Set();
+  const usedNameKeys = new Set();
+  const accepted = [];
+  const rejected = [];
+  const failedItems = [];
+  const groups = [];
+
+  if (values['base-codex']) {
+    // 增量合并模式：原样保留既有秘典条目（不触碰 data/），仅校验并追加 --extra 新法术。
+    const basePayload = JSON.parse(readFileSync(resolve(values['base-codex']), 'utf8'));
+    const baseList = Array.isArray(basePayload) ? basePayload : (basePayload.spells || []);
+    for (const item of baseList) {
+      usedIds.add(item.id);
+      usedSourceHashes.add(sha256Hex(normalizeSourceForHash(item.source)));
+      usedNameKeys.add(normalizeNameKey(item.name));
+      accepted.push(item);
+    }
+  } else {
+    groups.push(...collectExistingSources());
+  }
+
   for (const extraPath of values.extra || []) {
     const raw = JSON.parse(readFileSync(resolve(extraPath), 'utf8'));
     const items = Array.isArray(raw) ? raw : (raw.spells || raw.candidates || []);
@@ -502,13 +624,6 @@ function main() {
       items,
     });
   }
-
-  const usedIds = new Set();
-  const usedSourceHashes = new Set();
-  const usedNameKeys = new Set();
-  const accepted = [];
-  const rejected = [];
-  const failedItems = [];
 
   for (const group of groups) {
     for (const item of group.items) {
@@ -572,5 +687,5 @@ function main() {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main();
+  main().catch(error => { console.error(error); process.exitCode = 1; });
 }

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -24,7 +24,8 @@ const requiredGameFiles = [
   'assets/codex/spells-v1.json', 'sim/vendor/quickjs/release-sync/emscripten-module.wasm',
 ];
 const sharedFiles = ['generator', 'space', 'structures', 'economy', 'movement', 'entity-kinds', 'pieces',
-  'ruin-dag', 'field-sites', 'spell-share', 'content-guard', 'toy-spell-prompt', 'offline-spell-compiler', 'hero-buffs'];
+  'ruin-dag', 'field-sites', 'spell-share', 'spell-feedback', 'content-guard', 'toy-spell-prompt', 'offline-spell-compiler', 'hero-buffs',
+  'codex-enemy-pool', 'encounter-director'];
 const TOY_EXCLUDED_PUBLIC = new Set(['review.html', 'review.mjs', 'local-ollama-bridge.mjs', 'assets/mps-beian-badge.png', 'assets/guide/t1-barrel.png']);
 
 function walk(dir, prefix = '') {
@@ -135,7 +136,7 @@ function transform(name, text) {
   if (name === 'workshop-ui.mjs' || name === 'app.mjs') {
     text = text.replace(/\/\* TOY_STRIP_START \*\/[\s\S]*?\/\* TOY_STRIP_END \*\//g, '');
   }
-  if (name === 'shared/generator.mjs') text = text.replace('../public/monster-catalog.mjs', '../monster-catalog.mjs');
+  if (name.startsWith('shared/')) text = text.replaceAll('../public/monster-catalog.mjs', '../monster-catalog.mjs');
   if (name.startsWith('vendor/three/')) {
     // HTML 元素使用页面的命名空间；上游注释中的参考链接不属于运行资源。
     text = text.replace("'http://www.w3.org/1999/xhtml'", 'document.documentElement.namespaceURI')
@@ -373,8 +374,12 @@ export function buildToyBundle(options = {}) {
   const server = readFileSync(join(root, 'server.mjs'), 'utf8');
   const list = /export const SIM_SRC_ALLOWLIST = new Set\(\[([\s\S]*?)\]\)/.exec(server)?.[1];
   if (!list || !/^(?:\s*'[\w-]+\.mjs',?\s*)+$/.test(list)) throw new Error('无法读取服务端模拟模块清单');
-  for (const [, file] of list.matchAll(/'([^']+)'/g)) copy(`sim/src/${file}`, `src/${file}`);
-  for (const file of sharedFiles) copy(`shared/${file}.mjs`, `src/${file}.mjs`);
+  for (const [, file] of list.matchAll(/'([^']+)'/g)) {
+    if (existsSync(join(root, 'src', file))) copy(`sim/src/${file}`, `src/${file}`);
+  }
+  for (const file of sharedFiles) {
+    if (existsSync(join(root, 'src', `${file}.mjs`))) copy(`shared/${file}.mjs`, `src/${file}.mjs`);
+  }
   for (const path of ['world.mjs', 'ability.mjs', 'trial.mjs', 'public/monster-catalog.mjs', 'public/snapshot.mjs',
     'fixtures/library.json', 'fixtures/seed-spells.json', 'fixtures/trial-manuals.json']) copy(`sim/${path}`, path);
   for (const [dir, pkg, files] of [

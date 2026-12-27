@@ -304,6 +304,7 @@ test('三座遗迹保留 52 件目录，核心遭遇与同面挑战箱经旋转�
 
 test('挑战箱伤害与步进仅结算一次，节点回调幂等发放，弱引用上下文不进入世界 JSON', t => {
   systemFixture(t); const fixture = profileFixture(t), profile = fixture.profile;
+  profile.setDifficulty('standard');
   const w = worldFixture(), core = w.props[0];
   const chest = { id: 'ruin-test:challenge-chest', kind: 'crate', name: '噬法挑战宝箱', challengeChest: true, chestState: 'sealed', hp: 36 };
   w.props.push(chest);

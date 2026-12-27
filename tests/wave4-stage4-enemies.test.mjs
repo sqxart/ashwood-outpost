@@ -218,9 +218,9 @@ test('织法者以22点织盾替队友吸收伤害、提高移速，其慢球按
   assert.ok(ball.vy>0);nearNumber(Math.hypot(ball.vx,ball.vy),4);
 });
 
-test('按种子、实体ID与层数抽取，两种不同源系可重现，12条词缀均可抽到',()=>{
+test('按种子、实体ID与层数抽取，两种不同源系可重现，15条词缀均可抽到',()=>{
   const seen=new Set(), pairs=new Set();
-  for(let i=0;i<200;i++){
+  for(let i=0;i<240;i++){
     const options={seed:'stage4',entityId:'enemy-'+i,level:i%6+1};
     const draw=rollMonsterAffixes(options);
     assert.deepEqual(draw,rollMonsterAffixes(options));
@@ -230,8 +230,8 @@ test('按种子、实体ID与层数抽取，两种不同源系可重现，12条�
     pairs.add(draw.join(','));
     assert.equal(rollMonsterAffixes({...options,extraMinAffix:2}).length,2);
   }
-  assert.equal(Object.keys(AFFIX_CATALOG).length,12);
-  assert.deepEqual([...seen].sort(),Object.keys(AFFIX_CATALOG).sort());assert.ok(pairs.size>12);
+  assert.equal(Object.keys(AFFIX_CATALOG).length,15);
+  assert.deepEqual([...seen].sort(),Object.keys(AFFIX_CATALOG).sort());assert.ok(pairs.size>15);
 });
 
 for(const [id,delay,interval,loss] of [
@@ -341,8 +341,8 @@ test('区块遥测优先本块，再合并八邻块，最后使用全局；易�
 test('四档难度持久化，试炼与回收按档取整，存档恢复保留生命比例和词缀',t=>{
   const store=new WorldStore(':memory:');t.after(()=>store.close());
   const game=new StreamingWorld(store,{startTier:4,emptyLibrary:true});
-  assert.equal(game.profile.public().difficulty,'standard');
-  assert.equal(Profile.normalize({difficulty:'constructor'}).difficulty,'standard');
+  assert.equal(game.profile.public().difficulty,'hazard');
+  assert.equal(Profile.normalize({difficulty:'constructor'}).difficulty,'hazard');
   for(const [key,cfg] of Object.entries(DIFFICULTIES)){
     game.setDifficulty(key);
     const profile=new Profile(store);

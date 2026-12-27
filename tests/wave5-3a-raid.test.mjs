@@ -123,16 +123,16 @@ test('清泉、铁砧和献祭可各用一次，赌约可跳过，接战后须�
       assert.ok(w.props.some(prop=>prop.challengeChest));
     }else if(eventKind==='anvil'){
       assert.equal(p.hp,70);assert.equal(p.forgedSwordUntil,w.time+45);
-      assert.equal(g.profile.state.salvage,salvage+18);
+      assert.equal(g.profile.state.salvage,salvage+23);
     }else if(eventKind==='altar'){
       assert.equal(p.hp,30);assert.equal(p.mana,p.maxMana);assert.equal(p.altarBoon.element,'fire');
-      assert.equal(g.profile.state.researchPoints,rp+24);
+      assert.equal(g.profile.state.researchPoints,rp+31);
     }else{
       assert.equal(w.enemies.filter(e=>e.elite&&e.hp>0).length,2);assert.ok(!room.cleared);
       assert.ok(doors.every(e=>!e.active));interact(g,doors[0]);assert.equal(m.roomIndex,1);
       w.enemies[0].hp=0;stepGauntlet(g);assert.ok(!room.cleared);
       clear(g);assert.ok(doors.every(e=>e.active));
-      assert.equal(g.profile.state.researchPoints,rp+20);assert.equal(g.profile.state.relics.pendingChoices.length,choices+2);
+      assert.equal(g.profile.state.researchPoints,rp+26);assert.equal(g.profile.state.relics.pendingChoices.length,choices+2);
     }
     g.save();const resumed=new StreamingWorld(g.store);
     assert.ok(resumed.runtime.props.find(p=>p.id===e.id).active);

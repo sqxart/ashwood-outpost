@@ -81,7 +81,7 @@ try {
   page.on('pageerror', err => consoleErrors.push(err.message));
   page.on('response', res => { if (res.status() >= 400) consoleErrors.push(`HTTP ${res.status()} ${res.url()}`); });
 
-  await page.goto(base, { waitUntil: 'domcontentloaded' });
+  await page.goto(base + '/?sim=server', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[data-world="A"] button', { timeout: 10000 });
   await page.locator('[data-world="A"] button').click();
   await page.locator('#createSubmit').click();

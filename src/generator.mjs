@@ -2,7 +2,8 @@ import { outpostBlueprint, fieldCampBlueprint, placeStructure, validateStructure
 import { validateStructureReachability, validateTrialReachability } from './pieces.mjs';
 import { compileRuinBlueprint, generateProceduralRuin, generateFarBiomeRuin } from './ruin-dag.mjs';
 import { ecologyDefaults } from './entity-kinds.mjs';
-import { MONSTER_CATALOG } from '../public/monster-catalog.mjs';
+import { MONSTER_CATALOG, SPECIES_CATALOG } from '../public/monster-catalog.mjs';
+import { applyMemberToEntity, composeEncounter, decorateRoomGuards } from './encounter-director.mjs';
 // 浏览器只采样地形；试炼庭院由服务端生成并随快照发送。
 const trialCourtyards = typeof process !== 'undefined' && process.versions?.node
   ? await import('./trial-courtyards.mjs') : null;
@@ -498,8 +499,24 @@ export function generateChunk(seedText, cx, cy, version = GENERATOR_VERSION, opt
     if(field.settlement)structures=[...structures,field.settlement];
   }
   const trialOutside = options?.worldKind === 'trial' && (cx !== 0 || cy !== 0);
-  if (!trialOutside) for (const structure of structures) for (const a of structure.anchors) if (chunkAt(a.x,a.y).cx===cx && chunkAt(a.x,a.y).cy===cy) entities.push({...(version===GENERATOR_VERSION?a:structuredClone(a)), ownerChunk:key});
-  if(field)entities.push(...field.entities);
+  if (!trialOutside) for (const structure of structures) for (const a of structure.anchors) if (chunkAt(a.x,a.y).cx===cx && chunkAt(a.x,a.y).cy===cy) {
+    const copy = version===GENERATOR_VERSION ? {...a, ownerChunk:key} : {...structuredClone(a), ownerChunk:key};
+    if (persistentV4 && copy.archetype && !copy.biome && Object.hasOwn(SPECIES_CATALOG, copy.archetype)) {
+      const tb = terrainAt(seed, copy.x, copy.y, { version, worldKind: options?.worldKind }).biome;
+      copy.biome = tb;
+      if (SPECIES_CATALOG[copy.archetype].biome !== tb) {
+        const localPool = biomeSpecies[tb] ?? biomeSpecies.ashwood;
+        const alt = localPool[Math.floor(hash(seed, Math.round(copy.x), Math.round(copy.y), 869) * localPool.length)];
+        const info = MONSTER_CATALOG[alt];
+        Object.assign(copy, { archetype: alt, kind: info.kind, name: info.name, hp: info.hp, maxHp: info.hp, elite: info.kind === 'elite' });
+      }
+    }
+    entities.push(copy);
+  }
+  if(field){
+    if(persistentV4)decorateRoomGuards(field.entities,{seed:seedText,key:`${key}:field`,roleId:'balanced-triad',level:2});
+    entities.push(...field.entities);
+  }
   for (let i = 0; !trialOutside && options.worldKind !== 'abyss' && i < 23; i++) {
     const x = 2 + hash(seed, cx, cy, 100 + i * 3) * 28;
     const y = 2 + hash(seed, cx, cy, 101 + i * 3) * 28;
@@ -521,13 +538,18 @@ export function generateChunk(seedText, cx, cy, version = GENERATOR_VERSION, opt
         continue;
       }
     }
-    if(persistentV4 && i===4 && hash(seed,cx,cy,861)<.32){
+    if(persistentV4 && (i===4||i===11||i===18) && hash(seed,cx,cy,i===4?861:861+i)<.32){
       const biome=terrainAt(seed,ox+x,oy+y,terrainOptions).biome;
+      const squad=composeEncounter({seed:seedText,key:`${key}:patrol:${i}`,level:2,biome,size:2});
+      const member=squad.members[i===11?1:0];
+      // 保持群系原生生态一致性，同时为三处野外巡逻槽位挂载五轴导演角色、源系与秘典/原生魔法。
       const pool=biomeSpecies[biome]??biomeSpecies.ashwood;
-      const archetype=pool[Math.floor(hash(seed,cx,cy,862)*pool.length)];
+      const archetype=pool[Math.floor(hash(seed,cx,cy,i===4?862:862+i)*pool.length)];
       const {kind,hp,name}=MONSTER_CATALOG[archetype];
-      add(kind,i,x,y,{archetype,biome,name,hp,maxHp:hp,elite:kind==='elite',homeX:ox+x,homeY:oy+y,homeZ:0,z:0,
-        surfaceId:'terrain',layer:'ground',ownerChunk:key,cooldown:0,windup:0,rush:0});
+      const patrol={archetype,biome,name,hp,maxHp:hp,elite:kind==='elite',homeX:ox+x,homeY:oy+y,homeZ:0,z:0,
+        surfaceId:'terrain',layer:'ground',ownerChunk:key,cooldown:0,windup:0,rush:0};
+      if(member)applyMemberToEntity(patrol,member,squad,{overrideSpecies:false});
+      add(kind,i,x,y,patrol);
       continue;
     }
     if(v3Plus && (!options.worldKind||options.worldKind==='persistent') && i===4 && hash(seed,cx,cy,861)<.32){

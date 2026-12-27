@@ -37,7 +37,7 @@ async function moveTo(x,y,tolerance=.14){
 async function aim(x,y,z){const point=await page.evaluate(p=>window.replayPoint(p.x,p.y,p.z),{x,y,z});await page.mouse.move(point.x,point.y);await delay(45);}
 async function clickPreferred(primary,fallback){const btn=page.locator(primary);await (await btn.isVisible()?btn:page.locator(fallback)).click();}
 async function research(request,slot){
-  await clickPreferred('#v4QuickWorkshop','#magicButton');await page.locator('#researchMode').selectOption('create');await page.locator('#researchRequest').fill(request);await page.locator('#researchStart').click();
+  await clickPreferred('#v4QuickWorkshop','#magicButton');await page.locator('#researchModePills [data-mode="create"]').click();await page.locator('#researchRequest').fill(request);await page.locator('#researchStart').click();
   await page.locator('.job-ready').last().waitFor({timeout:12000});await page.locator('.job-ready').last().locator(`[data-slot="${slot}"]`).click();await page.locator('#closeWorldWorkshop').click();
   await record('researched '+request+' -> '+slot);
 }

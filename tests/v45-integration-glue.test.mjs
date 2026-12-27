@@ -474,6 +474,7 @@ test('P1 回归：深渊 Boss 切阶段不误耗新破招窗、纯盾共鸣打�
 
   const store = new MemoryStore();
   const game = new StreamingWorld(store, { startTier: 4, warmInspections: false });
+  game.setDifficulty('standard');
   t.after(() => { game.cancelInspections(); store.close?.(); });
   game.startMission('ABYSS', { seed: 'p1-boss-shield-fix', adaptive: false });
   for (let floor = 2; floor <= 5; floor++) {
@@ -823,6 +824,7 @@ test('R2 终轮定点清零：词法防绕过、造法护盾意图、贴图队�
   initAbilityRuntime({ seedSpells });
   const store = new MemoryStore();
   const game = new StreamingWorld(store, { startTier: 4, warmInspections: false });
+  game.setDifficulty('standard');
   t.after(() => { game.cancelInspections(); store.close?.(); });
   game.startMission('ABYSS', { seed: 'r2-highground-boss' });
   for (let floor = 2; floor <= 5; floor++) {

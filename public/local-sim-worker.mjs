@@ -16,7 +16,7 @@ const immediateActions = new Set([
   'save', 'camp', 'upgrade', 'difficulty', 'weapon', 'companion-kind', 'equip', 'unequip', 'equip-chip',
   'delete-skill', 'adopt-manual', 'abyss-boon', 'abyss-boon-reroll', 'overclock', 'relic-choose',
   'relic-equip', 'relic-set', 'station-revert', 'create', 'delete-world', 'enter',
-  'spell-share', 'trial-spell', 'event-choice', 'skip-trials',
+  'spell-share', 'trial-spell', 'event-choice', 'skip-trials', 'claim-captured-spell',
 ]);
 let simDepsPromise;
 let archiveTouched = false;
@@ -164,7 +164,8 @@ function inspectSnapshotForMigration(snapshot, seedSpells) {
     || Object.values(profile?.trials ?? {}).some(trial => trial?.cleared)
     || snapshot.worlds?.length > 0 || snapshot.visits?.length > 0
     || snapshot.ledger?.some(row => row.kind !== 'create')
-    || (profile?.weapon && profile.weapon !== 'balanced') || (profile?.difficulty && profile.difficulty !== 'standard');
+    || (profile?.weapon && profile.weapon !== 'balanced')
+    || (profile?.difficulty && profile.difficulty !== 'standard' && profile.difficulty !== 'hazard');
   return { played, canCleanLibrary: hasLegacyFixtures && !played };
 }
 

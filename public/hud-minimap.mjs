@@ -13,6 +13,23 @@ export function sampleMinimapBiomeColor(info) {
   return { name: biome.name, color: info?.path || info?.type === 'path' ? '#deddcc' : biome.color };
 }
 
+/** 在小地图上绘制未触发伏击诱饵的轻微脉冲点，提示存在可疑目标而不暴露敌军阵型。 */
+export function drawAmbushDecoyPulse(ctx, x, y, time = 0) {
+  if (!ctx || !Number.isFinite(x) || !Number.isFinite(y)) return;
+  const pulse = 0.5 + 0.5 * Math.sin((Number(time) || 0) * 4.2);
+  ctx.save?.();
+  ctx.beginPath();
+  ctx.arc(x, y, 2.8 + pulse * 3.2, 0, Math.PI * 2);
+  ctx.strokeStyle = `rgba(224, 158, 56, ${(0.52 - pulse * 0.34).toFixed(2)})`;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x, y, 2.1, 0, Math.PI * 2);
+  ctx.fillStyle = `rgba(232, 168, 66, ${(0.64 + pulse * 0.24).toFixed(2)})`;
+  ctx.fill();
+  ctx.restore?.();
+}
+
 export function createMinimapOverlay({ terrainAtFn, seedNumberFn, doc = globalThis.document } = {}) {
   const map = doc?.getElementById('minimap'), panel = map?.parentElement;
   let stage, canvas, ctx, previous;

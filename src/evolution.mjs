@@ -6,7 +6,7 @@ import { isMission } from './missions.mjs';
 import { sameSurface, supportNear, surfaces, inside, isSolidObstacle } from './space.mjs';
 import { wall, distance, damage, targetsFor, note } from '../world.mjs';
 import { ensureStationEvolution, createLocalMaintenanceManager } from './station-evolution.mjs';
-import { adaptationCounter, COUNTER_ELEMENT } from './monster-affixes.mjs';
+import { adaptationCounter, attachEliteOrgans, COUNTER_ELEMENT } from './monster-affixes.mjs';
 
 export const EVOLUTION_SYSTEM_ID='evolution';
 export { COUNTER_ELEMENT };
@@ -126,6 +126,7 @@ function hatch(w,nest){
     const child={id:`evolution-child-${w.nextId++}`,kind,name:kind==='rusher'?'适应突袭兽':'适应哨兵',...at,ownerChunk:zoneFor(nest),
       homeX:at.x,homeY:at.y,homeZ:at.z,hp,maxHp:hp,elite:false,cooldown:0,windup:0,rush:0,attackX:0,attackY:0,burnUntil:0,stunUntil:0,
       hatched:true,adaptations:[...nest.adaptations]};
+    if(child.adaptations.length)attachEliteOrgans(child);
     w.enemies.push(child);nest.childIds.push(child.id);return true;
   }
   return false;
@@ -141,6 +142,7 @@ export function applyAdaptationDamage(w,target,amount,source={}){
     if(!counter)refund+=amount*.2;
     if(target.carapaceHits>=3)target.adaptations=target.adaptations.filter(a=>a!=='adapt-carapace');
   }
+  if(target.adaptations.length&&(target.elite||target.boss||target.archetype))attachEliteOrgans(target);
   if(target.hp<=0 || source._abyssMitigated || target.abyssBreakUntil>w.time)refund=0;
   if(target.hp>0 && refund>0){target.hp=Math.min(target.maxHp??target.hp+amount,target.hp+refund);target.adaptationFeedbackUntil=w.time+.5;}
   if(counter && target.hp>0 && !source._abyssMitigated){
@@ -204,6 +206,7 @@ export function registerEvolutionSystem({manager}={}){
         nest.childIds=nest.childIds.filter(id=>w.enemies.some(e=>e.id===id&&e.hp>0));
         if(distance(w.player,nest)>22||w.time<nest.hatchAt||nest.childIds.length>=3)continue;
         nest.adaptations=computeAdaptations(summarizeTelemetry(w,zoneFor(nest)));
+        if(nest.adaptations.length)attachEliteOrgans(nest);
         if(hatch(w,nest))nest.hatchAt=w.time+10;
       }
       const pulses=w.ext?.volatilePulses||[];

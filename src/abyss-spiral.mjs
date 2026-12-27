@@ -7,6 +7,7 @@ import { fireMonsterBolt, tuneMonster } from './monster-affixes.mjs';
 import { equipDefector, inspectNemesisSpell } from './nemesis.mjs';
 import { counterElementFor } from './evolution.mjs';
 import { abyssAssembly, ABYSS_COMBAT_MODULES, ABYSS_ELITE_FORMATIONS, composeAbyssRoom } from './abyss-composer.mjs';
+import { abyssScoutHint } from './encounter-director.mjs';
 import { validateStructureReachability } from './pieces.mjs';
 import { splitAmethystProjectile } from './biome-ecology.mjs';
 import { stepBossPhases, onBossDamaged, onBossHit, onBossSpellOp } from './abyss-boss-phases.mjs';
@@ -363,6 +364,9 @@ function optionsFor(seed, floor, difficulty, activeMutations, levels, endgame) {
     const mod = assembly && ABYSS_COMBAT_MODULES.find(m => m.id === assembly.moduleId);
     const formation = assembly?.formationId && ABYSS_ELITE_FORMATIONS.find(f => f.id === assembly.formationId);
     const name = mod?.name ?? template.name;
+    const isBoss = floor % 5 === 0, isRest = !isBoss && floor % 3 === 0, isWager = template.id === 'wager-altar';
+    const scoutHint = abyssScoutHint({ assembly, boss: isBoss, rest: isRest, wager: isWager,
+      bossName: template.name, formationName: formation?.name ?? '' });
     return {
       floor, templateId: template.id, name: template.name, width: template.width, depth: template.depth,
       encounterType: template.encounterType, goal: template.goal, theme: template.theme,
@@ -370,6 +374,7 @@ function optionsFor(seed, floor, difficulty, activeMutations, levels, endgame) {
         width:mod.bounds[assembly.rotation % 180 ? 3 : 2],depth:mod.bounds[assembly.rotation % 180 ? 2 : 3],
         encounterType: formation ? '深渊守军 · ' + formation.name : '深渊守军' } : {}),
       label: '【第 ' + floor + ' 层 · ' + name + '】',
+      scoutHint,
       bonusSummary,
       rewardType,
     };
@@ -1054,6 +1059,7 @@ export function stepAbyssSpiral(game) {
     settleBountyTrial(w, room, { profile: game.profile });
     if (m.clearedFloors < m.floor) {
       m.clearedFloors = m.floor;
+      game.recordRetentionOnClear?.('abyss_floor_clear', `${m.id}-f${m.floor}`);
       m.pendingBoonChoice = boonChoices(m, w.player.weapon);
       m.pendingBoonCards = abyssBoonCards(m.pendingBoonChoice);
       grantFloorReward(game, { rp: 8, salvage: 14 }, 'abyss-floor', room.name);

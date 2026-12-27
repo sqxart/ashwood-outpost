@@ -1,12 +1,16 @@
-import { AFFIX_CATALOG, ARCHETYPES, BOSS_CATALOG, MONSTER_CATALOG, SPECIES_CATALOG } from '../public/monster-catalog.mjs';
-import { distance, lineClear, move, navigation, note, targetsFor, wall } from '../world.mjs';
+import { AFFIX_CATALOG, ARCHETYPES, BOSS_CATALOG, MONSTER_CATALOG, SPECIES_CATALOG, V58_AFFIX_IDS } from '../public/monster-catalog.mjs';
+import { damage, distance, lineClear, move, navigation, note, targetsFor, wall } from '../world.mjs';
 import { hash, seedNumber } from './generator.mjs';
 import { sameSurface, supportNear, isSolidObstacle, obstacleRadius } from './space.mjs';
 import { registerSimSystem, unregisterSimSystem } from './sim-hooks.mjs';
 import { keyAt } from './chunk-key.mjs';
-import { PRIMITIVE_ELEMENTS, synthesizeEnemyPrimitive, executeEnemyPrimitive, fireEnemyBeam,
+import { PRIMITIVE_ELEMENTS, NATIVE_TELEGRAPH_DELAY, synthesizeEnemyPrimitive, executeEnemyPrimitive,
+  queueEnemyPrimitiveTelegraph, stepQueuedEnemyPrimitives, fireEnemyBeam,
   position, enemyEffect as effect, enemyField as field, enemyBeam as beam,
   enemyTargetsNear as near, enemyHit as hit, fireMonsterBolt } from './enemy-primitives.mjs';
+import { maybeOfferCapturedSpell, noteHeavyHit, spawnManaRapidOrb, stepEncounterDirector } from './encounter-director.mjs';
+
+const directorWorldOps = Object.freeze({ wall, lineClear, navigation, move, note });
 
 export { AFFIX_CATALOG, ARCHETYPES, fireMonsterBolt };
 export const MONSTER_AFFIXES_SYSTEM_ID = 'monster-affixes';
@@ -20,15 +24,38 @@ export function legacyAdaptResistance(target,element){
     + (target.adaptations?.includes('adapt-carapace') && !adaptationCounter(target,element) ? .2 : 0);
 }
 const ids = Object.keys(AFFIX_CATALOG);
+const legacyIds = ids.filter(id => !V58_AFFIX_IDS.includes(id));
+const ORGAN_BY_ELEMENT = Object.freeze({
+  fire: 'organ-crystal-spines', lightning: 'organ-crystal-spines', space: 'organ-crystal-spines',
+  ice: 'organ-bone-shield', plant: 'organ-venom-sac', wind: 'organ-shadow-wings', shadow: 'organ-shadow-wings',
+});
 const controlled = (w,e) => e.fall || e.stunUntil>w.time || e.freezeUntil>w.time || e.rootUntil>w.time;
 const has = (e,id) => e.spellAffixes?.includes(id);
 
-export function rollMonsterAffixes({seed,entityId,level=1,count,affixBonusChance=0,extraMinAffix=0}={}) {
+/** 为双词缀、适应演化或秘典精锐挂载最多 2 个深渊器官 GLB；保留深渊演化已分配的器官。 */
+export function attachEliteOrgans(e) {
+  if (!e || e.passiveTarget || (Array.isArray(e.abyssOrgans) && e.abyssOrgans.length > 0)) return e?.abyssOrgans;
+  const organs = [];
+  const add = id => { if (id && !organs.includes(id) && organs.length < 2) organs.push(id); };
+  for (const ad of e.adaptations || []) {
+    if (ad === 'adapt-carapace') add('organ-bone-shield');
+    else if (ad === 'adapt-volatile') add('organ-venom-sac');
+    else add(ORGAN_BY_ELEMENT[ad.slice(6)]);
+  }
+  for (const id of e.spellAffixes || []) add(ORGAN_BY_ELEMENT[AFFIX_CATALOG[id]?.element]);
+  if (e.codexElite || e.nativePrimitive) add('organ-arcane-halo');
+  for (const el of e.directorElements || []) add(ORGAN_BY_ELEMENT[el]);
+  if (organs.length) e.abyssOrgans = organs;
+  return e.abyssOrgans;
+}
+
+export function rollMonsterAffixes({seed,entityId,level=1,count,affixBonusChance=0,extraMinAffix=0,includeV58=true}={}) {
+  const pool=includeV58?ids:legacyIds;
   const key=seedNumber(JSON.stringify([seed,entityId,level]));
   const pairChance=Math.max(.3,affixBonusChance);
   const n=Math.min(2,Math.max(1,extraMinAffix,count??(hash(key,0,0,1)<pairChance?2:1)));
-  const first=ids[Math.floor(hash(key,0,0,2)*ids.length)];
-  const others=ids.filter(id=>AFFIX_CATALOG[id].element!==AFFIX_CATALOG[first].element);
+  const first=pool[Math.floor(hash(key,0,0,2)*pool.length)];
+  const others=pool.filter(id=>AFFIX_CATALOG[id].element!==AFFIX_CATALOG[first].element);
   return [first,others[Math.floor(hash(key,0,0,3)*others.length)]].slice(0,n);
 }
 
@@ -39,10 +66,11 @@ export function tuneMonster(w,e) {
     return;
   }
   const tuning=w.combatTuning;
-  if((tuning || w.ext?.evolutionEnabled) && (e.elite || e.boss) && !e.nativePrimitive){
+  if((tuning || w.ext?.evolutionEnabled || e.directorNative) && (e.elite || e.boss || e.directorNative) && !e.nativePrimitive){
     const telemetry=w.ext?.combatTelemetry;
     e.nativePrimitive=synthesizeEnemyPrimitive({seed:w.seed,entityId:e.id,telemetry:telemetry?.[keyAt(e)]||telemetry?.global,
-      element:BOSS_CATALOG[e.bossProfile]?.element});
+      element:BOSS_CATALOG[e.bossProfile]?.element??e.directorElements?.[0],
+      telegraph:e.directorNative?NATIVE_TELEGRAPH_DELAY:0});
   }
   if(!tuning || e.tunedDifficulty===tuning.id || e.echoUntil || !(e.maxHp>0))return;
   const tier=Number(w.mission?.id?.match(/^T([3-5])$/)?.[1])||0;
@@ -58,7 +86,8 @@ export function tuneMonster(w,e) {
   const guaranteed=e.elite||e.kind==='elite'||e.maxHp>=100||tier||w.mission?.roomIndex>=1||e.hatched;
   const eligible=guaranteed||tuning.extraMinAffix>0||hash(seedNumber(e.id),seedNumber(w.seed),level,9)<tuning.affixBonusChance;
   if(e.spellAffixes==null || e.tunedDifficulty && e.tunedDifficulty!==tuning.id)
-    e.spellAffixes=eligible?rollMonsterAffixes({seed:w.seed,entityId:e.id,level,...tuning}):[];
+    e.spellAffixes=eligible?rollMonsterAffixes({seed:w.seed,entityId:e.id,level,...tuning,includeV58:Boolean(e.squadId||e.ambushId)}):[];
+  if(e.elite||e.boss||e.codexElite||e.adaptations?.length||(e.spellAffixes?.length>=2))attachEliteOrgans(e);
   e.tunedDifficulty=tuning.id;
 }
 
@@ -355,14 +384,46 @@ function reaction(w,e){
     effect(w,'burst',at,1,'shadow');
   }
 }
-function onDamage(w,e,amount){
+function onDamage(w,e,amount,source={}){
+  if(e===w.player){noteHeavyHit(w,amount,source);return;}
   if(!w.enemies.includes(e)||!(amount>0)||e.echoUntil!=null&&e.echoUntil<=w.time)return;
   if(e.archetype==='spore-bomber' && e.hp<=0)explodeBomber(w,e,true);
+  if(has(e,'mana-leech') && e.hp<=0 && !e.leechBurstDone){
+    e.leechBurstDone=true;
+    spawnManaRapidOrb(w,e);
+  }
+  if(has(e,'vengeance-link') && !source.linkPropagated && !source.evolutionBonus){
+    const ally=w.enemies.filter(o=>o!==e&&o.hp>0&&sameSurface(e,o)&&distance(e,o)<=7)
+      .sort((a,b)=>(has(b,'vengeance-link')?1:0)-(has(a,'vengeance-link')?1:0)||distance(e,a)-distance(e,b))[0];
+    if(ally){
+      beam(w,e,ally,'lightning');
+      const isAoe=Boolean(source.aoe||source.kind==='burst'||source.kind==='field'||(source.radius??0)>=1.5);
+      if(isAoe){
+        const resDmg=Math.max(2,Math.round(amount*.35));
+        if(e.hp>0)damage(w,e,resDmg,{team:'hero',element:'lightning',linkPropagated:true,scaledDamage:true});
+        damage(w,ally,resDmg,{team:'hero',element:'lightning',linkPropagated:true,scaledDamage:true});
+        effect(w,'burst',ally,1.4,'lightning',.35,{label:'共命共振'});
+      }else{
+        damage(w,ally,Math.max(1,Math.round(amount*.45)),{team:'hero',element:source.element||'lightning',linkPropagated:true,scaledDamage:true});
+      }
+    }
+  }
+  if(has(e,'spell-thief') && e.hp>0 && source.team!=='enemy' && source.team!=='environment' &&
+    PRIMITIVE_ELEMENTS.includes(source.element) && !(e.stolenEchoAt>w.time)){
+    e.stolenEcho={element:source.element,warnAt:w.time+2.15,releaseAt:w.time+3,warned:false};
+    e.stolenEchoAt=w.time+6.5;
+    note(w,`${e.name}窃取了你的源系能量，3 秒后将释放回响！`,'combat');
+  }
+  if(e.hp<=0 && (e.codexElite||e.sampledSpells?.some(s=>s?.codex)) && !e.capturedDropRolled){
+    e.capturedDropRolled=true;
+    maybeOfferCapturedSpell(w,e,{worldOps:directorWorldOps});
+  }
   triggerBossPhaseTwo(w,e);
   const spec=e.nativePrimitive;
   if(spec?.trigger==='onHit' && e.hp>0 && amount>=4 && !(e.nativePrimitiveAt>w.time)){
     e.nativePrimitiveAt=w.time+(spec.cooldown??spec.interval);
-    executeEnemyPrimitive(w,e,w.player,spec);
+    if(spec.telegraph>0||e.directorNative)queueEnemyPrimitiveTelegraph(w,e,w.player,spec,spec.telegraph||NATIVE_TELEGRAPH_DELAY);
+    else executeEnemyPrimitive(w,e,w.player,spec);
   }else if(spec?.trigger==='onDeath' && e.hp<=0 && !e.nativeDeathTriggered){
     const abyssBossProtected = w.mission?.kind === 'abyss' && w.mission.abyss && e.boss &&
       ((e.phase ?? 1) < 3 || (w.mission.difficulty !== 'standard' && !(e.staggerUntil > w.time) && amount > (e.maxHp || 240) * .04));
@@ -434,6 +495,17 @@ function stepAffixes(w,e) {
     for(const cast of e.affixCasts)if(cast.releaseAt<=w.time)release(w,e,cast);
     e.affixCasts=e.affixCasts.filter(c=>c.releaseAt>w.time);
   }
+  if(e.stolenEcho){
+    if(!e.stolenEcho.warned && w.time>=e.stolenEcho.warnAt){
+      e.stolenEcho.warned=true;
+      e.stolenEcho.at=position(w.player);
+      effect(w,'telegraph',e.stolenEcho.at,1.9,e.stolenEcho.element,Math.max(.2,e.stolenEcho.releaseAt-w.time),{label:'窃法回响'});
+    }
+    if(w.time>=e.stolenEcho.releaseAt){
+      burst(w,e.stolenEcho.at??position(w.player),1.9,7,e.stolenEcho.element);
+      delete e.stolenEcho;
+    }
+  }
   if(controlled(w,e))return;
   if(has(e,'fire-wake')){
     const previous=e.wakePosition;e.wakePosition=position(e);
@@ -442,6 +514,10 @@ function stepAffixes(w,e) {
     }
   }
   const t=w.player;
+  if(has(e,'mana-leech') && t.hp>0 && distance(e,t)<=6 && sameSurface(e,t) && lineClear(w,e,t) && !(e.leechTickAt>w.time)){
+    t.mana=Math.max(0,(t.mana??0)-1);
+    e.leechTickAt=w.time+.5;
+  }
   if(t.hp<=0||distance(e,t)>14||!sameSurface(e,t)||!lineClear(w,e,t)||distance(t,w.camp)<3)return;
   for(const id of e.spellAffixes){
     const interval=AFFIX_CATALOG[id]?.interval;
@@ -455,23 +531,28 @@ function stepAffixes(w,e) {
 }
 
 function stepNative(w,e){
+  stepQueuedEnemyPrimitives(w,e);
   const spec=e.nativePrimitive,t=w.player;
   if(e.hp<=0 || t.hp<=0)return;
+  const delay=spec.telegraph>0?spec.telegraph:e.directorNative?NATIVE_TELEGRAPH_DELAY:0;
   if(spec.trigger==='halfHp' && !e.nativeHalfTriggered && e.hp<=e.maxHp*.5){
     e.nativeHalfTriggered=true;
-    executeEnemyPrimitive(w,e,t,spec);
+    if(delay>0)queueEnemyPrimitiveTelegraph(w,e,t,spec,delay);
+    else executeEnemyPrimitive(w,e,t,spec);
   }else if(spec.trigger==='timer' && !(e.nativePrimitiveAt>w.time) &&
     distance(e,t)<=14 && sameSurface(e,t) && lineClear(w,e,t)){
     e.nativePrimitiveAt=w.time+spec.interval*monsterCooldown(w,e);
-    executeEnemyPrimitive(w,e,t,spec);
+    if(delay>0)queueEnemyPrimitiveTelegraph(w,e,t,spec,delay);
+    else executeEnemyPrimitive(w,e,t,spec);
   }
 }
 
 export function registerMonsterAffixesSystem(){
   const system={id:MONSTER_AFFIXES_SYSTEM_ID,priority:45,onDamage,
     onEnter(w){for(const e of w.enemies)tuneMonster(w,e);},
-    step(w){
+    step(w,dt=.033){
       removeExpiredSummons(w,w.time);
+      stepEncounterDirector(w,dt,{tune:tuneMonster,worldOps:directorWorldOps});
       for(const e of w.enemies){
         if(e.passiveTarget)continue;
         tuneMonster(w,e);

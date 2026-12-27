@@ -695,6 +695,7 @@ test('阶段4A：罗盘七源六形态可组合，双系铭牌不增加六槽操
 
 test('阶段4A：T4与T5蓝图、解锁、奖励和图腾压板形成可通关五阶链路',()=>{
   const store=openStore(join(folder,'trials45.sqlite')),game=new StreamingWorld(store,{startTier:3});
+  game.setDifficulty('standard');
   assert.deepEqual(hubEntries(game.profile.state,[]).trials.map(t=>t.id),['T1','T2','T3','T4','T5']);assert.throws(()=>game.startMission('T5'),/古木幽影庭/);
   for(const variant of ['T4','T5']){
     const b=outpostBlueprint({variant});assert.equal(validateStructure(b),true);assert.equal(validateStructure(placeStructure(b,{x:80,y:-64})),true);assert.equal(structuresFor('trial-'+variant)[0].theme,variant);
@@ -1050,6 +1051,7 @@ test('遗迹地下模式、楼梯井角落补底、通高井壁保留与奇数�
 
 test('阶段4C：剑气整备模块 Lv.0/1/2 与 3D 世界初始零左键火弹/剑气',()=>{
   const game=new StreamingWorld(openStore(join(folder,'phase4c-swordwave.sqlite')),{emptyLibrary:true});
+  game.setDifficulty('standard');
   assert.equal(game.profile.state.upgrades.swordWave,undefined);
   assert.equal(game.profile.bonuses().swordWaveLevel,0);
   game.startMission('T1');

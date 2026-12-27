@@ -3,8 +3,107 @@ import { buildOutpostArt, buildingSurface, clearOutpostArt, nightTexture, syncOu
 import { isOpenBasinSurface } from './layer-visibility.mjs';
 import { useWorldMap } from './woodland-ground.mjs';
 
+const chasmRimTextures = new Map();
+function getChasmRimTexture(THREE) {
+  if (chasmRimTextures.has('curb')) return chasmRimTextures.get('curb');
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function' || !THREE?.CanvasTexture) return null;
+  const size = 128, canvas = document.createElement('canvas');
+  canvas.width = size; canvas.height = size;
+  const ctx = canvas.getContext?.('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#4e5d56'; ctx.fillRect(0, 0, size, size);
+  // Bevelled weathered stone curb blocks with warm chamfer hazard dashes.
+  for (let x = 0; x < size; x += 32) {
+    ctx.fillStyle = x % 64 === 0 ? '#78867a' : '#6b796e';
+    ctx.fillRect(x + 1, 2, 30, size - 4);
+    ctx.fillStyle = '#a5afa0';
+    ctx.fillRect(x + 1, 2, 30, 8);
+    ctx.fillStyle = '#2d3733';
+    ctx.fillRect(x, 0, 2, size);
+  }
+  ctx.fillStyle = '#333e3a'; ctx.fillRect(0, size - 22, size, 22);
+  for (let x = 0; x < size; x += 32) {
+    ctx.fillStyle = x % 64 === 0 ? '#d8a94a' : '#4a554e';
+    ctx.fillRect(x + 2, size - 16, 26, 8);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  chasmRimTextures.set('curb', tex);
+  return tex;
+}
+
+const routeCompassTextures = new Map();
+function getRouteCompassTexture(THREE) {
+  if (routeCompassTextures.has('compass')) return routeCompassTextures.get('compass');
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function' || !THREE?.CanvasTexture) return null;
+  const size = 256, canvas = document.createElement('canvas');
+  canvas.width = size; canvas.height = size;
+  const ctx = canvas.getContext?.('2d');
+  if (!ctx) return null;
+  const c = size / 2, rMax = size * 0.49;
+  // Subtle dark olive backing under the golden compass rim so floor tiles stay visible through the center.
+  ctx.strokeStyle = 'rgba(32,28,12,0.52)';
+  ctx.lineWidth = 18;
+  ctx.beginPath(); ctx.arc(c, c, rMax * 0.80, 0, Math.PI * 2); ctx.stroke();
+  const wash = ctx.createRadialGradient(c, c, rMax * 0.56, c, c, rMax);
+  wash.addColorStop(0, 'rgba(255,238,64,0)');
+  wash.addColorStop(0.54, 'rgba(255,238,64,0.14)');
+  wash.addColorStop(0.76, 'rgba(255,244,96,0.56)');
+  wash.addColorStop(0.92, 'rgba(255,230,48,0.18)');
+  wash.addColorStop(1, 'rgba(255,230,48,0)');
+  ctx.fillStyle = wash; ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 4; i++) {
+    const a0 = i * (Math.PI * 0.5) + 0.16;
+    ctx.strokeStyle = '#ffef38';
+    ctx.lineWidth = 5.4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(c, c, rMax * 0.82, a0, a0 + Math.PI * 0.5 - 0.32); ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(255,246,132,0.58)';
+  ctx.lineWidth = 2.0;
+  ctx.beginPath(); ctx.arc(c, c, rMax * 0.65, 0, Math.PI * 2); ctx.stroke();
+  for (let i = 0; i < 4; i++) {
+    const a = i * (Math.PI * 0.5);
+    ctx.save();
+    ctx.translate(c + Math.cos(a) * rMax * 0.83, c + Math.sin(a) * rMax * 0.83);
+    ctx.rotate(a + Math.PI * 0.5);
+    ctx.fillStyle = 'rgba(255,250,152,0.96)';
+    ctx.beginPath();
+    ctx.moveTo(0, -16); ctx.lineTo(11, 5); ctx.lineTo(0, 0); ctx.lineTo(-11, 5); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  routeCompassTextures.set('compass', tex);
+  return tex;
+}
+
 export function createBuildingView({THREE,themeTexture,THEMES,inside,heightAt,surfaces,visible,supportNear,floorOf,floorMeta,routeMarkers,STAIR_COLOR,ROOF_COLOR}){
 return {
+  chasmRimMaterial(){
+    this.structureMaterials??=new Map();this.clip??=new THREE.Plane(new THREE.Vector3(0,-1,0),10.5);
+    const key=`chasmRim:${this.themeKey}`;
+    if(!this.structureMaterials.has(key)){
+      const curbTex=this.softwareRenderer?null:getChasmRimTexture(THREE);
+      this.structureMaterials.set(key,curbTex
+        ?new THREE.MeshStandardMaterial({color:0xe2e7da,map:curbTex,roughness:.78,metalness:.08,clippingPlanes:[this.clip]})
+        :this.smat(0x2a3632,false,'flagstone'));
+    }
+    return this.structureMaterials.get(key);
+  },
+  routeMarkerResources(){
+    this.structureMaterials??=new Map();this.clip??=new THREE.Plane(new THREE.Vector3(0,-1,0),10.5);
+    const compassTex=this.softwareRenderer?null:getRouteCompassTexture(THREE);
+    const key=compassTex?'routeCompassRing:tex':'routeCompassRing:fallback';
+    if(!this.structureMaterials.has(key)){
+      this.structureMaterials.set(key,new THREE.MeshBasicMaterial({
+        ...(compassTex?{map:compassTex,color:0xffffff}:{color:0xfffa00}),
+        transparent:true,opacity:compassTex?.92:.72,depthWrite:false,side:THREE.DoubleSide,clippingPlanes:[this.clip],
+      }));
+    }
+    if(compassTex)this.geo.routeCompass??=new THREE.PlaneGeometry(.96,.96);
+    return {geo:compassTex?this.geo.routeCompass:this.geo.circle,mat:this.structureMaterials.get(key),textured:Boolean(compassTex)};
+  },
   clearOutpostArt(release=true){clearOutpostArt(this,release);},
   syncOutpostArt(){syncOutpostArt(this);},
   outpostSurface(kind){
@@ -405,7 +504,7 @@ return {
     const basements=(structure.surfaces||[]).filter(f=>f.z<=-2&&f.zEnd===undefined&&f.walkable!==false);
     const stairs=(structure.surfaces||[]).filter(f=>f.zEnd!==undefined&&Math.min(f.z,f.zEnd)<-.5);
     const groundFloors=(structure.surfaces||[]).filter(f=>Math.abs(f.z)<.1&&f.zEnd===undefined&&f.walkable);
-    const wallMat=this.outpostSurface('wall'),floorMat=this.outpostSurface('pitFloor'),rimMat=this.smat(0x2a3632,false,'flagstone');
+    const wallMat=this.outpostSurface('wall'),floorMat=this.outpostSurface('pitFloor'),rimMat=this.chasmRimMaterial();
     for(const h of structure.terrainHoles||[]){
       if(basements.some(b=>overlap(b.rect,h))||stairs.some(st=>overlap(st.rect,h)))continue;
       const bridges=groundFloors.filter(g=>overlap(g.rect,h));
@@ -436,8 +535,8 @@ return {
           this.structureGroup.add(wall);this.chasmMeshes.push(wall);
           if(!bridged){
             const rim=new THREE.Mesh(this.geo.cube,rimMat);rim.name='chasmRim';
-            rim.scale.set(edge.horiz?len+.16:.15,.035,edge.horiz?.15:len+.16);
-            rim.position.set(ex+edge.ox*.075,.018,ey+edge.oy*.075);
+            rim.scale.set(edge.horiz?len+.16:.19,.055,edge.horiz?.19:len+.16);
+            rim.position.set(ex+edge.ox*.08,.028,ey+edge.oy*.08);
             this.structureGroup.add(rim);this.chasmMeshes.push(rim);
           }
         }
@@ -492,14 +591,15 @@ return {
       for(const mist of structure.mistZones||[])this.buildMistZone(mist);
       for(const decor of structure.decors||[]){this.buildDecor(decor);this.fullClipHeight=Math.max(this.fullClipHeight,decor.z+decor.height+1);}
       if(!this.softwareRenderer)buildOutpostArt(THREE,this,structure);
-      // 路线标记贴在真实地面与坡道上，不画在镜头上。
+      // 路线标记贴在真实地面与坡道上，采用透底战术罗盘环保留石砖细节。
+      const {geo:compassGeo,mat:compassMat}=this.routeMarkerResources();
       for(const {x,y,z,text} of routeMarkers(structure)){
         if(!structure.surfaces.some(s=>s.walkable&&Math.abs(s.z-z)<.1&&inside({x,y},s.rect)))continue;
-        const ring=new THREE.Mesh(this.geo.circle,this.smat(0xfffa00));ring.rotation.x=-Math.PI/2;ring.scale.set(1.7,1.7,1.7);ring.position.set(x,z+.045,y);this.structureGroup.add(ring);ring.userData.sign={x,y,z};markBasin(ring.userData.sign);this.wallMeshes.push(ring);this.labels.push({x,y,z,text});
+        const ring=new THREE.Mesh(compassGeo,compassMat);ring.name='routeCompassMarker';ring.rotation.x=-Math.PI/2;ring.scale.set(1.7,1.7,1.7);ring.position.set(x,z+.045,y);this.structureGroup.add(ring);ring.userData.sign={x,y,z};markBasin(ring.userData.sign);this.wallMeshes.push(ring);this.labels.push({x,y,z,text});
       }
       for(const a of structure.anchors||[])if(a.descentLanding){
         const x=a.x,y=a.y,z=a.z??0;
-        const ring=new THREE.Mesh(this.geo.circle,this.smat(0xfffa00));ring.rotation.x=-Math.PI/2;ring.scale.set(1.5,1.5,1.5);ring.position.set(x,z+.045,y);this.structureGroup.add(ring);ring.userData.sign={x,y,z};markBasin(ring.userData.sign);this.wallMeshes.push(ring);this.labels.push({x,y,z,text:'F · 返一层 ↓'});
+        const ring=new THREE.Mesh(compassGeo,compassMat);ring.name='descentLandingMarker';ring.rotation.x=-Math.PI/2;ring.scale.set(1.5,1.5,1.5);ring.position.set(x,z+.045,y);this.structureGroup.add(ring);ring.userData.sign={x,y,z};markBasin(ring.userData.sign);this.wallMeshes.push(ring);this.labels.push({x,y,z,text:'F · 返一层 ↓'});
       }
     }
     this.themeKey=baseThemeKey;this.theme=baseTheme;

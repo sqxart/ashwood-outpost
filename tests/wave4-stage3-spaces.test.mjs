@@ -137,7 +137,7 @@ test('V3 地貌跨区连续，出生带与主楼安全，四群落及六种奇�
 });
 
 test('野外 F 键、战利品、冷却与伤害增益、净化及区块重载走真实运行时',t=>{
-  const game=gameFor(t,true);game.create('A','灰林',seed,'',opts);
+  const game=gameFor(t,true);game.setDifficulty('standard');game.create('A','灰林',seed,'',opts);
   const w=game.runtime;
   const visit=e=>{
     Object.assign(w.player,{x:e.x,y:e.y+1,z:0,surfaceId:'terrain',layer:'ground'});game.syncChunks();
@@ -246,7 +246,7 @@ test('铁砧和祭坛实际增加命中伤害，45 秒到期恢复原值',()=>{
 });
 
 test('选门检查点失败时路线与收益一同回滚，可以原门重试',t=>{
-  const game=gameFor(t);game.startMission('R',{gauntlet:true});
+  const game=gameFor(t);game.setDifficulty('standard');game.startMission('R',{gauntlet:true});
   game.runtime.enemies.forEach(e=>e.hp=0);game.tick(1/30);
   const door=game.runtime.props.find(e=>e.portal&&e.portalOption.rewardType!=='relic');
   Object.assign(game.runtime.player,{x:door.x,y:door.y+1,z:door.z,surfaceId:door.surfaceId});game.save();
@@ -311,6 +311,7 @@ test('七房实机接口串行推进，封印、收益、换房与读档、精�
   const store = new WorldStore(':memory:');
   t.after(() => store.close());
   let game = new StreamingWorld(store, { startTier: 3 });
+  game.setDifficulty('standard');
   const seed = 'raid-walk-1';
   store.createWorld('R', '随机区域行动', seed, 'raid', 'greywood-layers-2');
   game.enter('R', { mission: createGauntletMission(seed) });

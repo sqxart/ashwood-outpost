@@ -1202,9 +1202,12 @@ export function createVfxEngine({
           }
         }
 
-        // 立体视野遮挡判断（保留 LayerScene 原生规则）
+        // 立体视野遮挡判断（保留 LayerScene 原生规则；地下模式非楼梯通道时隐藏地表特效）
         const p = state.world;
-        if (p && typeof trace === 'function' && typeof eye === 'function') {
+        const hideUnderground = Boolean(p && host?.info?.underground && !host.info.stair && (e.z ?? 0) > -1.5 && (e.z ?? 0) > (p.z ?? 0) + 2);
+        if (hideUnderground) {
+          m.visible = false;
+        } else if (p && typeof trace === 'function' && typeof eye === 'function') {
           m.visible = Math.abs((e.z ?? 0) - p.z) < 1.5 || !trace(state.space, eye(p), { x: e.x, y: e.y, z: (e.z ?? 0) + 0.15 });
         } else {
           m.visible = Boolean(p);

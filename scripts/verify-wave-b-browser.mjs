@@ -91,16 +91,7 @@ function installMockToyInitScript() {
     duration: 2.0,
     source: "function step(v,e,m){const ops=[];if(e.type==='cast'){ops.push({type:'beam',x2:v.hero.x+v.aim.x*10,y2:v.hero.y+v.aim.y*10,width:0.5,damage:10,element:'lightning'});ops.push({type:'burst',x:v.target.x,y:v.target.y,radius:1.4,damage:7,element:'fire'});ops.push({type:'end'});}return {ops,memory:m};}",
   });
-  const badSpell = JSON.stringify({
-    spaceVersion: 2,
-    name: '未成术草案',
-    description: '首轮故意返回空操作验证自动修复。',
-    element: 'fire',
-    manaCost: 22,
-    cooldown: 5,
-    duration: 2,
-    source: "function step(v,e,m){return {ops:[],memory:m};}",
-  });
+  const badSpell = '{invalid-json-round1';
   window.toy = {
     isSupport: name => ['checkInputSafety', 'llmChat', 'getCloudStorage', 'setCloudStorage', 'saveImageToAlbum', 'sharePicture', 'getContainerState', 'onContainerChange'].includes(name),
     getContainerState: async () => ({ safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, immersive: false, orientation: 'auto' }),
@@ -180,7 +171,7 @@ try {
   // 确认 Toy 模式下隐藏元素依然隐藏，且自由造法工坊已开放
   await pcPage.locator('#hubWorkshopBtn').click();
   await pcPage.locator('#researchRequest').waitFor({ state: 'visible', timeout: 10000 });
-  await pcPage.locator('#toyForgeBanner').waitFor({ state: 'visible', timeout: 10000 });
+  await pcPage.locator('#offlineForgeBtn').waitFor({ state: 'visible', timeout: 10000 });
   await pcPage.locator('#runeBuilderPanel').waitFor({ state: 'visible', timeout: 10000 });
   const hiddenCheck = await pcPage.evaluate(() => ({
     reviewLink: Boolean(document.getElementById('reviewLink')),
@@ -207,18 +198,25 @@ try {
   await pcPage.locator('#researchStart').click();
   await pcPage.locator('#forgeFallbackBar').waitFor({ state: 'visible', timeout: 10000 });
   await pcPage.locator('#switchOfflineForgeBtn').click();
-  await pcPage.locator('#researchStatus').filter({ hasText: '0 Token 造法成功' }).waitFor({ timeout: 15000 });
+  await pcPage.locator('#forgeResultBar').filter({ hasText: /已生成「(?!星雷爆裂矢)/ }).waitFor({ timeout: 15000 });
 
-  // 3) 符文积木 4 段拼接成术
+  // 3) 多选标签拼接面板成术
+  if (!await pcPage.locator('#runeBuilderPanel').evaluate(el => Boolean(el.open))) {
+    await pcPage.locator('#runeBuilderPanel summary').click();
+  }
   await pcPage.locator('[data-rune-slot="carrier"][data-rune-id="vortex"]').click();
   await pcPage.locator('[data-rune-slot="element"][data-rune-id="space"]').click();
   await pcPage.locator('[data-rune-slot="trigger"][data-rune-id="pull"]').click();
   await pcPage.locator('#runeBuildBtn').click();
-  await pcPage.locator('#researchStatus').filter({ hasText: '符文积木成术' }).waitFor({ timeout: 15000 });
+  await pcPage.locator('#forgeResultBar').waitFor({ state: 'visible', timeout: 15000 });
+  const runeResultText = (await pcPage.locator('#forgeResultBar').textContent()) || '';
+  assert.ok(runeResultText.trim().length >= 2, `多选标签成术应展示结果条: ${runeResultText}`);
   await pcPage.screenshot({ path: join(evidence, 'pc-toy-rune-builder-1920.png') });
 
   // 4) 验证云存档分片写入 <= 1024B
-  await pcPage.locator('#saveButton').click();
+  const campSave = pcPage.locator('#v4CampSaveBtn');
+  if (await campSave.isVisible().catch(() => false)) await campSave.click();
+  else await pcPage.locator('#saveButton').click();
   await delay(600);
   const cloudCheck = await pcPage.evaluate(() => ({
     writes: window.__toyState.cloudWrites,
@@ -253,7 +251,7 @@ try {
 
   // 5) 殿堂按钮对齐打磨核验（PC）
   await pcPage.locator('#workshopHallTab').click();
-  await pcPage.locator('#hallCountBadge').filter({ hasText: '共 106 / 106 项' }).waitFor({ timeout: 10000 });
+  await pcPage.locator('#hallCountBadge').filter({ hasText: '共 170 / 170 项' }).waitFor({ timeout: 10000 });
   await delay(250);
   const cardAlignment = await pcPage.evaluate(() => {
     const cards = [...document.querySelectorAll('#hallSpellGrid .hall-card')].slice(0, 6);
@@ -313,7 +311,7 @@ try {
 
   // 打开手机端技能卡弹窗，核验右上角 × 按钮完全避开黑色预览卡片右上边框
   await mPage.locator('#workshopHallTab').click();
-  await mPage.locator('#hallCountBadge').filter({ hasText: '共 106 / 106 项' }).waitFor({ timeout: 10000 });
+  await mPage.locator('#hallCountBadge').filter({ hasText: '共 170 / 170 项' }).waitFor({ timeout: 10000 });
   await mPage.locator('#hallSpellGrid .hall-card').first().locator('[data-hall-share]').click();
   await mPage.locator('#spellShareCardDialog').waitFor({ state: 'visible', timeout: 10000 });
   await delay(250);

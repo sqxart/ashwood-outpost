@@ -158,6 +158,7 @@ test('checkBeaconGate 拦截/清除、挑战箱防重结算与清核圣物抉择
   });
 
   const game = new StreamingWorld(store, { startTier: 3 });
+  game.setDifficulty('standard');
   unlockWorlds(game);
 
   // 普通试炼信标不受遗迹遭遇门禁拦截

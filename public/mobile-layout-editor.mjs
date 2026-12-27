@@ -250,6 +250,7 @@ export function createTouchLayoutController({ doc, win, root, elements, onEditMo
   let editing = false;
   let selectedId = 'attack';
   let overlay = null;
+  let noticeSafeZone = null;
   let bar = null;
   let dragState = null;
   const handles = new Map();
@@ -362,6 +363,15 @@ export function createTouchLayoutController({ doc, win, root, elements, onEditMo
     const grid = doc.createElement('div');
     grid.className = 'mle-grid';
     overlay.append(grid);
+
+    noticeSafeZone = doc.createElement('div');
+    noticeSafeZone.className = 'mle-notice-safe-zone';
+    noticeSafeZone.setAttribute('aria-hidden', 'true');
+    noticeSafeZone.hidden = true;
+    const safeLabel = doc.createElement('span');
+    safeLabel.textContent = '提示安全区';
+    noticeSafeZone.append(safeLabel);
+    overlay.append(noticeSafeZone);
 
     for (const id of TOUCH_CONTROL_IDS) {
       const h = doc.createElement('div');
@@ -505,6 +515,7 @@ export function createTouchLayoutController({ doc, win, root, elements, onEditMo
     draftLayout = structuredClone(savedLayout);
     selectedId = 'attack';
     root?.classList?.toggle?.('is-layout-editing', true);
+    if (noticeSafeZone) noticeSafeZone.hidden = false;
     if (overlay) overlay.hidden = false;
     onEditModeChange?.(true);
     applyCurrent();
@@ -527,9 +538,15 @@ export function createTouchLayoutController({ doc, win, root, elements, onEditMo
     dragState = null;
     draftLayout = null;
     root?.classList?.toggle?.('is-layout-editing', false);
+    if (noticeSafeZone) noticeSafeZone.hidden = true;
     if (overlay) overlay.hidden = true;
     applyCurrent();
     onEditModeChange?.(false);
+    if (typeof win?.CustomEvent === 'function') {
+      doc?.dispatchEvent?.(new win.CustomEvent('ashwood:touch-layout-changed'));
+    } else if (typeof CustomEvent === 'function') {
+      doc?.dispatchEvent?.(new CustomEvent('ashwood:touch-layout-changed'));
+    }
   }
 
   function onResize() {
@@ -556,7 +573,7 @@ export function createTouchLayoutController({ doc, win, root, elements, onEditMo
       win?.removeEventListener?.('resize', onResize);
       win?.removeEventListener?.('orientationchange', onResize);
       overlay?.remove?.();
-      overlay = bar = null;
+      overlay = noticeSafeZone = bar = null;
       handles.clear();
     },
   };

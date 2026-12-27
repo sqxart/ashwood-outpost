@@ -376,6 +376,17 @@ export function createLocalSimEngine(deps, options = {}) {
         archiveDirty = false;
         break;
       }
+      case 'range-options': {
+        const result = game.setRangeOptions(data);
+        body = { ok: true, ...result, research };
+        archiveDirty = false;
+        break;
+      }
+      case 'claim-captured-spell': {
+        const result = game.claimCapturedSpell(data);
+        body = { ok: true, ...result, research };
+        break;
+      }
       case 'station-revert': {
         if (!game.runtime) throw new Error('尚未进入世界');
         const stationId = typeof data?.stationId === 'string' ? data.stationId.trim() : '';

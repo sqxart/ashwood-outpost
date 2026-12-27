@@ -1,6 +1,6 @@
 import { shutdownInspectionPool } from './src/inspection-pool.mjs';
 import { channel } from 'node:diagnostics_channel';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { encodeSnapshot, findSnapshot, snapshotGeneration } from './src/snapshot-encoder.mjs';
 import { createStreamRegistry } from './src/sse-stream.mjs';
 import { JobScheduler, verifyVipCode, reserveQuota } from './src/job-ledger.mjs';
@@ -20,6 +20,7 @@ import { StreamingWorld, registerWorldSystems } from './src/world.mjs';
 import { BlueprintForge } from './src/world-blueprint.mjs';
 import { isMission } from './src/missions.mjs';
 import { normalizeSharedSpell } from './src/spell-share.mjs';
+import { appendFeedbackRecord, appendForgeTelemetry, recordResearchTelemetry } from './src/spell-feedback-store.mjs';
 import { runWorkshopRangeTrial, trialAbility } from './trial.mjs';
 import { GENERATOR_VERSION_V4 } from './src/generator.mjs';
 import { ECONOMY, spellTier, unlockedSlots } from './src/economy.mjs';
@@ -76,13 +77,21 @@ const startSalvage = !multiuser
 const portablePresetActive = !multiuser && (portableReview || (startTier === 4 && (startSalvage ?? 0) > 0));
 const emptyLibrary = process.env.ASHWOOD_EMPTY_LIBRARY === '1';
 if (!process.env.ASHWOOD_USAGE_DIR) process.env.ASHWOOD_USAGE_DIR = dirname(dbPath);
-const hub = multiuser ? new SessionHub({ directory: dirname(dbPath), startTier }) : null;
+const feedbackSalt = process.env.ASHWOOD_FEEDBACK_SALT || randomBytes(32).toString('hex');
+const emitRetention = event => { try { appendForgeTelemetry(dirname(dbPath), event); } catch { /* 留存遥测不阻塞战斗 */ } };
+const hub = multiuser ? new SessionHub({
+  directory: dirname(dbPath),
+  startTier,
+  onResearchFinish: (job, handle) => recordResearchTelemetry(dirname(dbPath), job, join(handle.dir, 'generated')),
+  onRetentionEvent: emitRetention,
+}) : null;
 const scheduler = multiuser ? null : new JobScheduler();
 const blueprintForge = multiuser ? null : new BlueprintForge(dirname(dbPath), { scheduler, outputRoot: join(dirname(dbPath), 'generated') });
-const store = multiuser ? null : new WorldStore(dbPath), game = multiuser ? null : new StreamingWorld(store, { startTier, startSalvage, emptyLibrary, blueprintForge, scheduler });
+const store = multiuser ? null : new WorldStore(dbPath), game = multiuser ? null : new StreamingWorld(store, { startTier, startSalvage, emptyLibrary, blueprintForge, scheduler, onRetentionEvent: emitRetention });
 const research = multiuser ? null : new Research(dirname(dbPath), {
   scheduler,
   outputRoot: join(dirname(dbPath), 'generated'),
+  onFinish: job => recordResearchTelemetry(dirname(dbPath), job, join(dirname(dbPath), 'generated')),
   // 重启时以同一笔 SQLite 预留的核销状态恢复任务；本地模拟任务不读写远端档案。
   isSettled: job => job.localSim ? Boolean(job.settled) : game.profile.state.researchReservations?.[job.reservationId || job.id]?.status === 'settled',
   onSettle: (job, candidate) => { if (!job.localSim) game.settleResearchSkill(job, candidate); },
@@ -156,13 +165,22 @@ function assertJsonContentType(req) {
     throw err;
   }
 }
-async function body(req) {
+async function body(req, maxBytes = 32768) {
   assertJsonContentType(req);
   const chunks=[];let size=0;
-  for await (const part of req) { size+=part.length;if(size>32768)throw new Error('请求过大');chunks.push(part); }
+  for await (const part of req) {
+    size+=part.length;
+    if(size>maxBytes){
+      const err=new Error(maxBytes<=16384?'反馈内容超过 16 KiB 上限':'请求过大');
+      err.status=413;
+      err.publicMessage=err.message;
+      throw err;
+    }
+    chunks.push(part);
+  }
   return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
 }
-const gamePosts = new Set(['create','delete-world','enter','camp','pause','input','attack','dash','research','research-resume','research-cancel','research-adopt','adopt-manual','research-dismiss','forge-blueprint','upgrade','weapon','difficulty','cast','equip','unequip','equip-chip','companion-kind','delete-skill','activate','save','station-revert','relic-choose','relic-equip','relic-set','abyss-boon','abyss-boon-reroll','overclock','spell-share','event-choice','trial-range','trial-spell','skip-trials']);
+const gamePosts = new Set(['create','delete-world','enter','camp','pause','input','attack','dash','research','research-resume','research-cancel','research-adopt','adopt-manual','research-dismiss','forge-blueprint','upgrade','weapon','difficulty','cast','equip','unequip','equip-chip','companion-kind','delete-skill','activate','save','station-revert','relic-choose','relic-equip','relic-set','abyss-boon','abyss-boon-reroll','overclock','spell-share','event-choice','trial-range','trial-spell','skip-trials','range-options','claim-captured-spell']);
 const sessionPosts = new Set(['export','revoke-export','vip']);
 const values = value => (value || '').split(/[\s,]+/).filter(Boolean);
 function hosts() {
@@ -180,6 +198,7 @@ function sessionCookie(req) {
 }
 const reviewRoutes = new Set(['/api/review', '/api/review-export']);
 const reviewLimiter = hub?.limiter ?? new IpRateLimiter();
+const feedbackLimiter = new IpRateLimiter({ limits: { feedback: 5 } });
 const campActions = new Map([
   ['equip', (game, data) => game.equip(data.id,data.slot)],
   ['unequip', (game, data) => game.unequip(data.slot)],
@@ -225,6 +244,8 @@ function validateFirstWrite(action, data) {
     case 'spell-share': return hub.guestGame().importSharedSpell(data?.code ?? data?.spell);
     case 'trial-spell': return normalizeSharedSpell(data?.spell);
     case 'event-choice': throw new Error('当前无法处理肉鸽事件');
+    case 'range-options': throw new Error('当前不在法术靶场中');
+    case 'claim-captured-spell': throw new Error('当前没有可收录的缴获法术');
     case 'trial-range': {
       if (data?.action === 'exit') return;
       const guest = hub.guestGame();
@@ -833,6 +854,7 @@ async function gameApi(req, res, url, game, research, handle = null, parsedBody,
           return respond({ ok: true, ...result, research: research.public() });
         }
         case '/api/trial-spell': {
+          const startedAt = Date.now();
           const spell = normalizeSharedSpell(data?.spell);
           const tier = Math.max(1, Number(data?.tier ?? spell.tier ?? 2));
           compileCheckAbility(spell.source);
@@ -846,9 +868,28 @@ async function gameApi(req, res, url, game, research, handle = null, parsedBody,
             duration: Math.min(8, Math.max(2.5, (spell.duration || 2) + 1)),
             restoreAt: 0.5,
           }) : { passed: false, errors: range.errors };
-          const hasEffect = range.summary.totalDamage > 0 || range.summary.heroShield > 0
-            || range.summary.heroDistanceMoved > 0.2 || (range.metrics?.totalSpawned || 0) > 0;
-          const errors = [...new Set([...(range.errors || []), ...(restore.errors || []), ...(!hasEffect && range.ok ? ['法术试演未产生有效伤害、护盾、位移或弹体'] : [])])];
+          const sum = {
+            ...(range.summary || {}),
+            maxHeroShield: range.metrics?.maxHeroShield ?? 0,
+            heroBuffsApplied: range.metrics?.heroBuffsApplied ?? range.summary?.heroBuffsApplied ?? 0,
+            heroHealed: range.metrics?.heroHealed ?? range.summary?.heroHealed ?? 0,
+            totalSpawned: range.metrics?.totalSpawned ?? 0,
+            groundImpacts: range.metrics?.groundImpacts ?? 0,
+          };
+          const hasWorldConstruct = /\btype\s*:\s*['"](?:decoy|field|buff|status)['"]/.test(spell.source || '');
+          const hasBuffEffect = (sum.heroBuffsApplied || 0) > 0 || (sum.heroHealed || 0) > 0;
+          const aimMissed = (sum.totalSpawned || 0) > 0 && (sum.totalDamage || 0) <= 0 && (sum.groundImpacts || 0) === 0
+            && (sum.heroShield || 0) <= 0 && (sum.maxHeroShield || 0) <= 0 && (sum.heroDistanceMoved || 0) <= 0.2
+            && !hasBuffEffect && !hasWorldConstruct;
+          const hasEffect = (sum.totalDamage || 0) > 0 || (sum.heroShield || 0) > 0
+            || (sum.maxHeroShield || 0) > 0 || (sum.heroDistanceMoved || 0) > 0.2
+            || (sum.groundImpacts || 0) > 0 || hasBuffEffect || hasWorldConstruct;
+          const errors = [...new Set([
+            ...(range.errors || []),
+            ...(restore.errors || []),
+            ...(aimMissed && range.ok ? ['发射的弹体未命中前方目标（总伤害 0）'] : []),
+            ...(!hasEffect && !aimMissed && range.ok ? ['法术试演未产生有效伤害、增益、护盾、位移或构筑'] : []),
+          ])];
           const ok = range.ok && restore.passed && hasEffect && errors.length === 0;
           const errorSummary = errors.join('；').slice(0, 600);
           let entry = null;
@@ -857,7 +898,28 @@ async function gameApi(req, res, url, game, research, handle = null, parsedBody,
             entry = imported.entry;
             if (data?.equipSlot && entry?.id) game.equip(entry.id, data.equipSlot);
           }
-          return respond({ ok, passed: ok, errors, errorSummary, summary: range.summary, entry, research: research.public() });
+          try {
+            appendForgeTelemetry(dirname(dbPath), {
+              event: 'forge_telemetry',
+              id: randomUUID(),
+              prompt: String(data?.prompt || spell.description || spell.name || '').slice(0, 400),
+              mode: String(data?.mode || 'trial').slice(0, 24),
+              tier,
+              forbidden: spell.forbidden === true,
+              provider: String(data?.channel || 'trial').slice(0, 24),
+              model: String(data?.model || '').slice(0, 80),
+              latencyMs: Math.max(0, Date.now() - startedAt),
+              round1Raw: typeof data?.rawSource === 'string' && data.rawSource ? data.rawSource.slice(0, 3000) : spell.source.slice(0, 3000),
+              round1Error: String(data?.round1Error || (ok ? '' : errorSummary)).slice(0, 400),
+              round2Raw: typeof data?.rawSource === 'string' && data.rawSource && data.rawSource !== spell.source ? spell.source.slice(0, 3000) : '',
+              finalSource: spell.source.slice(0, 3000),
+              healKind: data?.healKind ? String(data.healKind).slice(0, 40) : null,
+              passed: ok,
+              trialSummary: sum,
+              spellId: entry?.id || null,
+            });
+          } catch { /* 遥测异常不阻塞试演 */ }
+          return respond({ ok, passed: ok, errors, errorSummary, summary: sum, entry, research: research.public() });
         }
         case '/api/event-choice': {
           const result = game.chooseMissionEvent(data?.choiceId, { eventId: data?.eventId, runId: data?.runId });
@@ -873,6 +935,14 @@ async function gameApi(req, res, url, game, research, handle = null, parsedBody,
           const target = data?.mode === 'equipped' ? { mode: 'equipped' } : (skillId ?? data?.spell);
           const result = game.enterTrialRange(target);
           return respond({ ok: true, ...result, location: 'world', research: research.public() });
+        }
+        case '/api/range-options': {
+          const result = game.setRangeOptions(data);
+          return respond({ ok: true, ...result, research: research.public() });
+        }
+        case '/api/claim-captured-spell': {
+          const result = game.claimCapturedSpell(data);
+          return respond({ ok: true, ...result, research: research.public() });
         }
         case '/api/station-revert': {
           if (!game.runtime) throw new Error('尚未进入世界');
@@ -898,10 +968,12 @@ export const SIM_SRC_ALLOWLIST = new Set([
   'biome-ecology.mjs',
   'caster.mjs',
   'chunk-key.mjs',
+  'codex-enemy-pool.mjs',
   'companions.mjs',
   'content-guard.mjs',
   'crypto-compat.mjs',
   'economy.mjs',
+  'encounter-director.mjs',
   'encounters.mjs',
   'enemy-primitives.mjs',
   'entity-kinds.mjs',
@@ -935,6 +1007,7 @@ export const SIM_SRC_ALLOWLIST = new Set([
   'sim-hooks.mjs',
   'snapshot-encoder.mjs',
   'space.mjs',
+  'spell-feedback.mjs',
   'spell-ops.mjs',
   'spell-share.mjs',
   'spell-state.mjs',
@@ -1024,7 +1097,7 @@ function serveBytes(req, res, filename, bytes, cacheControl = 'no-cache') {
 /** 静态页面及共享模块直接读盘，无须打开或驱逐游戏会话。 */
 async function serveStatic(req, res, url) {
   let filename;
-  if (['generator.mjs','space.mjs','structures.mjs','economy.mjs','movement.mjs','entity-kinds.mjs','pieces.mjs','ruin-dag.mjs','field-sites.mjs','spell-share.mjs','content-guard.mjs','toy-spell-prompt.mjs','offline-spell-compiler.mjs','hero-buffs.mjs'].some(f=>url.pathname==='/shared/'+f)) filename=join(root,'src',url.pathname.split('/').at(-1));
+  if (['generator.mjs','space.mjs','structures.mjs','economy.mjs','movement.mjs','entity-kinds.mjs','pieces.mjs','ruin-dag.mjs','field-sites.mjs','spell-share.mjs','spell-feedback.mjs','content-guard.mjs','toy-spell-prompt.mjs','offline-spell-compiler.mjs','hero-buffs.mjs','codex-enemy-pool.mjs','encounter-director.mjs'].some(f=>url.pathname==='/shared/'+f)) filename=join(root,'src',url.pathname.split('/').at(-1));
   else if(url.pathname==='/public/monster-catalog.mjs') filename=join(root,'public','monster-catalog.mjs');
   else {
     let relative;
@@ -1093,6 +1166,13 @@ export const server = createServer(async (req, res) => {
       ? { app: 'greywood-layers', ok: true, port, multiuser: true, activeSessions: hub.activeSessions, maxActive: hub.maxActive }
       : { app: 'greywood-layers', ok: true, port, multiuser: false, saveFingerprint });
     if (req.method === 'POST' && url.pathname.startsWith('/api/')) assertJsonContentType(req);
+    if (url.pathname === '/api/spell-feedback' && req.method === 'POST') {
+      const data = await body(req, 16384);
+      const clientIp = (hub?.limiter ?? feedbackLimiter).ip(req);
+      feedbackLimiter.check(clientIp, 'feedback');
+      const saved = appendFeedbackRecord(dirname(dbPath), data, { ip: clientIp, salt: feedbackSalt });
+      return json(res, 200, { ok: true, id: saved.id });
+    }
     if (url.pathname === '/api/byok-probe' && req.method === 'POST') {
       if (hub) {
         hub.limiter.check(hub.limiter.ip(req), 'ai');
@@ -1143,7 +1223,7 @@ export const server = createServer(async (req, res) => {
       }
       if (url.pathname === '/api/session/vip' && req.method === 'POST') hub.limiter.check(ip, 'vip');
       const action = url.pathname.slice(5);
-      const write = req.method === 'POST' && (gamePosts.has(action) && !['input','attack','dash','cast','save'].includes(action) && !(action === 'trial-range' && data?.action === 'exit') && !researchRoutes.has(url.pathname) || sessionPosts.has(url.pathname.slice('/api/session/'.length)));
+      const write = req.method === 'POST' && (gamePosts.has(action) && !['input','attack','dash','cast','save','range-options'].includes(action) && !(action === 'trial-range' && data?.action === 'exit') && !researchRoutes.has(url.pathname) || sessionPosts.has(url.pathname.slice('/api/session/'.length)));
       const pageSession = req.headers['x-ashwood-session'] ?? url.searchParams.get('sessionId');
       let forgeAdmitted = false;
       const deferredResearch = !key && req.method === 'POST' && researchRoutes.has(url.pathname);

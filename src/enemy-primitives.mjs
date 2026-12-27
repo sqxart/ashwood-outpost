@@ -10,8 +10,11 @@ export const PRIMITIVE_DERIVATIVES = Object.freeze(['none', 'split', 'pull', 'sl
 const counters = { fire: 'ice', ice: 'fire', lightning: 'plant', plant: 'lightning', wind: 'shadow', shadow: 'wind', space: 'space' };
 const elements = { fire: '烈焰', wind: '狂风', lightning: '雷霆', ice: '寒霜', plant: '荆棘', space: '虚空', shadow: '暗影' };
 const forms = { bolt: '弹丸', burst: '爆发', beam: '束流', field: '领域' };
+const triggerLabels = { timer: '周期释放', onHit: '受击反制', halfHp: '半血触发', onDeath: '亡语释放' };
+const derivativeLabels = { none: '', split: '（分裂）', pull: '（牵引）', slow: '（冰缓）', shield: '（护盾）' };
+export const NATIVE_TELEGRAPH_DELAY = .65;
 
-export function synthesizeEnemyPrimitive({ seed, entityId, telemetry, element } = {}) {
+export function synthesizeEnemyPrimitive({ seed, entityId, telemetry, element, telegraph = 0 } = {}) {
   const roll = salt => hash(seedNumber(seed), seedNumber(entityId), 0, salt);
   const pick = (values, salt) => values[Math.floor(roll(salt) * values.length)];
   const dominant = PRIMITIVE_ELEMENTS.reduce((best, candidate) =>
@@ -21,12 +24,16 @@ export function synthesizeEnemyPrimitive({ seed, entityId, telemetry, element } 
   const derivative = pick(PRIMITIVE_DERIVATIVES, 104);
   const affinity = PRIMITIVE_ELEMENTS.includes(element) ? element : counters[dominant] ?? pick(PRIMITIVE_ELEMENTS, 103);
   const key = `${trigger}:${form}:${affinity}:${derivative}`;
+  const label = elements[affinity] + forms[form];
+  const desc = `${triggerLabels[trigger]}${label}${derivativeLabels[derivative]}`;
   return {
     id: `native-${seedNumber(JSON.stringify([seed, entityId, key]))}`, key,
+    label, desc,
     trigger, form, element: affinity, derivative,
     interval: (45 + Math.floor(roll(105) * 16)) / 10,
     damage: 7 + Math.floor(roll(106) * 5),
     radius: (19 + Math.floor(roll(107) * 8)) / 10,
+    ...(telegraph > 0 ? { telegraph } : {}),
   };
 }
 
@@ -128,4 +135,29 @@ export function executeEnemyPrimitive(w, e, target, spec) {
     ally.wardShield = Math.max(ally.wardShield || 0, 14);
     ally.wardShieldUntil = w.time + 3;
   }
+}
+
+/** 为遭遇导演签发的原生魔法先铺设 0.65 秒预警圈，到点再沿锁定位置结算。 */
+export function queueEnemyPrimitiveTelegraph(w, e, target, spec, delay = NATIVE_TELEGRAPH_DELAY) {
+  const at = position(target);
+  const label = spec.label || (elements[spec.element] + forms[spec.form]);
+  const wait = Number.isFinite(delay) && delay > 0 ? delay : NATIVE_TELEGRAPH_DELAY;
+  enemyEffect(w, 'telegraph', spec.form === 'beam' ? position(e) : at, spec.radius || 2, spec.element, wait, {
+    label,
+    ...(spec.form === 'beam' ? { angle: Math.atan2(at.y - e.y, at.x - e.x) } : {}),
+  });
+  (e.primitiveCasts ??= []).push({ at, spec, releaseAt: w.time + wait });
+}
+
+/** 结算已到期的原生魔法预警；实体死亡时丢弃未释放的读条。 */
+export function stepQueuedEnemyPrimitives(w, e) {
+  if (!e.primitiveCasts?.length) return;
+  if (e.hp <= 0) { e.primitiveCasts = []; return; }
+  const remaining = [];
+  for (const cast of e.primitiveCasts) {
+    if (w.time >= cast.releaseAt) executeEnemyPrimitive(w, e, cast.at, cast.spec);
+    else remaining.push(cast);
+  }
+  if (remaining.length) e.primitiveCasts = remaining;
+  else delete e.primitiveCasts;
 }

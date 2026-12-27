@@ -4,8 +4,8 @@
  */
 
 export const DIFFICULTIES = Object.freeze({
-  standard: {id:'standard',label:'标准探索',desc:'均衡的灰林探索强度与标准战利品产出；深渊无尽沿用轻松成长节奏',hpMult:1,dmgMult:1,speedMult:1,cooldownMult:1,affixBonusChance:0,extraMinAffix:0,rewardMult:1},
-  hazard: {id:'hazard',label:'险境突变',desc:'敌军体魄 +35%、进攻加快，部分精锐携带双源系魔法组合；奖励 +30%。深渊开启轻度均衡重构、百分比护盾与首领锁血韧性',hpMult:1.35,dmgMult:1.25,speedMult:1.12,cooldownMult:.88,affixBonusChance:.35,extraMinAffix:0,rewardMult:1.3},
+  standard: {id:'standard',label:'轻松漫游',desc:'均衡的灰林探索强度与标准战利品产出；深渊无尽沿用轻松成长节奏',hpMult:1,dmgMult:1,speedMult:1,cooldownMult:1,affixBonusChance:.28,extraMinAffix:0,rewardMult:1},
+  hazard: {id:'hazard',label:'险境突变（默认）',desc:'敌军体魄 +35%、进攻加快，部分精锐携带双源系魔法组合；奖励 +30%。深渊开启轻度均衡重构、百分比护盾与首领锁血韧性',hpMult:1.35,dmgMult:1.25,speedMult:1.12,cooldownMult:.88,affixBonusChance:.48,extraMinAffix:0,rewardMult:1.3},
   cataclysm: {id:'cataclysm',label:'灰林灾变',desc:'敌军体魄 +75%、伤害 +50%，常规战斗密集涌现源系魔法组合；奖励 +65%。深渊强化增伤/范围软上限、深层指数成长与首领高压转阶段',hpMult:1.75,dmgMult:1.5,speedMult:1.2,cooldownMult:.78,affixBonusChance:.7,extraMinAffix:1,rewardMult:1.65},
   abyss: {id:'abyss',label:'深渊绝境',desc:'敌军体魄 +125%、伤害 +80%，几乎全员搭载双系复合魔法；奖励 ×2.1。深渊完全体难度：严格软上限、高额深层成长、高频再生盾与高韧性三阶段首领',hpMult:2.25,dmgMult:1.8,speedMult:1.28,cooldownMult:.68,affixBonusChance:1,extraMinAffix:2,rewardMult:2.1},
 });
@@ -136,6 +136,14 @@ export const INSPIRATION_TAGS = [
   { id: 'lob', label: '高台抛射', prompt: '向目标点发射带重力抛物线的火弹，落地命中地面时触发范围爆发。' },
   { id: 'decoy', label: '诱饵石像', prompt: '在目标位置召唤具生命值与实体阻挡的诱饵图腾，吸引周围敌人仇恨并从图腾锚点协同释放反击。' },
   { id: 'gust', label: '吹散孢雾', prompt: '发射高速贯穿风刃并伴随定向推风，清理路径上的障碍与敌群。' },
+  { id: 'charm', label: '魅惑内斗', prompt: '对前方敌人施加魅惑咒印，使其短暂倒戈攻击同伴。' },
+  { id: 'volatile', label: '尸爆传染', prompt: '对敌人施加亡语尸爆与瘟疫印记，倒下时炸伤并传染周围敌军。' },
+  { id: 'buff-echo', label: '双重施法', prompt: '为自身施加双重施法增益，施放后自动触发延迟回响再次施法。' },
+  { id: 'buff-chrono', label: '子弹时间', prompt: '为自身开启子弹时间增益，短暂放缓敌军行动与弹幕速度。' },
+  { id: 'buff-stack', label: '击杀叠层', prompt: '为自身施加噬魂叠层增益，本局每次击杀敌人可逐步提升法术伤害。' },
+  { id: 'buff-rewind', label: '时光回溯', prompt: '为自身记录时光锚点，到期或濒死时自动回溯位置并恢复状态。' },
+  { id: 'buff-clone', label: '镜像残影', prompt: '为自身唤出镜像残影增益，施放进攻法术时残影同步协作发射。' },
+  { id: 'buff-levitate', label: '浮空御风', prompt: '为自身施加浮空御风增益，短时间内免疫减速与定身并提升机动性。' },
 ];
 
 /** 三步造法罗盘；hint 仅用于界面边界提示，prompt 用于填入输入框表达纯粹战术意图。 */

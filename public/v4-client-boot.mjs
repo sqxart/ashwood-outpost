@@ -1,7 +1,7 @@
 import { resolveSimMode } from './local-sim-transport.mjs';
 import { combatScope } from './snapshot.mjs';
 import { createAudioSystem } from './audio.mjs';
-import { createHudLayout } from './hud-layout.mjs';
+import { collectVisibleControlRects, computeAutoDodgeTop, createHudLayout, isAnyModalVisible, resolveTopNoticeSlot } from './hud-layout.mjs';
 import { createHpBarsOverlay } from './hud-hp-bars.mjs';
 import { createMinimapOverlay } from './hud-minimap.mjs';
 import { createTrialGuide } from './trial-guide.mjs';
@@ -11,6 +11,7 @@ import { createWorkshopPreview } from './workshop-preview.mjs';
 import { showWorkshopToast } from './workshop-ui.mjs';
 import { BOSS_CATALOG } from './monster-catalog.mjs';
 import { mountEndgameHud } from './hud-endgame-v45.mjs';
+import { findSmartTarget } from './mobile-controls.mjs';
 const { swordStrikeShape, WEAPONS: SHARED_WEAPONS } = await import(import.meta.url.startsWith('file:') ? '../src/economy.mjs' : '/shared/economy.mjs');
 const { predictHeldMelee, enableHeldMelee } = await import(import.meta.url.startsWith('file:') ? '../src/movement.mjs' : '/shared/movement.mjs');
 const { sameSurface, trace } = await import(import.meta.url.startsWith('file:') ? '../src/space.mjs' : '/shared/space.mjs');
@@ -626,7 +627,7 @@ export function mountV4Client({
     }
   }
 
-  function castBorrowed(overcharged = false) {
+  function castBorrowed(overcharged = false, { fromButton = false } = {}) {
     const snap = currentSnapshot ?? getState?.();
     if (!snap || snap.location !== 'world' || !snap.world || snap.world.paused || snap.world.tacticalPaused || blocksCombat() || snap.combat?.defeated) return;
     const borrowed = snap.combat?.player?.borrowed;
@@ -636,7 +637,11 @@ export function mountV4Client({
         : '尚未借用制式秘典，请先靠近试炼石碑按 F 借用。');
       return;
     }
-    const target = resolveWorldAimTarget(snap);
+    const overHud = pointerPos && doc?.elementFromPoint?.(pointerPos.x, pointerPos.y)
+      ?.closest?.('#borrowedSkillButton, #magicBar, #steleBorrowBanner, #trialGuideBar');
+    const target = fromButton || overHud
+      ? findSmartTarget(snap, snap.world, { maxRange: 15, includeMechanisms: true })
+      : resolveWorldAimTarget(snap);
     tryPredictLocalCast('borrowed', overcharged);
     void perform('cast', { slot: 'borrowed', target, overcharged });
   }
@@ -644,7 +649,7 @@ export function mountV4Client({
   const guide = createTrialGuide({
     doc, onAdoptManual: id => perform('adopt-manual', { manualId: id }),
     onTone: kind => audio.playUiTone(kind),
-    onCastBorrowed: overcharged => castBorrowed(overcharged),
+    onCastBorrowed: overcharged => castBorrowed(overcharged, { fromButton: true }),
     onReturnHub: () => { clearInput?.(); void perform('camp'); },
     onTrialCleared: msg => showEvent?.(msg),
   });
@@ -669,39 +674,268 @@ export function mountV4Client({
   bossBar.append(bossHeading, meter, ward, stagger);
   const rangeBanner = panel('v45RangeBanner', top);
   rangeBanner.hidden = true;
+  const rangeHead = make('div', 'v4-range-head');
   const rangeBannerText = make('span', 'v4-range-banner-text');
+  const rangeDps = make('span', 'v4-range-dps', '单次 0 · 总计 0 · 0/秒');
+  rangeDps.id = 'v45RangeDps';
+  rangeDps.setAttribute('aria-live', 'polite');
+  const rangeResetBtn = button('清零', () => {
+    void perform('range-options', { resetStats: true });
+  });
+  rangeResetBtn.id = 'v45RangeResetBtn';
+  rangeResetBtn.className = 'v4-range-pill';
   const rangeExitBtn = button('退出靶场返回据点 [M]', () => {
     clearInput?.();
     void perform('trial-range', { action: 'exit' });
   });
   rangeExitBtn.id = 'v45RangeExitBtn';
   rangeExitBtn.className = 'v4-primary';
-  rangeBanner.append(rangeBannerText, rangeExitBtn);
+  rangeHead.append(rangeBannerText, rangeDps, rangeResetBtn, rangeExitBtn);
+
+  const rangeControls = make('div', 'v4-range-controls');
+  const rangeManaBtn = button('无限魔力·0.5s', () => {
+    const cur = currentSnapshot?.mission?.rangeOptions?.manaMode === 'real' ? 'real' : 'infinite';
+    void perform('range-options', { manaMode: cur === 'infinite' ? 'real' : 'infinite' });
+  });
+  rangeManaBtn.id = 'v45RangeManaBtn';
+  rangeManaBtn.className = 'v4-range-pill is-mana';
+  const rangeImmortalBtn = button('锁血不死', () => {
+    const cur = currentSnapshot?.mission?.rangeOptions?.immortal !== false;
+    void perform('range-options', { immortal: !cur });
+  });
+  rangeImmortalBtn.id = 'v45RangeImmortalBtn';
+  rangeImmortalBtn.className = 'v4-range-pill';
+  rangeImmortalBtn.setAttribute('aria-pressed', 'true');
+  const RANGE_PRESET_ITEMS = [
+    ['static', '标准桩', '标准'],
+    ['caster', '弹幕施法桩', '弹幕'],
+    ['shield', '塔盾折光桩', '塔盾'],
+    ['blink', '闪现风筝桩', '闪现'],
+  ];
+  const rangePresetBtns = RANGE_PRESET_ITEMS.map(([preset, fullLabel, shortLabel]) => {
+    const btn = button(fullLabel, () => {
+      void perform('range-options', { dummyPreset: preset });
+    });
+    btn.className = 'v4-range-pill';
+    btn.dataset.rangePreset = preset;
+    btn.dataset.fullLabel = fullLabel;
+    btn.dataset.shortLabel = shortLabel;
+    return btn;
+  });
+  const rangeResetDummiesBtn = button('复位', () => {
+    void perform('range-options', { resetDummies: true });
+  });
+  rangeResetDummiesBtn.id = 'v45RangeResetDummiesBtn';
+  rangeResetDummiesBtn.className = 'v4-range-pill';
+  rangeControls.append(rangeManaBtn, rangeImmortalBtn, ...rangePresetBtns, rangeResetDummiesBtn);
+  rangeBanner.append(rangeHead, rangeControls);
+
+  const ambushBanner = panel('v45AmbushBanner', top, 'v4-ambush-banner');
+  ambushBanner.hidden = true;
+  ambushBanner.setAttribute('role', 'alert');
+  const ambushBody = make('div', 'v4-notice-body');
+  const ambushTitle = make('strong', 'v4-ambush-title');
+  const ambushSubtitle = make('span', 'v4-ambush-sub');
+  ambushBody.append(ambushTitle, ambushSubtitle);
+  let dismissedAmbushId = null;
+  const ambushCloseBtn = button('×', () => {
+    dismissedAmbushId = currentSnapshot?.combat?.ambushBanner?.id ?? '__closed__';
+    encounterNoticeKey = '';
+    if (currentSnapshot) syncEncounterNotices(currentSnapshot);
+    else ambushBanner.hidden = true;
+  });
+  ambushCloseBtn.className = 'v4-notice-close';
+  ambushCloseBtn.setAttribute('aria-label', '关闭奇袭提示');
+  ambushBanner.append(ambushBody, ambushCloseBtn);
+
+  const heavyHitTip = panel('v45HeavyHitTip', top, 'v4-heavy-tip');
+  heavyHitTip.hidden = true;
+  const heavyTipBody = make('div', 'v4-notice-body');
+  const heavyTipHead = make('strong', 'v4-heavy-title');
+  const heavyTipText = make('span', 'v4-heavy-sub');
+  heavyTipBody.append(heavyTipHead, heavyTipText);
+  let dismissedHeavyTipKey = '';
+  const heavyTipCloseBtn = button('×', () => {
+    const tip = currentSnapshot?.combat?.heavyHitTip;
+    dismissedHeavyTipKey = tip ? `${tip.at ?? ''}:${tip.attackerName ?? ''}:${tip.spellName ?? ''}` : '__closed__';
+    encounterNoticeKey = '';
+    if (currentSnapshot) syncEncounterNotices(currentSnapshot);
+    else heavyHitTip.hidden = true;
+  });
+  heavyTipCloseBtn.className = 'v4-notice-close';
+  heavyTipCloseBtn.setAttribute('aria-label', '关闭反制提示');
+  heavyHitTip.append(heavyTipBody, heavyTipCloseBtn);
+
+  const capturedOfferBar = panel('v45CapturedSpellOffer', top, 'v4-captured-offer');
+  capturedOfferBar.hidden = true;
+  const capturedBody = make('div', 'v4-notice-body');
+  const capturedTitle = make('strong', 'v4-captured-title');
+  const capturedSub = make('span', 'v4-captured-sub');
+  capturedBody.append(capturedTitle, capturedSub);
+  let dismissedOfferId = null;
+  let claimingOfferId = null;
+  const capturedClaimBtn = button('一键收录', () => {
+    const offer = currentSnapshot?.combat?.capturedSpellOffer;
+    if (!offer || offer.claimable === false || claimingOfferId === offer.id) return;
+    claimingOfferId = offer.id;
+    capturedClaimBtn.disabled = true;
+    void perform('claim-captured-spell', { id: offer.id }).then(ok => {
+      if (ok) {
+        dismissedOfferId = offer.id;
+        encounterNoticeKey = '';
+        if (currentSnapshot) syncEncounterNotices(currentSnapshot);
+        else capturedOfferBar.hidden = true;
+        showWorkshopToast?.(`已收录缴获法术「${offer.name}」，可前往工坊修订或融合`, 'ok');
+      }
+    }).finally(() => {
+      claimingOfferId = null;
+      capturedClaimBtn.disabled = false;
+    });
+  });
+  capturedClaimBtn.id = 'v45ClaimCapturedBtn';
+  capturedClaimBtn.className = 'v4-primary';
+  const capturedCloseBtn = button('×', () => {
+    dismissedOfferId = currentSnapshot?.combat?.capturedSpellOffer?.id ?? '__closed__';
+    encounterNoticeKey = '';
+    if (currentSnapshot) syncEncounterNotices(currentSnapshot);
+    else capturedOfferBar.hidden = true;
+  });
+  capturedCloseBtn.className = 'v4-notice-close';
+  capturedCloseBtn.setAttribute('aria-label', '忽略缴获法术');
+  capturedOfferBar.append(capturedBody, capturedClaimBtn, capturedCloseBtn);
+
   for (const id of ['trialGuideBar', 'steleBorrowBanner']) {
     const node = get(id);
     if (node) top.append(node);
   }
   let rangeBannerKey = '';
+  let encounterNoticeKey = '';
+  let lastCapturedDodgePx = 0;
+  function positionTouchCapturedOffer() {
+    if (typeof capturedOfferBar.style?.setProperty !== 'function') return;
+    const vw = win?.innerWidth ?? 0;
+    const vh = win?.innerHeight ?? 0;
+    const portraitTouch = doc?.documentElement?.dataset?.touchMode === '1' && vw > 0 && vw <= vh;
+    if (capturedOfferBar.hidden || !portraitTouch) {
+      if (lastCapturedDodgePx !== 0) {
+        lastCapturedDodgePx = 0;
+        capturedOfferBar.style.setProperty('--captured-offer-dodge', '0px');
+      }
+      return;
+    }
+    const rect = capturedOfferBar.getBoundingClientRect?.();
+    if (!rect || !(rect.width > 1) || !(rect.height > 1)) return;
+    const controlRects = collectVisibleControlRects(doc, { exclude: capturedOfferBar });
+    const baseTop = Math.max(8, rect.top - lastCapturedDodgePx);
+    const nextTop = computeAutoDodgeTop({
+      top: baseTop,
+      left: rect.left,
+      width: rect.width,
+      height: rect.height,
+      controlRects,
+      gap: 6,
+      minTop: 8,
+      maxTop: vh - 8,
+    });
+    const shift = Math.max(0, Math.round(nextTop - baseTop));
+    if (shift !== lastCapturedDodgePx) {
+      lastCapturedDodgePx = shift;
+      capturedOfferBar.style.setProperty('--captured-offer-dodge', `${shift}px`);
+    }
+  }
   function syncRangeBanner(snapshot) {
     const active = snapshot.location === 'world' && snapshot.mission?.kind === 'range';
     const mode = snapshot.mission?.trialRangeMode || 'single';
     const spellName = String(snapshot.mission?.trialSpellName || '');
     const touchHint = doc?.documentElement?.dataset?.touchMode === '1';
-    const key = active ? `${mode}:${spellName}:${touchHint ? 1 : 0}` : '';
+    const manaMode = snapshot.mission?.rangeOptions?.manaMode === 'real' ? 'real' : 'infinite';
+    const immortal = snapshot.mission?.rangeOptions?.immortal !== false;
+    const dummyPreset = snapshot.mission?.rangeOptions?.dummyPreset || 'static';
+    const rs = snapshot.mission?.rangeStats;
+    const lastDmg = Math.round(Number(rs?.lastCastDmg) || 0);
+    const totalDmg = Math.round(Number(rs?.totalDmg) || 0);
+    const dps = Math.round(Number(rs?.dps) || 0);
+    const key = active ? `${mode}:${spellName}:${touchHint ? 1 : 0}:${manaMode}:${immortal ? 1 : 0}:${dummyPreset}:${lastDmg}:${totalDmg}:${dps}` : '';
     if (key === rangeBannerKey && rangeBanner.hidden === !active) return;
     rangeBannerKey = key;
     rangeBanner.hidden = !active;
     if (active) {
-      rangeExitBtn.textContent = touchHint ? '退出靶场' : '退出靶场返回据点 [M]';
+      rangeExitBtn.textContent = touchHint ? '退出' : '退出靶场 [M]';
       const hintText = mode === 'equipped' && (snapshot.mission?.trialSpellCount || 0) > 1
-        ? (touchHint
-          ? `靶场已带入${spellName || '当前配装'} · 点右下施放`
-          : `法术靶场 · 已带入${spellName || '当前配装'} · 按对应槽位键或点击左下技能槽施放`)
-        : (touchHint
-          ? `靶场试用「${spellName || '法术'}」· 点右下施放`
-          : `法术靶场 · 正在试用 [Q]「${spellName || '法术'}」 · 按 Q 或点击左下 Q 槽施放`);
+        ? (touchHint ? `试法 · ${spellName || '配装'}` : `试法庭院 · ${spellName || '当前配装'}`)
+        : (touchHint ? `试法「${spellName || '法术'}」` : `试法庭院 · [Q]「${spellName || '法术'}」`);
       put(rangeBannerText, hintText);
+      put(rangeDps, touchHint ? `${lastDmg}/${totalDmg} · ${dps}/s` : `单次 ${lastDmg} · 总计 ${totalDmg} · ${dps}/秒`);
+      put(rangeManaBtn, manaMode === 'infinite' ? (touchHint ? '无限·0.5s' : '无限魔力·0.5s') : '真实魔力');
+      rangeManaBtn.setAttribute('aria-pressed', String(manaMode === 'infinite'));
+      rangeManaBtn.classList?.toggle?.('is-active', manaMode === 'infinite');
+      put(rangeImmortalBtn, immortal ? (touchHint ? '锁血' : '锁血不死') : (touchHint ? '可杀' : '可击杀'));
+      rangeImmortalBtn.setAttribute('aria-pressed', String(immortal));
+      rangeImmortalBtn.classList?.toggle?.('is-active', immortal);
+      for (const btn of rangePresetBtns) {
+        const isCurrent = btn.dataset.rangePreset === dummyPreset;
+        put(btn, touchHint ? btn.dataset.shortLabel : btn.dataset.fullLabel);
+        btn.setAttribute('aria-pressed', String(isCurrent));
+        btn.classList?.toggle?.('is-active', isCurrent);
+      }
     }
+  }
+  function isNoticeBlocked() {
+    return isAnyModalVisible(doc, Boolean(
+      isModalOpen?.() || hasOpenDialog() || isEventModalOpen()
+      || !overlay.hidden || !tierUpgradeOverlay.hidden || !buffOverlay.hidden,
+    ));
+  }
+  function syncEncounterNotices(snapshot) {
+    if (!snapshot) return;
+    const inWorld = snapshot.location === 'world';
+    const now = Number.isFinite(snapshot.time) ? snapshot.time : 0;
+    const banner = inWorld ? snapshot.combat?.ambushBanner : null;
+    const tip = inWorld ? snapshot.combat?.heavyHitTip : null;
+    const offer = inWorld ? snapshot.combat?.capturedSpellOffer : null;
+    const decision = resolveTopNoticeSlot({
+      inWorld,
+      blocked: isNoticeBlocked(),
+      now,
+      ambushBanner: banner,
+      dismissedAmbushId,
+      heavyHitTip: tip,
+      dismissedHeavyTipKey,
+      capturedSpellOffer: offer,
+      dismissedOfferId,
+      defeated: Boolean(snapshot.combat?.defeated),
+    });
+    const { offerVisible: showOffer, ambushVisible: showAmbush, tipVisible: showTip, tipKey } = decision;
+    const key = [
+      decision.slot ?? '',
+      showAmbush ? `${banner.id}:${banner.title}:${banner.subtitle}` : '',
+      showTip ? `${tipKey}:${tip.element}:${tip.counterTip}` : '',
+      showOffer ? `${offer.id}:${offer.name}:${offer.element}:${offer.sourceName}:${offer.claimable !== false ? 1 : 0}` : '',
+    ].join('|');
+    if (key === encounterNoticeKey) return;
+    encounterNoticeKey = key;
+    ambushBanner.hidden = !showAmbush;
+    if (showAmbush) {
+      put(ambushTitle, String(banner.title));
+      put(ambushSubtitle, String(banner.subtitle || ''));
+    }
+    heavyHitTip.hidden = !showTip;
+    if (showTip) {
+      const elemLabel = tip.element ? (elementLabels[tip.element] ?? tip.element) : '';
+      const heading = [tip.attackerName, tip.spellName, elemLabel].filter(Boolean).join(' · ');
+      put(heavyTipHead, heading ? `重击复盘 · ${heading}` : '重击复盘');
+      put(heavyTipText, String(tip.counterTip));
+    }
+    capturedOfferBar.hidden = !showOffer;
+    if (showOffer) {
+      const elemLabel = offer.element ? (elementLabels[offer.element] ?? offer.element) : '';
+      put(capturedTitle, `缴获法术「${offer.name}」`);
+      put(capturedSub, [elemLabel, offer.sourceName ? `来源：${offer.sourceName}` : ''].filter(Boolean).join(' · '));
+      const claimable = offer.claimable !== false;
+      capturedClaimBtn.disabled = !claimable || claimingOfferId === offer.id;
+      put(capturedClaimBtn, claimable ? '一键收录' : '暂不可收录');
+    }
+    positionTouchCapturedOffer();
   }
 
   endgameHud = mountEndgameHud({
@@ -1844,6 +2078,7 @@ export function mountV4Client({
     enableHeldMelee(snapshot.world,true);
     syncBoss(snapshot);
     syncRangeBanner(snapshot);
+    syncEncounterNotices(snapshot);
     syncArchive(snapshot);
     syncAbyssFloor(snapshot);
     syncBoons(snapshot);
@@ -2318,11 +2553,16 @@ export function mountV4Client({
     showEvent: message => queueMicrotask(() => showEvent?.(message)),
     readAxes: () => worldCanvas?.readMovementAxes?.(),
     isBlocked: () => !tierUpgradeOverlay.hidden || !overlay.hidden || !buffOverlay.hidden
+      || Boolean(currentSnapshot?.location === 'world' && currentSnapshot?.mission?.kind === 'range')
       || Boolean((isModalOpen?.() && !isWorkshopVisible?.()) || hasOpenDialog()),
   });
+  const handleTouchNoticeDodge = () => positionTouchCapturedOffer();
   const magicBar = get('magicBar');
   doc.addEventListener?.('click', handleClick);
   doc.addEventListener?.('change', handleChange);
+  doc.addEventListener?.('ashwood:touch-layout-changed', handleTouchNoticeDodge);
+  win?.addEventListener?.('resize', handleTouchNoticeDodge);
+  win?.addEventListener?.('orientationchange', handleTouchNoticeDodge);
   researchRequest?.addEventListener?.('input', handleResearchInput);
   doc.addEventListener?.('pointermove', handlePointerMove);
   doc.addEventListener?.('keydown', handleCaptureKeyDown, true);
@@ -2369,6 +2609,7 @@ export function mountV4Client({
     if (currentSnapshot?.location === 'world') {
       guide.syncSlots?.(currentSnapshot);
       hudLayout.syncSlots?.(currentSnapshot);
+      syncEncounterNotices(currentSnapshot);
       syncFocusBadge();
     }
     if (choiceKey) syncChoiceVisibility();
@@ -2424,6 +2665,9 @@ export function mountV4Client({
   skipDialog?.remove?.();
       doc.removeEventListener?.('keyup', handleKeyUp);
       doc.removeEventListener?.('visibilitychange', handleVisibilityChange);
+      doc.removeEventListener?.('ashwood:touch-layout-changed', handleTouchNoticeDodge);
+      win?.removeEventListener?.('resize', handleTouchNoticeDodge);
+      win?.removeEventListener?.('orientationchange', handleTouchNoticeDodge);
       worldCanvas?.removeEventListener?.('pointerdown', handleCanvasCapturePointerDown, true);
       worldCanvas?.removeEventListener?.('pointerdown', handleCanvasPointerDown);
       win?.removeEventListener?.('pointerup', releasePointer);
@@ -2452,7 +2696,7 @@ export function mountV4Client({
       if (raidDescription) raidDescription.textContent = originalRaidDescription;
       sessionObserver?.disconnect();
       if (sessionVipForm) sessionVipForm.hidden = vipFormWasHidden;
-      for (const node of [top, rangeBanner, archive, floorTag, tierFourNotice, overclockSection, rerollBtn, overlay, toggle, tierUpgradeOverlay, weaponGuide, companionPanel, environment]) node.remove();
+      for (const node of [top, rangeBanner, ambushBanner, heavyHitTip, capturedOfferBar, archive, floorTag, tierFourNotice, overclockSection, rerollBtn, overlay, toggle, tierUpgradeOverlay, weaponGuide, companionPanel, environment]) node.remove();
     },
   };
   scene.dispose = disposeScene;

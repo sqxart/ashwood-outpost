@@ -2,6 +2,7 @@ import { hash, seedNumber } from './generator.mjs';
 import { addProp, floor, point, soldier, wall } from './raid-rooms.mjs';
 import { placeStructure } from './structures.mjs';
 import { MONSTER_CATALOG } from '../public/monster-catalog.mjs';
+import { abyssSquadRole, decorateRoomGuards } from './encounter-director.mjs';
 
 /** 在模块四边留出环绕通道，避免旋转后阻挡入口或机关路线。 */
 function modulePlan(id, name, build) {
@@ -230,38 +231,30 @@ function shuffle(items, seed, salt) {
   return result;
 }
 
-/** 按种子与层数从骨架、主题、机关和物种四个维度生成确定性深渊房间拼装参数。 */
+/** 按种子与层数从骨架、主题、机关、物种、掩体与精英阵型维度生成确定性深渊房间拼装参数（第 1 层起全部生效）。 */
 export function abyssAssembly(seed, floorNumber, templateId) {
   const seedSalt = seedNumber(JSON.stringify([seed,floorNumber,templateId]));
   const [theme] = shuffle(Object.keys(ABYSS_THEMES),seedSalt,2);
   const count = shuffle([1,2],seedSalt,4)[0];
-  if (floorNumber >= 49) {
-    const deckSeed = seedNumber(seed), offset = floorNumber - 49;
-    // 每圈平移起点，避免固定间隔的整备层与首领层长期跳过同几张牌。
-    const draw = (items, salt, stride, cycleShift = 1) => {
-      const deck = shuffle(items, deckSeed, salt);
-      const cycle = Math.floor(offset / deck.length);
-      const start = (offset * stride + cycle * cycleShift) % deck.length;
-      return [...deck.slice(start), ...deck.slice(0, start)];
-    };
-    const [mod] = draw(ABYSS_COMBAT_MODULES, 1, 5);
-    return {
-      moduleId: mod.id, rotation: draw(rotations, 6, 3, 2)[0], theme, seedSalt,
-      mechanismIds: draw(mechanismSets, 3, 2).filter(id => id !== 'wind' || hasDeck(mod)).slice(0, count),
-      squadId: draw(speciesSquads, 5, 3)[0],
-      coverVariant: draw(Object.keys(ABYSS_COVER_VARIANTS).filter(id => id !== 'none'), 7, 2)[0],
-      formationId: draw(ABYSS_ELITE_FORMATIONS, 8, 5, 4)[0].id,
-    };
-  }
-
-  // 保持 49 层前的牌池与顺序，避免同种子旧局抽到不同房型或阵容。
-  const [mod] = shuffle(ABYSS_COMBAT_MODULES.slice(0,12),seedSalt,1);
-  const sets = shuffle(mechanismSets.slice(0,5).filter(id => id !== 'wind' || hasDeck(mod)),seedSalt,3);
-  const mechanismIds = mod.id === 'wind-tower' ? ['wind',...sets.filter(id => id !== 'wind')].slice(0,count) : sets.slice(0,count);
-  const squads = speciesSquads.slice(0,floorNumber === 1 ? 3 : 7);
-  const [squadId] = shuffle(squads,seedNumber(JSON.stringify([seedSalt,theme])),5);
-  return { moduleId: mod.id, rotation: shuffle(rotations,seedSalt,6)[0], theme, mechanismIds, squadId, seedSalt,
-    coverVariant: 'none', formationId: null };
+  const deckSeed = seedNumber(seed), offset = Math.max(0, floorNumber - 1);
+  // 每圈平移起点，避免固定间隔的整备层与首领层长期跳过同几张牌。
+  const draw = (items, salt, stride, cycleShift = 1) => {
+    const deck = shuffle(items, deckSeed, salt);
+    const cycle = Math.floor(offset / deck.length);
+    const start = (offset * stride + cycle * cycleShift) % deck.length;
+    return [...deck.slice(start), ...deck.slice(0, start)];
+  };
+  const [mod] = draw(ABYSS_COMBAT_MODULES, 1, 5);
+  const mechanismIds = draw(mechanismSets, 3, 2).filter(id => id !== 'wind' || hasDeck(mod)).slice(0, count);
+  const squads = floorNumber === 1 ? speciesSquads.slice(0, 5) : speciesSquads;
+  const squadDeck = draw(squads, 5, 3);
+  return {
+    moduleId: mod.id, rotation: draw(rotations, 6, 3, 2)[0], theme, seedSalt,
+    mechanismIds,
+    squadId: squadDeck[0],
+    coverVariant: draw(Object.keys(ABYSS_COVER_VARIANTS).filter(id => id !== 'none'), 7, 2)[0],
+    formationId: draw(ABYSS_ELITE_FORMATIONS, 8, 5, 4)[0].id,
+  };
 }
 
 const devices = {
@@ -321,6 +314,8 @@ export function composeAbyssRoom(room, index = 0) {
       elite, ...(role ? {archetype:id} : {}), ...(inFormation ? {spellAffixes:[...formation.affixes]} : {}),
     }));
   }
+  decorateRoomGuards(s.anchors, { seed: seedSalt, key: `${moduleId}:${room.floor ?? index}`,
+    roleId: abyssSquadRole(squadId).id, level: Math.max(1, room.floor ?? 1) });
   const pads = shuffle(mod.propSlots,seedSalt,8);
   const activeSets = hasDeck(mod) ? mechanismIds : mechanismIds.filter(id => id !== 'wind');
   for (const set of activeSets) for (const kind of ABYSS_MECHANISM_SETS[set]) {

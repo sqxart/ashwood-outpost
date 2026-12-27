@@ -6,7 +6,7 @@
   --touch-cut: polygon(0 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%);
   position: absolute;
   inset: 0;
-  z-index: 5;
+  z-index: 16;
   color: var(--aw-ink);
   pointer-events: none;
   touch-action: none;
@@ -650,14 +650,27 @@ html[data-touch-mode="1"] .world-hud .location-panel {
 html[data-touch-mode="1"] .world-hud .location-panel .floor-line { flex-wrap: nowrap; gap: 4px; }
 html[data-touch-mode="1"] .world-hud .location-panel .floor-line :is(b, span) { font-size: 11px; white-space: nowrap; }
 html[data-touch-mode="1"] .world-hud .location-panel #placeName { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-html[data-touch-mode="1"] .world-hud .location-panel :is(h1, p, small, .coordinates, .mission-box, .difficulty-badge, #v4LocationDetailToggle, #encounterHud) { display: none; }
+html[data-touch-mode="1"] .world-hud .location-panel :is(h1, p, small, .coordinates, .mission-box, .difficulty-badge, #v4LocationDetailToggle, #encounterHud, #simModeStatus) { display: none; }
 html[data-touch-mode="1"] .world-hud .map-panel {
   top: var(--hud-map-top);
   right: 8px;
   width: var(--hud-map-width);
   padding: 5px 4px 4px;
 }
-html[data-touch-mode="1"] .world-hud .map-panel .map-heading { margin-bottom: 2px; font-size: 9px; }
+html[data-touch-mode="1"] .world-hud .map-panel .map-heading {
+  margin-bottom: 2px;
+  font-size: 9px;
+  max-width: 100%;
+  overflow: hidden;
+}
+html[data-touch-mode="1"] .world-hud .map-panel .map-heading > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-touch-mode="1"] .world-hud .map-panel .map-heading > span:last-child {
+  flex: 0 0 auto;
+}
 html[data-touch-mode="1"] .world-hud .map-panel #minimap { width: 100%; height: auto; aspect-ratio: 1; }
 html[data-touch-mode="1"] .world-hud .map-panel > p,
 html[data-touch-mode="1"] .world-hud .map-panel #inspectToggleButton { display: none; }
@@ -973,7 +986,11 @@ html[data-touch-mode="1"] #v4QuickBar .v4-mobile-menu-toggle {
   min-inline-size: 34px !important;
   font-weight: 800;
 }
-html[data-touch-mode="1"] #v4QuickBar.is-menu-collapsed > :is(#v4MinimalToggle, #v4QuickWorkshop, #v4QuickHelp, #v4QuickLayout, #v4QuickSkipTrials, #toyQuickFullscreenBtn) {
+html[data-touch-mode="1"] #v4QuickBar > #v4MobileMenuToggle { order: 0; }
+html[data-touch-mode="1"] #v4QuickBar > #v4QuickCamp { order: 1; }
+html[data-touch-mode="1"] #v4QuickBar > #v4MinimalToggle { order: 2; }
+html[data-touch-mode="1"] #v4QuickBar > :not(#v4MobileMenuToggle):not(#v4QuickCamp):not(#v4MinimalToggle) { order: 3; }
+html[data-touch-mode="1"] #v4QuickBar.is-menu-collapsed > :is(#v4QuickWorkshop, #v4QuickHelp, #v4QuickLayout, #v4QuickSkipTrials, #toyQuickFullscreenBtn) {
   display: none !important;
 }
 html[data-touch-mode="1"] #v4QuickBar.is-menu-expanded {
@@ -1010,9 +1027,14 @@ html[data-touch-mode="1"] .location-panel { top: 36px; }
     max-width: calc(100% - var(--hud-map-width, 82px) - 12px);
   }
   html[data-touch-mode="1"] .world-hud .location-panel {
-    top: 34px;
+    top: 32px;
     left: 6px;
-    padding: 2px 6px;
+    padding: 1px 6px;
+    border-top-width: 3px;
+    line-height: 1.25;
+  }
+  html[data-touch-mode="1"] .world-hud .location-panel .floor-line {
+    line-height: 1.3;
   }
   html[data-touch-mode="1"] .v4-combat-dock {
     top: 56px;
@@ -1184,40 +1206,90 @@ html[data-touch-mode="1"] .v4-trial-clear button {
 }
 
 html[data-touch-mode="1"] #v45RangeBanner {
-  padding: 3px 6px;
-  gap: 6px;
-  font-size: 11px;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 4px 6px;
+  gap: 4px;
+  font-size: 10px;
   line-height: 1.2;
+}
+html[data-touch-mode="1"] #v45RangeBanner .v4-range-head {
   flex-wrap: nowrap;
+  gap: 4px;
+  min-width: 0;
 }
 html[data-touch-mode="1"] #v45RangeBanner .v4-range-banner-text {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 10px;
+}
+html[data-touch-mode="1"] #v45RangeBanner .v4-range-dps {
+  padding: 1px 5px;
+  margin-right: 3px;
+  font-size: 10px;
+  flex-shrink: 0;
+}
+html[data-touch-mode="1"] #v45RangeBanner .v4-range-controls {
+  flex-wrap: wrap;
+  gap: 3px 4px;
 }
 html[data-touch-mode="1"] #v45RangeBanner button {
-  min-block-size: 24px !important;
+  min-block-size: 22px !important;
   min-inline-size: 0 !important;
-  padding: 2px 7px !important;
-  font-size: 11px !important;
+  padding: 1px 6px !important;
+  font-size: 10px !important;
   white-space: nowrap;
 }
+html[data-touch-mode="1"] #v45AmbushBanner,
+html[data-touch-mode="1"] #v45HeavyHitTip,
+html[data-touch-mode="1"] #v45CapturedSpellOffer {
+  padding: 4px 7px;
+  gap: 5px;
+  font-size: 11px;
+}
+html[data-touch-mode="1"] #v45AmbushBanner,
+html[data-touch-mode="1"] #v45HeavyHitTip,
+html[data-touch-mode="1"] #event,
+html[data-touch-mode="1"] :is(#v45AmbushBanner, #v45HeavyHitTip) button {
+  pointer-events: none;
+}
+html[data-touch-mode="1"] #v45AmbushBanner .v4-notice-close,
+html[data-touch-mode="1"] #v45HeavyHitTip .v4-notice-close,
+html[data-touch-mode="1"] #v45CapturedSpellOffer .v4-notice-close {
+  min-block-size: 22px !important;
+  min-inline-size: 22px !important;
+  padding: 0 !important;
+}
+html[data-touch-mode="1"] #abyssBuffOverlay { z-index: 21; }
+html[data-touch-mode="1"] #abyssBoonOverlay { z-index: 22; }
+html[data-touch-mode="1"] #v45EndgameHud:has(.v45-eg-event:not([hidden])),
+html[data-touch-mode="1"] #worldHud #v45EndgameHud .v45-eg-event { z-index: 23; }
 @media (orientation: portrait) {
+  html[data-touch-mode="1"] #v45CapturedSpellOffer:not([hidden]) {
+    margin-top: var(--captured-offer-dodge, 0px);
+  }
   html[data-touch-mode="1"] #worldHud:has(#v45RangeBanner:not([hidden])) .v4-world-top {
-    top: 96px;
-    width: calc(100% - var(--hud-map-width, 82px) - 18px);
+    top: 138px;
+    left: 8px;
+    width: calc(100% - 16px);
+    max-height: none;
+    transform: none;
+  }
+  html[data-touch-mode="1"] body.in-world:has(#v45RangeBanner:not([hidden])) #mobileControlsRoot #mobilePauseBtn:not(.is-custom-pos) {
+    top: 202px;
   }
 }
 @media (orientation: landscape) and (max-height: 520px) {
   html[data-touch-mode="1"] #worldHud:has(#v45RangeBanner:not([hidden])) .v4-world-top {
-    width: min(440px, calc(100% - 220px));
+    width: min(500px, calc(100% - 220px));
     top: 2px;
   }
   html[data-touch-mode="1"] #v45RangeBanner {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
+    flex-direction: column;
+    align-items: stretch;
   }
 }
 
@@ -1348,6 +1420,9 @@ html:is([data-touch-mode="1"], [data-toy-mode="1"]) :is(
   .v45-library-toolbar button,
   .spell-share-ops button,
   .spell-share-head .close,
+  .feedback-ops button,
+  .feedback-tag-pill,
+  .spell-feedback-head .close,
   #difficultySelector button,
   .weapon-card,
   .trial-card button,
@@ -1671,6 +1746,36 @@ html[data-touch-mode="1"]:not([data-toy-mode="1"]) body:not(.in-world):has(> foo
     linear-gradient(to bottom, rgba(255, 250, 0, 0.14) 1px, transparent 1px);
   background-size: 40px 40px;
 }
+.mobile-layout-editor-overlay .mle-notice-safe-zone {
+  position: fixed;
+  top: max(102px, calc(var(--hud-top-inset, 0px) + 102px));
+  left: 8px;
+  width: min(296px, calc(100vw - 104px));
+  height: 92px;
+  border: 1.5px dashed rgba(255, 239, 154, 0.72);
+  background: rgba(255, 250, 0, 0.06);
+  pointer-events: none;
+  box-sizing: border-box;
+}
+.mobile-layout-editor-overlay .mle-notice-safe-zone span {
+  position: absolute;
+  top: 3px;
+  left: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: rgba(255, 244, 179, 0.9);
+  letter-spacing: 0.02em;
+}
+@media (orientation: landscape) {
+  .mobile-layout-editor-overlay .mle-notice-safe-zone {
+    top: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(340px, calc(100vw - 260px));
+    height: 64px;
+  }
+}
 .mobile-layout-editor-overlay .mle-handle {
   position: fixed;
   border: 2px dashed rgba(255, 255, 255, 0.85);
@@ -1853,3 +1958,155 @@ html[data-touch-mode="1"] .v4-map-drawer {
 }
 html:not([data-touch-mode="1"]) .v4-drawer-layout-btn,
 html:not([data-touch-mode="1"]) #v4QuickLayout { display: none !important; }
+
+/* === hud-monster mobile start === */
+html[data-touch-mode="1"] #worldHud #targetInfo:not(:empty) {
+  display: flex !important;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 3px;
+  position: absolute;
+  top: 46px;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(440px, calc(100% - 260px));
+  height: 24px;
+  max-height: 28px;
+  padding: 2px 6px;
+  background: rgba(20, 24, 24, 0.90);
+  color: #f4f4f2;
+  border: 1px solid #161616;
+  border-left: 3px solid var(--aw-yellow);
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: manipulation;
+  z-index: 6;
+  overflow: hidden;
+}
+html[data-touch-mode="1"] #worldHud #targetInfo[data-expanded="1"] {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  height: auto;
+  max-height: 120px;
+  padding: 4px 7px;
+  z-index: 12;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: rgba(18, 22, 24, 0.96);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+}
+html[data-touch-mode="1"] #worldHud #targetInfo .target-main {
+  flex: 0 1 auto;
+  font-weight: 700;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 128px;
+  min-width: 0;
+}
+html[data-touch-mode="1"] #worldHud #targetInfo .target-chips {
+  display: inline-flex;
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+html[data-touch-mode="1"] #worldHud #targetInfo .target-chip {
+  display: inline-block;
+  flex: 0 1 auto;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  white-space: nowrap;
+  max-width: 68px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-touch-mode="1"] #worldHud #targetInfo .target-chip[data-kind="overflow"] {
+  flex: 0 0 auto;
+  max-width: none;
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffe7a3;
+}
+html[data-touch-mode="1"] #worldHud #targetInfo .target-chip[data-kind="role"] {
+  background: rgba(255, 200, 70, 0.22);
+  border-color: rgba(255, 200, 70, 0.65);
+  color: #ffe7a3;
+}
+html[data-touch-mode="1"] #worldHud #targetInfo .target-chip[data-kind="primitive"] {
+  background: rgba(255, 138, 54, 0.24);
+  border-color: rgba(255, 160, 80, 0.72);
+  color: #ffd4b0;
+}
+html[data-touch-mode="1"] #worldHud #targetInfo .target-chip[data-kind="spell"] {
+  background: rgba(168, 114, 232, 0.28);
+  border-color: rgba(196, 152, 255, 0.72);
+  color: #ebd9ff;
+}
+html[data-touch-mode="1"] #worldHud #targetInfo .target-chip[data-element="fire"] { border-color: #ff7a45; }
+html[data-touch-mode="1"] #worldHud #targetInfo .target-chip[data-element="ice"] { border-color: #60c5ff; }
+html[data-touch-mode="1"] #worldHud #targetInfo .target-chip[data-element="lightning"] { border-color: #c084fc; }
+html[data-touch-mode="1"] #worldHud #targetInfo .target-chip[data-element="wind"] { border-color: #4ade80; }
+html[data-touch-mode="1"] #worldHud #targetInfo .target-chip[data-element="plant"] { border-color: #a3e635; }
+html[data-touch-mode="1"] #worldHud #targetInfo .target-chip[data-element="shadow"] { border-color: #a78bfa; }
+html[data-touch-mode="1"] #worldHud #targetInfo .target-chip[data-element="space"] { border-color: #38bdf8; }
+html[data-touch-mode="1"] #worldHud #targetInfo .target-chip.target-caret {
+  flex: 0 0 auto;
+  max-width: none;
+  padding: 0 4px;
+  background: var(--aw-yellow);
+  color: var(--aw-ink);
+  border-color: var(--aw-ink);
+}
+html[data-touch-mode="1"] #worldHud #targetInfoCard {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 0 100%;
+  min-width: 0;
+  margin-top: 2px;
+  padding-top: 3px;
+  border-top: 1px solid rgba(255, 255, 255, 0.22);
+  font-size: 10px;
+  line-height: 1.35;
+}
+html[data-touch-mode="1"] #worldHud #targetInfoCard .target-card-line {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+html[data-touch-mode="1"] #worldHud #targetInfoCard .target-card-tip {
+  color: #ffef9a;
+}
+@media (orientation: portrait) {
+  html[data-touch-mode="1"] #worldHud #targetInfo:not(:empty) {
+    top: var(--target-info-top, 102px);
+    left: 6px;
+    right: auto;
+    transform: none;
+    max-width: calc(100% - var(--hud-map-width, 86px) - 16px);
+    min-width: 0;
+  }
+  html[data-touch-mode="1"] #worldHud #targetInfo[data-range-active="1"]:not(:empty) {
+    left: 8px;
+    max-width: calc(100% - 16px);
+  }
+  html[data-touch-mode="1"] .camp-tip-banner { gap: 6px; padding: 7px 8px; }
+  html[data-touch-mode="1"] .camp-tip-banner .primary { min-block-size: 36px; }
+}
+/* === hud-monster mobile end === */
