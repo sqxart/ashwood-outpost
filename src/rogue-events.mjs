@@ -3,7 +3,7 @@ import { tuneMonster } from './monster-affixes.mjs';
 import { eventSpawnPoints, soldier } from './raid-rooms.mjs';
 import { applyMemberToEntity, composeEncounter, maybeOfferCapturedSpell } from './encounter-director.mjs';
 
-export const ROGUE_EVENT_KINDS = Object.freeze(['blood-pact', 'overload-forge', 'bounty-trial', 'salvage-broker', 'codex-gambit']);
+export const ROGUE_EVENT_KINDS = Object.freeze(['blood-pact', 'bounty-trial', 'salvage-broker', 'codex-gambit']);
 
 /** 冻结事件卡及其各项选项，抽取时再复制。 */
 function eventCard(title, subtitle, choices) {
@@ -15,11 +15,6 @@ export const ROGUE_EVENTS = Object.freeze({
     { id: 'pact-crimson', label: '献血换能', costText: '消耗 25% 当前生命', rewardText: '魔力回满，获得 45 秒炽焰祝福与 24 残骸', riskText: '生命值压低（保底留 1 点）' },
     { id: 'pact-ward', label: '以血凝盾', costText: '消耗 15% 当前生命', rewardText: '获得 40 点护盾与 1 次战术圣物抉择', riskText: '当前生命略微下降' },
     { id: 'skip', label: '收剑离开', costText: '无', rewardText: '保留当前状态直接通行', riskText: '无' },
-  ]),
-  'overload-forge': eventCard('过载法术锻炉', '仍在鸣响的前哨残炉，炉芯尚留一丝过载余温。', [
-    { id: 'forge-temper', label: '残骸淬剑', costText: '消耗 12 残骸', rewardText: '回复 30 生命，45 秒内剑伤提高 25%', riskText: '消耗少量残骸材料' },
-    { id: 'forge-focus', label: '聚能引流', costText: '无', rewardText: '立即集满 3 层「把控」并回复 45 点魔力', riskText: '无' },
-    { id: 'skip', label: '暂不动炉', costText: '无', rewardText: '留存材料直接离开', riskText: '无' },
   ]),
   'bounty-trial': eventCard('悬赏试炼碑', '碑文刻着裂隙精锐的通缉印记，迎战可取重赏。', [
     { id: 'bounty-accept', label: '接下悬赏', costText: '封闭北门并迎战 2 名裂隙精锐', rewardText: '击破悬赏目标后获 1 次圣物抉择与 36 残骸', riskText: '未击败前无法开启传送门' },
@@ -37,19 +32,25 @@ export const ROGUE_EVENTS = Object.freeze({
 });
 
 const preferredEvents = new Map([
-  ['altar', 'blood-pact'], ['anvil', 'overload-forge'], ['wager', 'bounty-trial'],
+  ['altar', 'blood-pact'], ['wager', 'bounty-trial'],
 ]);
 
 /** 房间键与行动种子共同锁定事件，返回可写入存档的独立副本。 */
 export function rollRogueEvent(seed, key, roomEventKind = null) {
+  if (roomEventKind === 'anvil') return null;
   const kind = preferredEvents.get(roomEventKind) ??
     ROGUE_EVENT_KINDS[Math.floor(hash(seedNumber(seed), seedNumber(key), 0, 131) * ROGUE_EVENT_KINDS.length)];
   return { id: `rogue:${key}:${kind}`, kind, ...structuredClone(ROGUE_EVENTS[kind]) };
 }
 
-/** 只为当前休息房或事件房挂出选项，恢复旧档时补齐已结算记录。 */
+/** 只为当前休息房或事件房挂出选项，恢复旧档时补齐已结算记录并清理已下线的锻炉事件。 */
 export function ensurePendingEvent(mission, room) {
+  if (mission?.pendingEvent?.kind === 'overload-forge') clearPendingEvent(mission);
   if (!mission || !(room?.rest || room?.eventKind)) {
+    clearPendingEvent(mission);
+    return null;
+  }
+  if (!room?.rest && room?.eventKind === 'anvil') {
     clearPendingEvent(mission);
     return null;
   }
@@ -58,7 +59,7 @@ export function ensurePendingEvent(mission, room) {
   if (mission.pendingEvent?.roomKey === key) return mission.pendingEvent;
 
   const event = rollRogueEvent(mission.seed, key, room.eventKind);
-  if (mission.resolvedEvents.includes(event.id) || room.bountyTrial?.eventId === event.id) {
+  if (!event || mission.resolvedEvents.includes(event.id) || room.bountyTrial?.eventId === event.id) {
     clearPendingEvent(mission);
     return null;
   }

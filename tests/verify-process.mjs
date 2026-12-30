@@ -105,20 +105,20 @@ async function verifyRestart(){
   };
   try{
     server=await startTestServer(directory,options);
-    const first=server.health;
+    const firstPid=server.child.pid;
     await post('create',{id:'A',name:'process proof',seed:'restart'});
     await post('input',{});await post('cast',{slot:'q',target:{x:19,y:33,z:0,surfaceId:'terrain'}});
     await pauseAtBolt(get,post,'rain1');
     const before=durable(directory),publicBefore=await get();
     assert.equal(publicBefore.combat.active.length,1);assert.ok(publicBefore.combat.props.find(e=>e.id==='outpost:crate-yard').hp<18);assert.equal(before.chunks.flatMap(c=>c.state.active)[0].memory.spawned,1);
     await stopTestChild(server.child);server=await startTestServer(directory,options);
-    const second=server.health,after=durable(directory),publicAfter=await get();
-    assert.notEqual(first.pid,second.pid);assert.deepEqual(after,before);assert.equal(publicAfter.world.z,0);assert.equal(publicAfter.combat.active.length,1);
+    const secondPid=server.child.pid,after=durable(directory),publicAfter=await get();
+    assert.notEqual(firstPid,secondPid);assert.deepEqual(after,before);assert.equal(publicAfter.world.z,0);assert.equal(publicAfter.combat.active.length,1);
     await pauseAtBolt(get,post,'rain2');
     const continued=durable(directory);assert.equal(continued.chunks.flatMap(c=>c.state.active)[0].memory.spawned,2);
     const program=continued.chunks.flatMap(c=>c.state.active)[0];assert.equal(program.skillId,publicBefore.combat.skills.find(s=>s.slot==='q').id);assert.equal(new Set(continued.entities.map(e=>e.id)).size,continued.entities.length);
     mkdirSync(join(root,'evidence'),{recursive:true});
-    writeFileSync(root+'evidence/process-restart.json',JSON.stringify({passed:true,firstPid:first.pid,secondPid:second.pid,directory,programId:program.id,sourceHash:publicBefore.combat.skills.find(s=>s.slot==='q').sourceHash,exactDatabaseRestore:true,spawnsBefore:1,spawnsAfterContinuation:2,playerPosition:publicAfter.world,entities:continued.entities},null,2));console.log('PASS: actual forced restart preserves active source/memory, fields, damage, position and once-only continuation.');
+    writeFileSync(root+'evidence/process-restart.json',JSON.stringify({passed:true,firstPid,secondPid,directory,programId:program.id,sourceHash:publicBefore.combat.skills.find(s=>s.slot==='q').sourceHash,exactDatabaseRestore:true,spawnsBefore:1,spawnsAfterContinuation:2,playerPosition:publicAfter.world,entities:continued.entities},null,2));console.log('PASS: actual forced restart preserves active source/memory, fields, damage, position and once-only continuation.');
     // 在真实服务上删除正在维持的魔法，验证路由、清槽及再次重启后的持久状态。
     const removedId=program.skillId;await post('delete-skill',{id:removedId});const deleted=await get();
     assert.equal(deleted.library.some(s=>s.id===removedId),false);assert.equal(Object.values(deleted.profile.equipped).includes(removedId),false);

@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, rmSync,
 import { dirname, join, relative, resolve } from 'node:path';
 import { ECONOMY, INSPIRATION_TAGS } from './economy.mjs';
 import { withInspector } from './inspector.mjs';
+import { advanceLineage } from './spell-refactor.mjs';
 import { resolveSkillElement } from '../world.mjs';
 import { redact, exportCooldowns, applyCooldownUpdate } from '../providers.mjs';
 
@@ -355,13 +356,17 @@ export class Research {
       }
       const prev = j.previous;
       if (result?.candidate) {
+        const lineage = prev
+          ? advanceLineage(prev, j.mode === 'fusion' ? '双系融合' : j.mode === 'reforge' ? '升阶重铸' : 'AI修订')
+          : { rootId: 'generated-' + result.candidate.generationId, rootName: result.candidate.name, version: 1, tweakHistory: [] };
         Object.assign(result.candidate, {
           id: 'generated-' + result.candidate.generationId,
-          version: prev ? (prev.version || 1) + 1 : 1,
+          version: prev ? Math.max((prev.version || 1) + 1, lineage.version) : 1,
           parentId: prev?.id || null,
           parentName: prev?.name || null,
           mode: j.mode,
           tags: j.tags,
+          lineage,
           ...(j.mode === 'fusion' ? { fusionElements: [resolveSkillElement(prev), resolveSkillElement(j.secondary)], secondaryId: j.secondaryId } : {}),
         });
       }

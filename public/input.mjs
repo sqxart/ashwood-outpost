@@ -57,6 +57,7 @@ export function createInput({canvas,view,action,changed,intent=()=>{}}){
     if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
     const v=view();
     if(v.workshop&&v.inWorld&&(e.code==='Escape'||e.code==='KeyR')){e.preventDefault();if(!e.repeat)action('close-workshop');return;}
+    if(v.inWorld&&e.code==='KeyK'){e.preventDefault();if(!e.repeat)action('telemetry');return;}
     if(v.paused)return;
     if(v.inWorld&&(e.code==='KeyT'||e.code==='KeyG')){
       e.preventDefault();

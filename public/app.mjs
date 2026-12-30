@@ -1,7 +1,7 @@
 import { signalTimeout } from './signal-compat.mjs';
 import { checkToyInputSafety } from './toy-bridge.mjs';
 import { detectTouchCapability, findSmartTarget } from './mobile-controls.mjs';
-import { capTargetIntelChips, collapseTrialGuideIfOpen, computePortraitTargetInfoTop, isAnyModalVisible } from './hud-layout.mjs';
+import { capTargetIntelChips, collapseTrialGuideIfOpen, computePortraitTargetInfoTop, isAnyModalVisible, resolveRestRefactorPill, buildDefeatSummary } from './hud-layout.mjs';
 import { AFFIX_CATALOG, ARCHETYPES, MONSTER_CATALOG } from './monster-catalog.mjs';
 import { createAudioSystem } from './audio.mjs';
 import { drawAmbushDecoyPulse } from './hud-minimap.mjs';
@@ -47,7 +47,18 @@ function updateCampPanelVisibility(){
   closeBtn.hidden=!overlay;
   if(overlay)closeBtn.textContent=globalThis.document?.documentElement?.dataset?.touchMode==='1'?'返回探索':'返回探索 (Esc / R)';
 }
-function closeWorldWorkshop(){if(!worldWorkshopOpen)return;worldWorkshopOpen=false;updateCampPanelVisibility();$('worldCanvas').focus({preventScroll:true});}
+function closeWorldWorkshop(){
+  if(!worldWorkshopOpen)return;
+  worldWorkshopOpen=false;
+  const shouldResume=Boolean(globalThis.__ashwoodPausedByWorkshop)&&state?.location==='world'&&!state?.combat?.defeated&&Boolean(state?.world?.tacticalPaused||state?.world?.paused||state?.combat?.tacticalPaused);
+  globalThis.__ashwoodPausedByWorkshop=false;
+  updateCampPanelVisibility();
+  if(typeof renderRetryAfterRefactorBanner==='function')renderRetryAfterRefactorBanner();
+  if(typeof renderRestRefactorPill==='function')renderRestRefactorPill();
+  if(typeof renderDefeatSettlementCard==='function')renderDefeatSettlementCard();
+  if(shouldResume&&typeof run==='function'&&typeof post==='function')void run(()=>post('pause',{paused:false}));
+  $('worldCanvas')?.focus?.({preventScroll:true});
+}
 
 function formatTouchEvent(text){
   if(!text||!isTouchMode())return text;
@@ -70,7 +81,7 @@ function formatTouchEvent(text){
 }
 function event(text){$('event').textContent=formatTouchEvent(text);messageAt=performance.now();}
 /** 执行业务请求并刷新快照，工坊内的错误也使用可见的面板提示。 */
-async function run(fn){try{await fn();await poll();}catch(e){event(e.message);if(isWorkshopVisible())showWorkshopToast(e.message);}}
+async function run(fn){try{const out=await fn();await poll();return out;}catch(e){event(e.message);if(isWorkshopVisible())showWorkshopToast(e.message);}}
 /** 成功装配后立即在面板显示反馈，轮询快照同步所有按钮和槽位栏。 */
 function equipInWorkshop(action,skill,slot,jobId){
   return run(async()=>{await post(action,action==='equip'?{id:skill.id,slot}:{jobId,slot});showWorkshopToast(`✓ 已将「${skill.name}」装配至 ${slot.toUpperCase()} 槽`);});
@@ -92,6 +103,43 @@ const workshop=createWorkshopUI({
     showWorkshopToast(active?`已卸下${slot==='companion'?'巡修员':'哨戒锚点'}芯片`:`✓ 已为${slot==='companion'?'巡修员':'哨戒锚点'}灌注「${skill.name}」`);
   }),
   onDelete:skill=>run(async()=>{await post('delete-skill',{id:skill.id});showWorkshopToast('已删除「'+skill.name+'」');}),
+  onRefactor:(baseId,operatorId,equipSlot)=>run(async()=>{
+    const res=await post('spell-refactor',{baseId,operatorId,equipSlot});
+    if(res?.entry?.id){
+      if(state){
+        const lib=Array.isArray(state.library)?state.library:[];
+        if(!lib.some(s=>s?.id===res.entry.id))state.library=[...lib,res.entry];
+        if(state.profile?.equipped&&Array.isArray(res.replacedSlots)){
+          for(const slot of res.replacedSlots)state.profile.equipped[slot]=res.entry.id;
+        }
+      }
+      showWorkshopToast(`✓ 已完成重构《${res.entry.name}》`);
+      const sel=$('researchBase');
+      if(sel){
+        if(![...(sel.options||[])].some(o=>o.value===res.entry.id)&&typeof Option==='function'){
+          const lbl=String(res.entry.name||'').replace(new RegExp('\\s+v'+(res.entry.version||1)+'$','i'),'');
+          sel.add(new Option(`${lbl} (v${res.entry.version||1})`,res.entry.id));
+        }
+        sel.value=res.entry.id;
+      }
+      renderMagicList();
+      if(!worldWorkshopOpen&&state?.location==='world')announceReadyForge(res.entry,{baseId});
+      void connection.poll({force:true});
+    }
+    return res;
+  }),
+  onPruneLineage:rootId=>run(async()=>{
+    const res=await post('prune-lineage',{rootId});
+    if(state&&Array.isArray(res?.removedIds)&&res.removedIds.length){
+      const removed=new Set(res.removedIds);
+      state.library=(state.library||[]).filter(s=>!removed.has(s?.id));
+      renderMagicList();
+    }
+    showWorkshopToast(res?.count?`已清理 ${res.count} 个未装备旧代法术`:'没有可清理的未装备旧代法术');
+    void connection.poll({force:true});
+    return res;
+  }),
+  onJumpToRefactor:(spellId,opts)=>jumpToRefactor(spellId,opts),
   onJob:(action,job,slot)=>action==='trial-spell'?post('trial-spell',job):action==='research-adopt'?equipInWorkshop(action,job.candidate,slot,job.id):run(()=>postWorkshopJob(action,{jobId:job.id,feedback:$('researchRequest').value})),
 });
 const isTouchMode=()=>document.documentElement?.dataset?.touchMode==='1';
@@ -336,7 +384,11 @@ function update(next){
   const previousEpoch=movement.epoch,lostControl=movement.reconcile(next);
   if(lostControl||previousEpoch&&previousEpoch!==movement.epoch)clearInput();
   if(lostControl)event('操控已转到另一个页面；在此页面移动或点击即可继续。');
-  if(next.location!=='world')worldWorkshopOpen=false;
+  const nextWorldKey=next.location==='world'?`${next.world?.id||''}:${next.mission?.runId||next.movement?.epoch||''}`:null;
+  if(next.location!=='world'){worldWorkshopOpen=false;globalThis.__ashwoodPausedByWorkshop=false;clearReadyForgeOffer();pendingRetryPayload=null;}
+  else if(lastWorldInstanceKey&&nextWorldKey!==lastWorldInstanceKey){globalThis.__ashwoodPausedByWorkshop=false;clearReadyForgeOffer();if(!next.combat?.defeated)pendingRetryPayload=null;}
+  else if(next.location==='world'&&!next.combat?.defeated&&pendingRetryPayload)pendingRetryPayload=null;
+  lastWorldInstanceKey=nextWorldKey;
   state=next;if(state.chunks)chunks=state.chunks;
   scene.update(state);const inWorld=state.location==='world';document.body.classList.toggle('in-world',inWorld);
   retrySceneModels?.();
@@ -361,7 +413,10 @@ function update(next){
     for(const slot of ALL_SLOTS){
       const locked=!unlockedSlots(p).includes(slot),btn=$(slot+'Skill'),skill=state.combat.skills.find(s=>s.slot===slot),remaining=Math.max(0,(w.cooldowns[slot]||0)-state.time);
       btn.disabled=locked||w.tacticalPaused;
-      btn.title=skill?`右键从 ${slot.toUpperCase()} 槽卸下「${skill.name}」`:'';
+      const skillMeta=skill?(state.library||[]).find(x=>x.id===skill.id)||skill:null;
+      const lnSteps=Array.isArray(skillMeta?.lineage?.tweakHistory)&&skillMeta.lineage.tweakHistory.length?` · ${skillMeta.lineage.tweakHistory.join(' → ')}`:'';
+      const lnVer=(skillMeta?.lineage?.version||skillMeta?.version||1)>1||lnSteps?`（v${skillMeta?.lineage?.version||skillMeta?.version||1}${lnSteps}）`:'';
+      btn.title=skill?`右键从 ${slot.toUpperCase()} 槽卸下「${skill.name}」${lnVer}`:'';
       btn.textContent=locked?`${slot.toUpperCase()} · ${slot==='q'?'T1 解锁':slot==='e'?'地下觉醒':'整备扩展'}`:(skill?`${slot.toUpperCase()} · ${skill.name}${remaining>0?' '+remaining.toFixed(1)+'s':''}`:slot.toUpperCase());
     }
     if(state.mission){
@@ -374,12 +429,24 @@ function update(next){
     }else $('missionBox').hidden=true;
     const routes=[...new Set((scene.labels||[]).filter(mark=>floorOf(mark.z)===floorOf(w.z)).map(mark=>mark.text))];
     $('routeHint').textContent=(routes.length?'本层通路：'+routes.join(' · ')+'。':'沿当前通道探索。')+'窗口与开放边缘允许跨层瞄准；Shift 疾跑。';
-    $('sector').textContent=`区块 ${w.center.cx} / ${w.center.cy}`;$('distance').textContent=`行进 ${Math.floor(w.distance)} m`;$('interaction').hidden=w.paused||!state.nearby||modal();
-    if(state.nearby)$('activateButton').replaceChildren(Object.assign(document.createElement('kbd'),{textContent:'F'}),' '+(state.nearby.label||'激活设备'));
+    $('sector').textContent=`区块 ${w.center.cx} / ${w.center.cy}`;$('distance').textContent=`行进 ${Math.floor(w.distance)} m`;
+    const showNearby=Boolean(state.nearby);
+    $('interaction').hidden=!showNearby;
+    $('activateButton').hidden=!showNearby;
+    if(showNearby)$('activateButton').replaceChildren(Object.assign(document.createElement('kbd'),{textContent:'F'}),' '+(state.nearby.label||'激活设备'));
+    renderRestRefactorPill();
+    renderDefeatSettlementCard();
     drawMap();
     syncCombatCues(state);
+    renderReadyForgeHud();
   }
-  else renderHub();
+  else{
+    $('interaction').hidden=true;
+    renderRestRefactorPill();
+    renderDefeatSettlementCard();
+    renderReadyForgeHud();
+    renderHub();
+  }
   if(state.message!==lastMessage){lastMessage=state.message;event(lastMessage);}
   if(perfectDodge)event('极限闪避 · 魔力回复');
   if(isWorkshopVisible())renderMagicList();updateResearch();if(!$('diagnostics').hidden)updateDiagnostics();
@@ -812,17 +879,364 @@ function updateCostHint(){
   if(!canResearch(p,mode)){$('researchCostHint').textContent='当前模式尚未解锁：进入断墙哨卡觉醒首次研究；首通后开放修改。';return;}
   if((mode==='reforge'||mode==='fusion')&&tier<2){$('researchCostHint').textContent='加强与双系融合需要 Tier 2 权限，请先通过第二试炼层。';return;}
   if(p.researchFree){$('researchCostHint').textContent='已解锁 Tier 4：本次研究不消耗研究点。';return;}
+  if(mode==='revise'){$('researchCostHint').textContent='修改旧魔法与快捷重构全程不耗研究点与残骸、不限次数（脱战换槽立即可用，激战保留剩余冷却）。';return;}
   const cost=COST_TABLE[mode]??10;$('researchCostHint').textContent=`本次预计预留 ${cost} 研究点（当前可用 ${p.researchPoints} 点）；失败或取消全额退还。`;
 }
+let lastWorldInstanceKey = null;
+const READY_FORGE_AUTO_DISMISS_MS = 10000;
+let readyForgeOffer = null;
+let readyForgeMounted = false;
+let readyForgeSig = '';
+let readyForgeTimer = null;
+let seenReadyJobIds = new Set();
+let pendingRetryPayload = null;
+let restRefactorMounted = false;
+let restRefactorSig = '';
+let defeatCardMounted = false;
+let defeatCardSig = '';
+let retryBannerMounted = false;
+let retryBannerSig = '';
+function pickDefaultRefactorSpellId(preferredId){
+  const lib=state?.library||[];
+  if(preferredId&&lib.some(s=>s.id===preferredId))return preferredId;
+  const equipped=state?.profile?.equipped||{};
+  for(const slot of ALL_SLOTS){
+    const id=equipped[slot];
+    if(id&&lib.some(s=>s.id===id))return id;
+  }
+  return lib[0]?.id||'';
+}
+function openWorkshopTab(tabKey='create',{keepOpen=true}={}){
+  clearInput();
+  if(state?.location==='world'){
+    if(!worldWorkshopOpen)openMagicWithOptions({keepOpen:true});
+    else if(!keepOpen){closeWorldWorkshop();return;}
+  }else{
+    switchHubTab('workshop');
+  }
+  const tabId=tabKey==='telemetry'?'workshopTelemetryTab':tabKey==='library'?'workshopLibraryTab':tabKey==='hall'?'workshopHallTab':'workshopCreateTab';
+  $(tabId)?.click?.();
+}
+function toggleTelemetryView(){
+  if(state?.location==='world'&&worldWorkshopOpen&&$('hubWorkshop')?.dataset?.workshopView==='telemetry'){
+    closeWorldWorkshop();
+    return;
+  }
+  openWorkshopTab('telemetry',{keepOpen:true});
+}
+function jumpToRefactor(spellId=null,options={}){
+  clearInput();
+  if(options.retryAfterRefactor){
+    const summary=buildDefeatSummary(state);
+    pendingRetryPayload=summary?.retryPayload||pendingRetryPayload;
+  }
+  if(state?.location==='world'&&!worldWorkshopOpen){
+    openMagicWithOptions({keepOpen:true});
+  }else if(state?.location!=='world'){
+    switchHubTab('workshop');
+  }
+  $('workshopCreateTab')?.click?.();
+  const modeSelect=$('researchMode');
+  if(modeSelect){
+    modeSelect.value='revise';
+    modeSelect.onchange?.();
+    try{modeSelect.dispatchEvent?.(new Event('change'));}catch{}
+  }
+  globalThis.__ashwoodWorkshopForge?.syncModeUi?.();
+  const resolvedId=pickDefaultRefactorSpellId(spellId);
+  const baseSelect=$('researchBase');
+  if(baseSelect&&resolvedId){
+    const hasOpt=[...(baseSelect.options||[])].some(opt=>opt.value===resolvedId);
+    if(!hasOpt&&typeof Option==='function'){
+      const sk=(state?.library||[]).find(s=>s.id===resolvedId);
+      if(sk){
+        const lbl=String(sk.name||'').replace(new RegExp('\\s+v'+(sk.version||1)+'$','i'),'');
+        baseSelect.add(new Option(`${lbl} (v${sk.version||1})`,sk.id));
+      }
+    }
+    baseSelect.value=resolvedId;
+    baseSelect.onchange?.();
+    try{baseSelect.dispatchEvent?.(new Event('change'));}catch{}
+  }
+  globalThis.__ashwoodWorkshopForge?.renderRefactorPanel?.(state);
+  updateCostHint();
+  renderRetryAfterRefactorBanner();
+  renderDefeatSettlementCard();
+  if(options.retryAfterRefactor){
+    const cp=$('campPanel');
+    if(cp)cp.scrollTop=0;
+  }else{
+    const focusTarget=$('refactorQuickPanel')||$('researchRequest');
+    focusTarget?.scrollIntoView?.({behavior:'smooth',block:'nearest'});
+  }
+  if(options.focusPrompt)$('researchRequest')?.focus?.();
+}
+function renderRetryAfterRefactorBanner(){
+  if(!pendingRetryPayload&&!retryBannerMounted)return;
+  const host=$('hubWorkshop');
+  if(!host)return;
+  let bar=$('refactorRetryBanner');
+  const show=Boolean(pendingRetryPayload&&state?.location==='world'&&worldWorkshopOpen&&state?.combat?.defeated);
+  if(!show){
+    if(bar)bar.hidden=true;
+    retryBannerMounted=false;
+    retryBannerSig='';
+    return;
+  }
+  const sig=JSON.stringify(pendingRetryPayload);
+  if(bar&&!bar.hidden&&retryBannerSig===sig)return;
+  retryBannerSig=sig;
+  if(!bar){
+    bar=document.createElement('div');
+    bar.id='refactorRetryBanner';
+    bar.className='refactor-retry-banner';
+    bar.setAttribute('role','status');
+    const txt=document.createElement('span');
+    txt.textContent='重构完成后可立即重开当前战斗。';
+    const btn=document.createElement('button');
+    btn.id='refactorRetryNowBtn';
+    btn.type='button';
+    btn.className='primary';
+    btn.textContent='⚔ 立即再战';
+    btn.onclick=()=>{
+      const payload=pendingRetryPayload;
+      if(!payload)return;
+      pendingRetryPayload=null;
+      worldWorkshopOpen=false;
+      globalThis.__ashwoodPausedByWorkshop=false;
+      updateCampPanelVisibility();
+      renderRetryAfterRefactorBanner();
+      clearInput();
+      run(async()=>{
+        await post('camp');
+        await post('enter',payload);
+      });
+    };
+    bar.append(txt,btn);
+    host.prepend(bar);
+  }
+  bar.hidden=false;
+  retryBannerMounted=true;
+}
+function renderRestRefactorPill(){
+  const pill=state?.location==='world'?resolveRestRefactorPill(state,{workshopOpen:worldWorkshopOpen}):null;
+  if(!pill&&!restRefactorMounted)return;
+  const hud=$('worldHud');
+  if(!hud)return;
+  let el=$('combatRestRefactorPill');
+  if(!pill){
+    if(el)el.hidden=true;
+    restRefactorMounted=false;
+    restRefactorSig='';
+    return;
+  }
+  const sig=`${pill.kind}|${pill.text}`;
+  if(el&&!el.hidden&&restRefactorSig===sig)return;
+  restRefactorSig=sig;
+  if(!el){
+    el=document.createElement('div');
+    el.id='combatRestRefactorPill';
+    el.className='combat-rest-refactor-pill';
+    el.setAttribute('role','status');
+    const text=document.createElement('span');
+    text.id='combatRestRefactorText';
+    const btn=document.createElement('button');
+    btn.type='button';
+    btn.className='interaction-sidecar-btn';
+    btn.textContent='重构';
+    btn.onclick=()=>jumpToRefactor();
+    el.append(text,btn);
+    hud.appendChild(el);
+  }
+  const textEl=$('combatRestRefactorText');
+  if(textEl)textEl.textContent=pill.text;
+  el.hidden=false;
+  restRefactorMounted=true;
+}
+function renderDefeatSettlementCard(){
+  const show=state?.location==='world'&&Boolean(state?.combat?.defeated)&&!worldWorkshopOpen;
+  if(!show&&!defeatCardMounted)return;
+  const hud=$('worldHud');
+  if(!hud)return;
+  let card=$('defeatSettlementCard');
+  if(!show){
+    if(card)card.hidden=true;
+    defeatCardMounted=false;
+    defeatCardSig='';
+    return;
+  }
+  const summary=buildDefeatSummary(state);
+  if(!summary)return;
+  const sig=JSON.stringify([summary.totalTaken,summary.melee,summary.projectile,summary.environment,summary.shieldBlocked,summary.topThreats,summary.retryPayload]);
+  if(card&&!card.hidden&&defeatCardSig===sig)return;
+  defeatCardSig=sig;
+  if(!card){
+    card=document.createElement('section');
+    card.id='defeatSettlementCard';
+    card.className='defeat-settlement-card';
+    card.setAttribute('role','dialog');
+    card.setAttribute('aria-label','阵亡结算与重构入口');
+    hud.appendChild(card);
+  }
+  const title=document.createElement('h3');
+  title.textContent='防线失守 · 战局复盘';
+  const stats=document.createElement('p');
+  stats.className='defeat-stats-line';
+  stats.textContent=`本局累计承伤 ${summary.totalTaken}（近战 ${summary.melee} · 弹幕 ${summary.projectile} · 环境 ${summary.environment} · 护盾抵消 ${summary.shieldBlocked}）`;
+  const threat=document.createElement('p');
+  threat.className='defeat-threat-line';
+  threat.textContent=summary.topThreats.length
+    ?`主要威胁：${summary.topThreats.map(t=>`${t.name} ${t.damage} (${t.pct}%)`).join(' / ')}`
+    :'主要威胁：暂无明确击杀来源记录';
+  const actions=document.createElement('div');
+  actions.className='defeat-settlement-actions';
+  const dataBtn=document.createElement('button');
+  dataBtn.type='button';
+  dataBtn.textContent='查看实战数据';
+  dataBtn.onclick=()=>openWorkshopTab('telemetry',{keepOpen:true});
+  const refactorBtn=document.createElement('button');
+  refactorBtn.type='button';
+  refactorBtn.className='primary';
+  refactorBtn.textContent='重构再战';
+  refactorBtn.onclick=()=>jumpToRefactor(null,{retryAfterRefactor:true});
+  const campBtn=document.createElement('button');
+  campBtn.type='button';
+  campBtn.textContent='返营休整';
+  campBtn.onclick=()=>{clearInput();run(()=>post('camp'));};
+  actions.append(dataBtn,refactorBtn,campBtn);
+  card.replaceChildren(title,stats,threat,actions);
+  card.hidden=false;
+  defeatCardMounted=true;
+}
+function clearReadyForgeOffer(){
+  if(readyForgeTimer!=null){clearTimeout(readyForgeTimer);readyForgeTimer=null;}
+  readyForgeOffer=null;
+  readyForgeMounted=false;
+  readyForgeSig='';
+  const strip=$('forgeReadyHudBar');
+  if(strip)strip.hidden=true;
+}
+function buildReadyForgeDismissButton(startedAt){
+  const closeBtn=document.createElement('button');
+  closeBtn.type='button';
+  closeBtn.className='forge-ready-dismiss';
+  closeBtn.setAttribute('aria-label','收起热切提示');
+  const svgNS='http://www.w3.org/2000/svg';
+  const r=10.5,circ=2*Math.PI*r;
+  const elapsed=Math.max(0,Math.min(READY_FORGE_AUTO_DISMISS_MS,performance.now()-(startedAt||performance.now())));
+  const svg=document.createElementNS(svgNS,'svg');
+  svg.setAttribute('class','forge-ready-ring');
+  svg.setAttribute('viewBox','0 0 26 26');
+  svg.setAttribute('aria-hidden','true');
+  const track=document.createElementNS(svgNS,'circle');
+  track.setAttribute('class','forge-ready-ring-track');
+  track.setAttribute('cx','13');
+  track.setAttribute('cy','13');
+  track.setAttribute('r',String(r));
+  const prog=document.createElementNS(svgNS,'circle');
+  prog.setAttribute('class','forge-ready-ring-prog');
+  prog.setAttribute('cx','13');
+  prog.setAttribute('cy','13');
+  prog.setAttribute('r',String(r));
+  prog.setAttribute('transform','rotate(-90 13 13)');
+  prog.style.strokeDasharray=`${circ.toFixed(4)}px`;
+  prog.style.setProperty('--forge-ring-circ',`${circ.toFixed(4)}px`);
+  prog.style.animationDuration=`${READY_FORGE_AUTO_DISMISS_MS}ms`;
+  prog.style.animationDelay=`-${elapsed}ms`;
+  const xMark=document.createElementNS(svgNS,'path');
+  xMark.setAttribute('class','forge-ready-ring-x');
+  xMark.setAttribute('d','M9.9 9.9L16.1 16.1M16.1 9.9L9.9 16.1');
+  svg.append(track,prog,xMark);
+  closeBtn.append(svg);
+  closeBtn.onclick=()=>clearReadyForgeOffer();
+  return closeBtn;
+}
+function renderReadyForgeHud(){
+  if(!readyForgeOffer&&!readyForgeMounted)return;
+  const hud=$('worldHud'),bar=$('magicBar');
+  if(!hud||!bar)return;
+  let strip=$('forgeReadyHudBar');
+  const inWorld=state?.location==='world'&&!state?.combat?.defeated;
+  if(!inWorld||!readyForgeOffer){
+    if(readyForgeTimer!=null){clearTimeout(readyForgeTimer);readyForgeTimer=null;}
+    if(strip)strip.hidden=true;
+    readyForgeMounted=false;
+    readyForgeSig='';
+    return;
+  }
+  const slot=readyForgeOffer.slot||'q';
+  const nextSig=`${readyForgeOffer.id||''}|${readyForgeOffer.name||''}|${slot}|${readyForgeOffer.jobId||''}|${readyForgeOffer.startedAt||0}`;
+  if(strip&&!strip.hidden&&readyForgeSig===nextSig)return;
+  readyForgeSig=nextSig;
+  if(!strip){
+    strip=document.createElement('div');
+    strip.id='forgeReadyHudBar';
+    strip.className='forge-ready-hud-bar';
+    strip.setAttribute('role','status');
+    bar.before(strip);
+  }
+  const label=document.createElement('span');
+  label.textContent=`《${readyForgeOffer.name}》已就绪 · 点击热切至 [${slot.toUpperCase()}]`;
+  const applyBtn=document.createElement('button');
+  applyBtn.type='button';
+  applyBtn.className='primary';
+  applyBtn.textContent=`热切至 [${slot.toUpperCase()}]`;
+  applyBtn.onclick=()=>{
+    const offer=readyForgeOffer;
+    clearReadyForgeOffer();
+    if(offer?.jobId)void equipInWorkshop('research-adopt',{id:offer.id,name:offer.name},slot,offer.jobId);
+    else if(offer?.id)void equipInWorkshop('equip',{id:offer.id,name:offer.name},slot);
+  };
+  const closeBtn=buildReadyForgeDismissButton(readyForgeOffer.startedAt);
+  strip.hidden=false;
+  readyForgeMounted=true;
+  strip.replaceChildren(label,applyBtn,closeBtn);
+}
+function announceReadyForge(entry,opts={}){
+  if(!entry?.name)return;
+  const equipped=state?.profile?.equipped||{};
+  const fallbackSlot=unlockedSlots(state?.profile||{})[0]||'q';
+  const preferredSlot=opts.slot||ALL_SLOTS.find(s=>equipped[s]&&equipped[s]===opts.baseId)||ALL_SLOTS.find(s=>!equipped[s]&&unlockedSlots(state?.profile||{}).includes(s))||fallbackSlot;
+  if(readyForgeTimer!=null){clearTimeout(readyForgeTimer);readyForgeTimer=null;}
+  readyForgeOffer={id:entry.id,name:entry.name,slot:preferredSlot,jobId:opts.jobId||null,startedAt:performance.now()};
+  readyForgeTimer=setTimeout(()=>{readyForgeTimer=null;clearReadyForgeOffer();},READY_FORGE_AUTO_DISMISS_MS);
+  renderReadyForgeHud();
+}
+function openMagicWithOptions(options={}){
+  clearInput();
+  if(state?.location==='world'){
+    if(worldWorkshopOpen&&!options?.keepOpen){closeWorldWorkshop();return;}
+    if(!worldWorkshopOpen){
+      const alreadyPaused=Boolean(state?.world?.tacticalPaused||state?.world?.paused||state?.combat?.tacticalPaused);
+      worldWorkshopOpen=true;switchHubTab('workshop');updateCampPanelVisibility();
+      renderRetryAfterRefactorBanner();
+      renderRestRefactorPill();
+      renderDefeatSettlementCard();
+      if(!alreadyPaused){globalThis.__ashwoodPausedByWorkshop=true;if(typeof run==='function'&&typeof post==='function')void run(()=>post('pause',{paused:true}));}
+      else globalThis.__ashwoodPausedByWorkshop=false;
+    }else{
+      switchHubTab('workshop');
+    }
+    $('closeWorldWorkshop')?.focus?.({preventScroll:true});
+  }else switchHubTab('workshop');
+}
+globalThis.__ashwoodJumpToRefactor=jumpToRefactor;
+globalThis.__ashwoodOpenWorkshopTab=openWorkshopTab;
+globalThis.__ashwoodCloseWorldWorkshop=closeWorldWorkshop;
+globalThis.__ashwoodAnnounceReadyForge=announceReadyForge;
+globalThis.__ashwoodGetState=()=>state;
 /** 委托工坊模块同步列表与当前装配栏。 */
 function renderMagicList(){workshop.renderLibrary(state);}
-/** 打开工坊并同步研究状态、修订对象与魔法库。 */
+/** 打开工坊并同步研究状态、修订对象与魔法库（世界内走 pausedByWorkshop 智能暂停）。 */
 function openMagic(){
   clearInput();
   if(state?.location==='world'){
     if(worldWorkshopOpen){closeWorldWorkshop();return;}
+    const alreadyPaused=Boolean(state?.world?.tacticalPaused||state?.world?.paused||state?.combat?.tacticalPaused);
     worldWorkshopOpen=true;switchHubTab('workshop');updateCampPanelVisibility();
-    $('closeWorldWorkshop').focus({preventScroll:true});
+    if(!alreadyPaused){globalThis.__ashwoodPausedByWorkshop=true;if(typeof run==='function'&&typeof post==='function')void run(()=>post('pause',{paused:true}));}
+    else globalThis.__ashwoodPausedByWorkshop=false;
+    $('closeWorldWorkshop')?.focus?.({preventScroll:true});
   }else switchHubTab('workshop');
 }
 $('newWorldBtn').onclick=()=>openCreate();
@@ -848,6 +1262,15 @@ if($('forgeBlueprintBtn'))$('forgeBlueprintBtn').onclick=()=>run(async()=>{const
 /** 同步研究入口和进度胶囊，面板任务卡由工坊模块负责。 */
 function updateResearch(){
   const j=state?.research,p=state?.profile,jobs=j?.jobs||[],runN=j?.runningCount||0,readyN=j?.readyCount||0,maxS=j?.maxSlots||3;
+  // 后台造法新完成时在战斗 HUD 上方弹出一键热切条（关闭工坊不取消任务）
+  for(const job of jobs){
+    if(job?.status==='ready'&&job?.id&&!seenReadyJobIds.has(job.id)){
+      seenReadyJobIds.add(job.id);
+      if(state?.location==='world'&&!worldWorkshopOpen&&job.candidate?.name){
+        announceReadyForge(job.candidate,{jobId:job.id,baseId:job.baseId||null});
+      }
+    }
+  }
   // 顶部常驻研究进度胶囊
   const cap=$('researchCapsule');
   if(runN>0||readyN>0){
@@ -871,12 +1294,13 @@ function updateResearch(){
   }
   $('researchStatus').textContent=quotaHint && !activeJob && !runN ? quotaHint : statusText;
   const mode=$('researchMode').value,tier=p?.tier??0;
-  if((typeof toyMode!=='undefined'&&toyMode)||staticPagesMode){
-    $('researchStart').textContent=staticPagesMode?'生成魔法':'AI 生成魔法';
+  const isPagesMode=typeof staticPagesMode!=='undefined'&&staticPagesMode;
+  if((typeof toyMode!=='undefined'&&toyMode)||isPagesMode){
+    $('researchStart').textContent=isPagesMode?'生成魔法':'AI 生成魔法';
     $('researchStart').disabled=false;
     $('researchCostHint').textContent='';
     /* TOY_STRIP_START */
-    if(staticPagesMode)$('researchCostHint').textContent='纯静态模式默认使用 0 Token 本地编译；若已启动本机 Ollama，可在下方探测连接后切换为本地模型造法。';
+    if(isPagesMode)$('researchCostHint').textContent='纯静态模式默认使用 0 Token 本地编译；若已启动本机 Ollama，可在下方探测连接后切换为本地模型造法。';
     /* TOY_STRIP_END */
     $('researchCancel').hidden=true;
     $('researchResume').hidden=true;
@@ -1027,6 +1451,7 @@ function handleInputAction(action,data){
     case 'cancel-charge':cancelCharge(data.key);break;
     case 'close-workshop':closeWorldWorkshop();break;
     case 'workshop':openMagic();break;
+    case 'telemetry':toggleTelemetryView();break;
     case 'help':openHelp();break;
     case 'clear':clearInput();break;
     case 'activate':run(()=>post('activate'));break;

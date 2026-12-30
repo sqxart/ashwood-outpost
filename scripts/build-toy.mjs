@@ -25,7 +25,7 @@ const requiredGameFiles = [
 ];
 const sharedFiles = ['generator', 'space', 'structures', 'economy', 'movement', 'entity-kinds', 'pieces',
   'ruin-dag', 'field-sites', 'spell-share', 'spell-feedback', 'content-guard', 'toy-spell-prompt', 'offline-spell-compiler', 'hero-buffs',
-  'codex-enemy-pool', 'encounter-director'];
+  'codex-enemy-pool', 'encounter-director', 'combat-telemetry', 'spell-refactor'];
 const TOY_EXCLUDED_PUBLIC = new Set(['review.html', 'review.mjs', 'local-ollama-bridge.mjs', 'assets/mps-beian-badge.png', 'assets/guide/t1-barrel.png']);
 const PAGES_EXCLUDED_PUBLIC = new Set(['review.html', 'review.mjs', 'assets/mps-beian-badge.png', 'assets/guide/t1-barrel.png']);
 

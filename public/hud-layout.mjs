@@ -174,6 +174,66 @@ export function collapseTrialGuideIfOpen(doc = globalThis.document) {
   return true;
 }
 
+/** 判定 Raid 清房胶囊与深渊每 3 层修整 / 每 5 层首领后间歇胶囊。 */
+export function resolveRestRefactorPill(state, { workshopOpen = false } = {}) {
+  if (!state || state.location !== 'world' || workshopOpen || state.combat?.defeated) return null;
+  if ((state.profile?.tier ?? 0) < 1) return null;
+  const mission = state.mission;
+  if (!mission) return null;
+  if (Array.isArray(mission.pendingBoonChoice) && mission.pendingBoonChoice.length > 0) return null;
+  const hasLiveEnemy = (state.combat?.enemies || []).some(e => e && e.hp > 0 && !e.dead);
+  if (mission.gauntlet) {
+    const room = mission.rooms?.[mission.roomIndex];
+    if (room?.cleared === true && !hasLiveEnemy) {
+      return { show: true, kind: 'raid-clear', text: '本房已肃清 · 可重构法术' };
+    }
+    return null;
+  }
+  if (mission.abyss) {
+    const room = mission.rooms?.[0];
+    const floor = Number(mission.floor) || 1;
+    const isBossIntermission = (Boolean(room?.boss) || floor % 5 === 0) && room?.cleared === true;
+    if (isBossIntermission && !hasLiveEnemy) {
+      return { show: true, kind: 'abyss-boss', text: '首领已击破 · 可重构法术' };
+    }
+    const isRestIntermission = Boolean(room?.rest) || (floor % 3 === 0 && room?.cleared === true);
+    if (isRestIntermission && !hasLiveEnemy) {
+      return { show: true, kind: 'abyss-rest', text: '深渊修整 · 可重构法术' };
+    }
+    return null;
+  }
+  return null;
+}
+
+/** 构造全模式阵亡结算摘要与重开入参。 */
+export function buildDefeatSummary(state) {
+  if (!state || state.location !== 'world' || !state.combat?.defeated) return null;
+  const taken = state.combat?.telemetry?.run?.taken || {};
+  const mission = state.mission;
+  let retryPayload;
+  if (mission?.kind === 'trial' && mission.id) {
+    retryPayload = { id: mission.id };
+  } else if (mission?.id === 'R') {
+    retryPayload = mission.gauntlet === false ? { id: 'R', gauntlet: false } : { id: 'R' };
+  } else if (mission?.abyss || mission?.kind === 'abyss') {
+    retryPayload = { id: 'ABYSS' };
+  } else if (mission?.kind === 'range') {
+    retryPayload = { id: 'RANGE' };
+  } else {
+    retryPayload = { id: state.world?.id || 'A' };
+  }
+  const topThreats = Array.isArray(taken.topThreats) ? taken.topThreats.slice(0, 2) : [];
+  return {
+    totalTaken: Number(taken.total || 0),
+    melee: Number(taken.melee || 0),
+    projectile: Number(taken.projectile || 0),
+    environment: Number(taken.environment || 0),
+    shieldBlocked: Number(taken.shieldBlocked || 0),
+    topThreats,
+    retryPayload,
+  };
+}
+
 /** 读取本地存储中的布尔偏好（无头或禁用存储环境安全回退）。 */
 function readPref(key, fallback = false) {
   try {
@@ -666,7 +726,7 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
       const keyRows = [
         [['W A S D', '移动'], ['Shift', '常态疾跑'], ['Space', '双段闪避'], ['滚轮', '缩放'], ['C', '复位镜头']],
         [['左键', '三段剑技 / 冲刺斩'], ['Q E 1–4', '装配法术'], ['V', '借用秘典（长按过载）'], ['F', '交互 / 唤醒']],
-        [['M', '返营'], ['R', '法术工坊'], ['H', '操作指南'], ['T', '战术暂停'], ['G', '悬停检视'], ['Tab', '极简视野']],
+        [['M', '返营'], ['R', '法术工坊'], ['K', '实战数据'], ['H', '操作指南'], ['T', '战术暂停'], ['G', '悬停检视'], ['Tab', '极简视野']],
       ].map(pairs => {
         const p = make('p', 'v4HelpKeysRow');
         pairs.forEach(([kbd, label], index) => {
@@ -700,6 +760,8 @@ export function createHudLayout({ doc = globalThis.document, onTone, showEvent }
     helpKeyRow.append(
       make('kbd', '', '', 'V'),
       make('span', '', '', ' 借用秘典（长按过载）　'),
+      make('kbd', '', '', 'K'),
+      make('span', '', '', ' 实战数据　'),
       make('kbd', '', '', 'Tab'),
       make('span', '', '', ' 切换极简战斗视野'),
     );

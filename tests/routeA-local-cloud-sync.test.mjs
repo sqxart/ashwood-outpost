@@ -404,9 +404,9 @@ test('真多用户服务端(远端Tier 0)与本地模拟端协同完成造法/�
   const customSpell = latest().library.find(s => s.name === '极光脉冲弹');
   assert.ok(customSpell?.id.startsWith('generated-'));
 
-  // 2) 对仅存在于本地 IDB 的自创魔法发起 revise（服务端靠 localSim.previous 校验）。
+  // 2) 对仅存在于本地 IDB 的自创魔法发起 revise（V6 起修订 0 消耗，服务端靠 localSim.previous 校验）。
   await post('research', { request: '强化脉冲并缩短冷却', mode: 'revise', baseId: customSpell.id });
-  assert.equal(latest().profile.researchPoints, 24);
+  assert.equal(latest().profile.researchPoints, 30);
   await until(() => latest().library.some(s => s.name === '炽焰修订式' && s.parentId === customSpell.id), '基于本地自创法术修订成功');
 
   // 3) 本地升级为 Tier 2 后与远端未知的本地自创冰系法术做双系融法（fusion）。
@@ -417,20 +417,20 @@ test('真多用户服务端(远端Tier 0)与本地模拟端协同完成造法/�
     request: '融合火焰与冰脉冲为双系星陨', mode: 'fusion',
     baseId: fireSkill.id, secondaryId: customSpell.id,
   });
-  assert.equal(latest().profile.researchPoints, 10);
+  assert.equal(latest().profile.researchPoints, 16);
   await until(() => latest().library.some(s => s.name === '冰雷双系星陨'), '双系融法协同成功');
   const fused = latest().library.find(s => s.name === '冰雷双系星陨');
   assert.deepEqual(fused.fusionElements, ['fire', 'ice']);
 
-  // 4) 失败任务触发本地全额退点（10 -> 0 -> 10），随后触发 research-resume（10 -> 0 -> 核销入库），并通过 research-adopt 装配。
+  // 4) 失败任务触发本地全额退点（16 -> 6 -> 16），随后触发 research-resume（16 -> 6 -> 核销入库），并通过 research-adopt 装配。
   const failRes = await post('research', { request: '触发失败的实验法术' });
-  assert.equal(latest().profile.researchPoints, 0);
+  assert.equal(latest().profile.researchPoints, 6);
   await until(() => latest().research?.jobs?.find(j => j.id === failRes.jobId)?.status === 'failed'
-    && latest().profile.researchPoints === 10, '远端失败后本地自动全额退点');
+    && latest().profile.researchPoints === 16, '远端失败后本地自动全额退点');
   assert.equal(latest().profile.reservedPoints, 0);
 
   await post('research-resume', { jobId: failRes.jobId, feedback: '改用稳定弹道重试' });
-  assert.equal(latest().profile.researchPoints, 0);
+  assert.equal(latest().profile.researchPoints, 6);
   assert.equal(latest().profile.reservedPoints, 10);
   await until(() => latest().research?.jobs?.find(j => j.id === failRes.jobId)?.status === 'ready'
     && latest().profile.reservedPoints === 0, '续作完成后核销本次本地研究点');

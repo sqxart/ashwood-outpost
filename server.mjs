@@ -180,7 +180,7 @@ async function body(req, maxBytes = 32768) {
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
 }
-const gamePosts = new Set(['create','delete-world','enter','camp','pause','input','attack','dash','research','research-resume','research-cancel','research-adopt','adopt-manual','research-dismiss','forge-blueprint','upgrade','weapon','difficulty','cast','equip','unequip','equip-chip','companion-kind','delete-skill','activate','save','station-revert','relic-choose','relic-equip','relic-set','abyss-boon','abyss-boon-reroll','overclock','spell-share','event-choice','trial-range','trial-spell','skip-trials','range-options','claim-captured-spell']);
+const gamePosts = new Set(['create','delete-world','enter','camp','pause','input','attack','dash','research','research-resume','research-cancel','research-adopt','adopt-manual','research-dismiss','forge-blueprint','upgrade','weapon','difficulty','cast','equip','unequip','equip-chip','companion-kind','delete-skill','activate','save','station-revert','relic-choose','relic-equip','relic-set','abyss-boon','abyss-boon-reroll','overclock','spell-share','spell-refactor','prune-lineage','trial-range','trial-spell','skip-trials','range-options','claim-captured-spell','event-choice']);
 const sessionPosts = new Set(['export','revoke-export','vip']);
 const values = value => (value || '').split(/[\s,]+/).filter(Boolean);
 function hosts() {
@@ -242,6 +242,8 @@ function validateFirstWrite(action, data) {
     case 'relic-set': return hub.guestGame().setEquippedRelics(data.ids);
     case 'relic-equip': return Array.isArray(data.ids) ? hub.guestGame().setEquippedRelics(data.ids) : hub.guestGame().equipRelic(data.relicId, data.equip !== false);
     case 'spell-share': return hub.guestGame().importSharedSpell(data?.code ?? data?.spell);
+    case 'spell-refactor': return hub.guestGame().refactorSkill({ baseId: data?.baseId, operatorId: data?.operatorId, equipSlot: data?.equipSlot });
+    case 'prune-lineage': return hub.guestGame().pruneLineageSkills({ rootId: data?.rootId });
     case 'trial-spell': return normalizeSharedSpell(data?.spell);
     case 'event-choice': throw new Error('当前无法处理肉鸽事件');
     case 'range-options': throw new Error('当前不在法术靶场中');
@@ -853,6 +855,14 @@ async function gameApi(req, res, url, game, research, handle = null, parsedBody,
           const result = game.importSharedSpell(data?.code ?? data?.spell);
           return respond({ ok: true, ...result, research: research.public() });
         }
+        case '/api/spell-refactor': {
+          const result = game.refactorSkill({ baseId: data?.baseId, operatorId: data?.operatorId, equipSlot: data?.equipSlot });
+          return respond({ ok: true, ...result, research: research.public() });
+        }
+        case '/api/prune-lineage': {
+          const result = game.pruneLineageSkills({ rootId: data?.rootId });
+          return respond({ ok: true, ...result, research: research.public() });
+        }
         case '/api/trial-spell': {
           const startedAt = Date.now();
           const spell = normalizeSharedSpell(data?.spell);
@@ -969,6 +979,7 @@ export const SIM_SRC_ALLOWLIST = new Set([
   'caster.mjs',
   'chunk-key.mjs',
   'codex-enemy-pool.mjs',
+  'combat-telemetry.mjs',
   'companions.mjs',
   'content-guard.mjs',
   'crypto-compat.mjs',
@@ -1009,6 +1020,7 @@ export const SIM_SRC_ALLOWLIST = new Set([
   'space.mjs',
   'spell-feedback.mjs',
   'spell-ops.mjs',
+  'spell-refactor.mjs',
   'spell-share.mjs',
   'spell-state.mjs',
   'station-evolution.mjs',
@@ -1097,7 +1109,7 @@ function serveBytes(req, res, filename, bytes, cacheControl = 'no-cache') {
 /** 静态页面及共享模块直接读盘，无须打开或驱逐游戏会话。 */
 async function serveStatic(req, res, url) {
   let filename;
-  if (['generator.mjs','space.mjs','structures.mjs','economy.mjs','movement.mjs','entity-kinds.mjs','pieces.mjs','ruin-dag.mjs','field-sites.mjs','spell-share.mjs','spell-feedback.mjs','content-guard.mjs','toy-spell-prompt.mjs','offline-spell-compiler.mjs','hero-buffs.mjs','codex-enemy-pool.mjs','encounter-director.mjs'].some(f=>url.pathname==='/shared/'+f)) filename=join(root,'src',url.pathname.split('/').at(-1));
+  if (['generator.mjs','space.mjs','structures.mjs','economy.mjs','movement.mjs','entity-kinds.mjs','pieces.mjs','ruin-dag.mjs','field-sites.mjs','spell-share.mjs','spell-feedback.mjs','content-guard.mjs','toy-spell-prompt.mjs','offline-spell-compiler.mjs','hero-buffs.mjs','codex-enemy-pool.mjs','encounter-director.mjs','combat-telemetry.mjs','spell-refactor.mjs'].some(f=>url.pathname==='/shared/'+f)) filename=join(root,'src',url.pathname.split('/').at(-1));
   else if(url.pathname==='/public/monster-catalog.mjs') filename=join(root,'public','monster-catalog.mjs');
   else {
     let relative;

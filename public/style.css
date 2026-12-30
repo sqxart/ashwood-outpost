@@ -2349,6 +2349,13 @@ html[data-toy-mode="1"] #hubWorkshop .jobs-section { display: none !important; }
   }
 }
 @media (max-width: 760px) {
+  .telemetry-bar-row { grid-template-columns: 78px 1fr 84px; font-size: 11px; }
+  .refactor-card-grid { grid-template-columns: 1fr; }
+  .forge-ready-hud-bar { bottom: 196px; max-width: calc(100vw - 24px); white-space: normal; flex-wrap: wrap; justify-content: center; }
+  .combat-rest-refactor-pill { bottom: 154px; max-width: calc(100vw - 24px); }
+  .defeat-settlement-card { width: calc(100vw - 24px); padding: 14px; }
+}
+@media (max-width: 760px) {
   /* 顶栏实际行高推开血条；事件面板仍以覆盖整个视口的 HUD 为定位基准。 */
   #worldHud {
     display: grid;
@@ -2794,3 +2801,221 @@ dialog.spell-feedback-dialog .feedback-ops button.primary {
   border: 1px solid #38bdf8;
 }
 /* === hud-monster end === */
+
+/* === v6 combat-driven spellcraft === */
+#hubWorkshop.v4-workshop-telemetry .workshop-workbench,
+#hubWorkshop.v4-workshop-telemetry #workshopHallSection { display: none; }
+#hubWorkshop:not(.v4-workshop-telemetry) #workshopTelemetrySection { display: none; }
+
+.workshop-telemetry-section { display: grid; gap: 14px; }
+.telemetry-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.telemetry-header h3 { margin: 0 0 4px; }
+.telemetry-scope-toggle { display: inline-flex; gap: 6px; }
+.telemetry-scope-toggle button.is-active { background: var(--aw-ink, #161616); color: #fffa00; border-color: var(--aw-ink, #161616); }
+.telemetry-card { border: 1px solid var(--aw-rule, #ccc); border-top: 3px solid var(--aw-purple, #6b21a8); background: #fff; padding: 12px 14px; display: grid; gap: 10px; }
+.telemetry-card h4 { margin: 0; font-size: 13px; }
+.telemetry-bars { display: grid; gap: 6px; }
+.telemetry-bar-row { display: grid; grid-template-columns: 96px 1fr 100px; align-items: center; gap: 10px; font-size: 12px; }
+.telemetry-bar-track { height: 10px; background: #ecebe4; border-radius: 99px; overflow: hidden; }
+.telemetry-bar-fill { height: 100%; background: linear-gradient(90deg, #6b21a8, #c2410c); transition: width .2s ease; }
+.telemetry-table-wrap { overflow-x: auto; }
+.telemetry-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.telemetry-table th, .telemetry-table td { padding: 6px 8px; border-bottom: 1px solid #e5e5df; text-align: left; white-space: nowrap; }
+.telemetry-table th { background: #f6f5ef; font-weight: 700; }
+.telemetry-split { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.telemetry-split p { margin: 6px 0 0; font-size: 12px; color: #333; }
+
+.refactor-rollback-bar { margin: 8px 0 6px; padding: 6px 10px; border: 1px solid var(--aw-rule, #d9d9d6); border-left: 3px solid var(--aw-ink, #161616); background: #fff; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--aw-ink-2, #5c5c5c); }
+.refactor-rollback-bar[hidden] { display: none; }
+.refactor-rollback-btn { min-height: 28px; padding: 3px 10px; font-size: 11px; font-weight: 700; background: var(--aw-paper, #f4f4f2); color: var(--aw-ink, #161616); border: 1px solid var(--aw-ink, #161616); clip-path: none; white-space: nowrap; }
+@media (hover: hover) and (pointer: fine) {
+  .refactor-rollback-btn:hover:not(:disabled) { background: var(--aw-signal, #fffa00); color: var(--aw-ink, #161616); }
+}
+.refactor-quick-panel { margin: 8px 0 10px; border: 1px solid var(--aw-rule, #d9d9d6); border-left: 4px solid var(--aw-ink, #161616); background: var(--aw-paper, #f4f4f2); }
+.refactor-quick-panel[hidden] { display: none; }
+.refactor-quick-head { list-style: none; cursor: pointer; padding: 8px 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; user-select: none; }
+.refactor-quick-head::-webkit-details-marker { display: none; }
+.refactor-quick-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.refactor-quick-toggle-cue { flex-shrink: 0; padding: 2px 8px; border: 1px solid var(--aw-rule, #d9d9d6); background: var(--aw-panel, #fff); color: var(--aw-ink, #161616); font-size: 11px; font-weight: 700; }
+.refactor-neutral-labels { display: flex; flex-wrap: wrap; gap: 6px; }
+.refactor-neutral-chip { padding: 2px 8px; background: var(--aw-chip, #e4e4e0); border: 1px solid var(--aw-rule, #d9d9d6); border-left: 3px solid var(--aw-ink, #161616); color: var(--aw-ink, #161616); font-size: 11px; font-weight: 600; }
+.refactor-card-grid { padding: 0 12px 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; border-top: 1px dashed var(--aw-rule, #d9d9d6); padding-top: 10px; }
+.refactor-op-card, .research-panel .refactor-op-card { display: grid; align-content: start; gap: 4px; width: 100%; min-width: 0; margin: 0; text-align: left; padding: 9px 11px; background: var(--aw-panel, #fff); border: 1px solid var(--aw-rule, #d9d9d6); border-left: 3px solid var(--aw-ink, #161616); border-radius: 0; clip-path: none; box-sizing: border-box; cursor: pointer; transition: background-color .14s var(--aw-mech), border-color .14s var(--aw-mech); }
+.refactor-op-card.is-recommended, .research-panel .refactor-op-card.is-recommended { border-color: var(--aw-ink, #161616); border-left: 4px solid var(--aw-signal, #fffa00); background: #fffef2; }
+@media (hover: hover) and (pointer: fine) {
+  .refactor-op-card:hover:not(:disabled), .research-panel .refactor-op-card:hover:not(:disabled) { background: var(--aw-signal, #fffa00); border-color: var(--aw-ink, #161616); }
+}
+.refactor-op-badge { display: inline-block; width: fit-content; padding: 1px 6px; border-radius: 0; background: var(--aw-ink, #161616); color: var(--aw-signal, #fffa00); font-size: 10px; font-weight: 700; }
+.refactor-op-card strong { font-size: 13px; color: var(--aw-ink, #161616); }
+.refactor-op-card small { font-size: 11px; color: var(--aw-ink-2, #5c5c5c); line-height: 1.35; }
+
+/* 魔法库瘦身：保留底层测试依赖 DOM 顺序，视觉层收束为槽位 + [重构] + [技能卡] + [⋯ 更多] */
+:is(#hubWorkshop, #magicDialog) .magic-row.v6-slim-card > .magic-actions > .danger-btn,
+:is(#hubWorkshop, #magicDialog) .magic-row.v6-slim-card > .chip-actions,
+:is(#hubWorkshop, #magicDialog) .magic-row.v6-slim-card > .share-copy-btn,
+:is(#hubWorkshop, #magicDialog) .magic-row.v6-slim-card > .share-card-btn,
+:is(#hubWorkshop, #magicDialog) .magic-row.v6-slim-card > .visibility-toggle-btn,
+:is(#hubWorkshop, #magicDialog) .magic-row.v6-slim-card > .captured-revise-btn,
+:is(#hubWorkshop, #magicDialog) .magic-row.v6-slim-card > .feedback-row-btn { display: none; }
+.magic-lineage-meta { margin: 2px 0 6px !important; font-size: 11px !important; color: var(--aw-ink-2, #5c5c5c); font-weight: 600; }
+.chip-active-badge { background: #dcfce7; border-color: #16a34a; color: #14532d; }
+.magic-primary-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.magic-more-menu { position: relative; display: inline-block; }
+.magic-more-menu > summary { list-style: none; cursor: pointer; padding: 5px 10px; border: 1px solid #bbb; background: #f6f6f2; font-size: 12px; min-height: 30px; display: inline-flex; align-items: center; }
+.magic-more-menu > summary::-webkit-details-marker { display: none; }
+.magic-more-popover { margin-top: 6px; padding: 8px; border: 1px solid #bbb; background: #fff; display: flex; flex-wrap: wrap; gap: 6px; }
+.lineage-history-drawer { margin-top: 10px; border-top: 1px dashed var(--aw-rule, #d9d9d6); padding-top: 8px; }
+.lineage-history-drawer > summary { cursor: pointer; font-size: 12px; color: var(--aw-ink, #161616); font-weight: 700; }
+.lineage-history-body { margin-top: 8px; display: grid; gap: 8px; padding-left: 10px; border-left: 2px solid var(--aw-ink, #161616); }
+.lineage-prune-btn { width: fit-content; font-size: 11px; padding: 4px 10px; }
+
+.forge-ready-hud-bar {
+  position: absolute;
+  bottom: 186px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: min(560px, calc(100vw - 24px));
+  white-space: nowrap;
+  flex-wrap: nowrap;
+  padding: 8px 12px;
+  border: 1px solid var(--aw-ink, #161616);
+  border-top: 2px solid var(--aw-ink, #161616);
+  border-left: 4px solid var(--aw-signal, #fffa00);
+  background: rgba(244, 244, 242, 0.96);
+  color: var(--aw-ink, #161616);
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: auto;
+  z-index: 18;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .18);
+}
+.forge-ready-hud-bar button { min-height: 28px; padding: 3px 10px; font-size: 12px; white-space: nowrap; flex-shrink: 0; }
+.forge-ready-hud-bar button.primary { background: var(--aw-ink, #161616); color: var(--aw-panel, #fff); }
+.forge-ready-hud-bar .forge-ready-dismiss {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 50%;
+  clip-path: none;
+  cursor: pointer;
+  color: var(--aw-ink-2, #5c5c5c);
+  line-height: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .forge-ready-hud-bar .forge-ready-dismiss:hover { background: rgba(22, 22, 22, 0.08); color: var(--aw-ink, #161616); }
+}
+.forge-ready-ring { position: absolute; inset: 0; width: 26px; height: 26px; pointer-events: none; overflow: visible; }
+.forge-ready-ring-track { fill: none; stroke: rgba(22, 22, 22, 0.16); stroke-width: 2.2; }
+.forge-ready-ring-prog {
+  fill: none;
+  stroke: var(--aw-ink, #161616);
+  stroke-width: 2.2;
+  stroke-linecap: butt;
+  stroke-dashoffset: 0;
+  animation-name: forgeReadyRingClockwise;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+@keyframes forgeReadyRingClockwise {
+  from { stroke-dashoffset: 0px; }
+  to { stroke-dashoffset: calc(-1 * var(--forge-ring-circ, 65.9734px)); }
+}
+.forge-ready-ring-x {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+}
+.interaction-sidecar-btn {
+  margin-left: 8px;
+  background: rgba(22, 22, 22, 0.92);
+  color: var(--aw-paper, #f4f4f2);
+  border: 1px solid var(--aw-ink, #161616);
+  border-left: 4px solid var(--aw-signal, #fffa00);
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color .12s var(--aw-mech), color .12s var(--aw-mech);
+}
+@media (hover: hover) and (pointer: fine) {
+  .interaction-sidecar-btn:hover:not(:disabled) {
+    background: var(--aw-signal, #fffa00);
+    color: var(--aw-ink, #161616);
+  }
+}
+.interaction-sidecar-btn[hidden] { display: none; }
+.combat-rest-refactor-pill {
+  position: absolute;
+  top: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 6px 12px;
+  border: 1px solid var(--aw-ink, #161616);
+  border-top: 2px solid var(--aw-ink, #161616);
+  border-left: 4px solid var(--aw-signal, #fffa00);
+  background: rgba(244, 244, 242, 0.94);
+  color: var(--aw-ink, #161616);
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: auto;
+  z-index: 15;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, .14);
+}
+.combat-rest-refactor-pill[hidden] { display: none; }
+.combat-rest-refactor-pill .interaction-sidecar-btn { margin-left: 0; padding: 4px 12px; min-height: 28px; border-left: 1px solid var(--aw-ink, #161616); }
+.defeat-settlement-card {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(440px, calc(100% - 24px));
+  background: #f4f4f2fc;
+  color: #161616;
+  border: 2px solid #161616;
+  border-top: 5px solid #b91c1c;
+  padding: 18px 20px;
+  display: grid;
+  gap: 10px;
+  pointer-events: auto;
+  z-index: 22;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .35);
+}
+.defeat-settlement-card[hidden] { display: none; }
+.defeat-settlement-card h3 { margin: 0; font-size: 18px; }
+.defeat-stats-line, .defeat-threat-line { margin: 0; font-size: 12px; color: #333; line-height: 1.5; }
+.defeat-threat-line { font-weight: 600; color: #7f1d1d; }
+.defeat-settlement-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.defeat-settlement-actions button { flex: 1 1 110px; min-height: 36px; }
+.refactor-retry-banner {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  background: #fef2f2;
+  border: 1px solid #dc2626;
+  border-left: 4px solid #b91c1c;
+  font-size: 12px;
+  font-weight: 600;
+}
+.refactor-retry-banner[hidden] { display: none; }
+/* === v6 combat-driven spellcraft end === */

@@ -1,3 +1,4 @@
+import { resetRoomTelemetry } from './combat-telemetry.mjs';
 import { randomUUID } from './crypto-compat.mjs';
 import { controlDuration, damage, distance, exposed, fx, lineClear, note, resolveSkillElement } from '../world.mjs';
 import { CHUNK_SIZE, chunkAt, chunkKey, seedNumber, hash } from './generator.mjs';
@@ -1186,6 +1187,7 @@ function enterNextFloor(game, option) {
   game.chunks.clear();
   game.center = null;
   game.store.clearAbyssRoom();
+  resetRoomTelemetry(w);
   w.combatTuning = abyssCombatTuning(m.difficulty, m.floor, m.activeMutations, m.mutationLevels, m.domainLaws);
   game.applyBonuses();
   const entryShield = 24 * countBoon(w, 'boon-aegis-shell') + 40 * countBoon(w, 'boon-abyss-bastion') + (p.bonuses.openingShieldBonus ?? 0);

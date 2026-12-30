@@ -1,3 +1,5 @@
+import { enableCombatTelemetry, resetCombatTelemetry, resetRoomTelemetry, projectCombatTelemetry } from './combat-telemetry.mjs';
+import { buildRefactoredSpell, normalizeLineage } from './spell-refactor.mjs';
 import { inspectionReady, recordInspection, runInspectionTask, cancelOwnerInspections } from './inspection-adapter.mjs';
 import { frozenCopy } from './public-state.mjs';
 import { markMilestone, teachingBlocker } from './progression.mjs';
@@ -707,6 +709,8 @@ export class StreamingWorld {
     }
     if(this.runtime.mission?.id){this.runtime.mission.runId ||= randomUUID();this.runtime.mission.progress ||= {};}
     if(this.runtime.mission?.id==='T1')this.profile.awakenSpark();
+    if(!deferSave && mission)resetCombatTelemetry(this.runtime);
+    else enableCombatTelemetry(this.runtime);
     for(const k of arrays)this.runtime[k]=[];this.runtime.enemies=[];this.runtime.props=[];this.runtime.obstacles=[];
     this.applyBonuses();this.syncEquippedSkills();
     const p=this.runtime.player;
@@ -1887,14 +1891,119 @@ export class StreamingWorld {
       if(this.isPlayerForgedSkill(skill))this.emitRetentionEvent(skill,reason,missionId);
     }
   }
-  /** 在据点或世界中装配六槽，并持久化默认配置。 */
+  /** 判断当前世界是否处于脱战安全状态（决定换槽/重构是否 0s 就绪）。 */
+  isOutOfCombat(){
+    const w=this.runtime;
+    if(!w)return true;
+    if(w.mission?.kind==='range')return true;
+    const m=w.mission;
+    const room=m?.abyss?m.rooms?.[0]:m?.gauntlet?m.rooms?.[m.roomIndex]:null;
+    if(room&&(room.cleared||room.rest))return true;
+    const p=w.player;
+    if(!p)return true;
+    const nearSafeProp=(w.props||[]).some(prop=>{
+      if(!prop||prop.hp<=0)return false;
+      const dist=Math.hypot((prop.x??0)-(p.x??0),(prop.y??0)-(p.y??0));
+      if(Math.abs((prop.z??0)-(p.z??0))>2.5)return false;
+      if(prop.kind==='trial-stele'||prop.poiKind==='field-anvil'||prop.poiKind==='element-altar'||prop.raidAnvil)return dist<=3.6;
+      if(prop.kind==='beacon'&&prop.active)return dist<=6.5;
+      return false;
+    });
+    if(nearSafeProp)return true;
+    const hasLiveThreat=(w.enemies||[]).some(e=>e&&e.hp>0&&!e.dead&&Math.abs((e.z??0)-(p.z??0))<2.5&&Math.hypot((e.x??0)-(p.x??0),(e.y??0)-(p.y??0))<=14);
+    return !hasLiveThreat;
+  }
+  /** 在据点或世界中装配六槽，并持久化默认配置（激战换槽继承冷却并至少 1.0s 缓冲）。 */
   equip(id,slot){
     if(!ALL_SLOTS.includes(slot))throw new Error('请选择有效法术槽位');
     if(!unlockedSlots(this.profile.state).includes(slot))throw new Error(slotLockMessage(slot));
     const skill=this.library.find(a=>a.id===id);if(!skill)throw new Error('魔法不存在');
     this.profile.setEquipped(slot,id);
-    if(this.runtime){this.runtime.skills=this.runtime.skills.filter(a=>a.slot!==slot).concat({...copy(skill),slot});this.runtime.librarySkillIds=[...new Set([...(this.runtime.librarySkillIds||[]),id])];this.save();}
+    if(this.runtime){
+      const w=this.runtime,p=w.player;
+      const old=w.skills.find(a=>a.slot===slot);
+      if(old&&old.id!==id){
+        w.active=w.active.filter(a=>(a.abilityId??a.skillId)!==old.id);
+        w.projectiles=w.projectiles.filter(b=>b.abilityId!==old.id);
+        w.fields=w.fields.filter(f=>f.abilityId!==old.id);
+        w.effects=w.effects.filter(f=>f.abilityId!==old.id);
+        clearAbilityStatuses(w,old.id,false);
+      }
+      w.skills=w.skills.filter(a=>a.slot!==slot).concat({...copy(skill),slot});
+      w.librarySkillIds=[...new Set([...(w.librarySkillIds||[]),id])];
+      p.cooldowns??={};
+      if(w.mission?.kind==='range'){
+        p.cooldowns[slot]=0;
+      }else if(!old||old.id!==id){
+        if(this.isOutOfCombat()){
+          p.cooldowns[slot]=0;
+        }else{
+          const rem=Math.max(0,(p.cooldowns[slot]??0)-w.time);
+          p.cooldowns[slot]=w.time+(rem>=1?rem:1);
+        }
+      }
+      this.save();
+    }
     this.message=`已将 ${skill.name} 装配至 ${slot.toUpperCase()} 槽。`;
+  }
+  /** 0 消耗定向重构：生成新一代 ID（保留旧代护住芯片引用），若原法术在槽则自动热更。 */
+  refactorSkill({baseId=null,operatorId,equipSlot=null}={}){
+    if(this.profile.state.tier<1)throw new Error(this.profile.state.sparkAwakened?'先通关第一试炼层，解锁术式修订':'修订术式需先通关第一试炼层（Tier 1）。');
+    const tier=Math.max(1,this.profile.state.tier||1);
+    const resolvedBaseId=baseId||ALL_SLOTS.map(s=>this.profile.state.equipped?.[s]).find(Boolean)||this.library[0]?.id;
+    const baseSkill=this.library.find(s=>s.id===resolvedBaseId);
+    if(!baseSkill)throw new Error('请选择要重构的已有魔法');
+    const candidate=buildRefactoredSpell(baseSkill,operatorId,{tier});
+    compileCheckAbility(candidate.source);
+    this.verifySharedSpellSandbox(candidate);
+    const entry=this.recordSkill(candidate);
+    const equippedSlots=ALL_SLOTS.filter(s=>this.profile.state.equipped?.[s]===baseSkill.id);
+    const targetSlots=equipSlot&&ALL_SLOTS.includes(equipSlot)&&unlockedSlots(this.profile.state).includes(equipSlot)
+      ?[...new Set([equipSlot,...equippedSlots])]
+      :equippedSlots;
+    for(const slot of targetSlots){
+      this.equip(entry.id,slot);
+    }
+    const ln=normalizeLineage(entry.lineage,entry);
+    this.message=targetSlots.length
+      ?`已完成重构《${entry.name}》（v${ln.version}），已热更至 ${targetSlots.map(s=>s.toUpperCase()).join('/')} 槽。`
+      :`已完成重构《${entry.name}》（v${ln.version}），已收入魔法库并保留旧代。`;
+    return {entry,replacedSlots:targetSlots,baseId:baseSkill.id,operatorId};
+  }
+  /** 清理同谱系下未装备且未灌注共鸣芯片的历史旧代法术，防刷屏同时护住引用。 */
+  pruneLineageSkills({rootId=null}={}){
+    const equippedIds=new Set(Object.values(this.profile.state.equipped||{}).filter(Boolean));
+    const chipIds=new Set([this.profile.state.chips?.companion,this.profile.state.chips?.anchor].filter(Boolean));
+    const groups=new Map();
+    for(const skill of this.library){
+      const ln=normalizeLineage(skill.lineage,skill);
+      if(rootId&&ln.rootId!==rootId)continue;
+      if(!groups.has(ln.rootId))groups.set(ln.rootId,[]);
+      groups.get(ln.rootId).push({skill,ln});
+    }
+    const removable=[];
+    for(const items of groups.values()){
+      if(items.length<=1)continue;
+      const sorted=[...items].sort((a,b)=>(b.ln.version-a.ln.version));
+      const latestId=sorted[0].skill.id;
+      for(const {skill} of sorted){
+        if(skill.id===latestId)continue;
+        if(equippedIds.has(skill.id)||chipIds.has(skill.id))continue;
+        if(this.library.length-removable.length<=1)break;
+        removable.push(skill.id);
+      }
+    }
+    const removedIds=[];
+    for(const id of removable){
+      try{
+        this.deleteSkill(id);
+        removedIds.push(id);
+      }catch{
+        break;
+      }
+    }
+    this.message=removedIds.length?`已清理 ${removedIds.length} 个未装备旧代法术。`:'没有可清理的未装备旧代法术。';
+    return {removedIds,count:removedIds.length};
   }
   unequip(slot) {
     this.profile.unequipSlot(slot);
@@ -2166,6 +2275,7 @@ export class StreamingWorld {
       dummyPreset:RANGE_DUMMY_PRESETS.includes(this.rangePrefs?.dummyPreset)?this.rangePrefs.dummyPreset:'static',
       immortal:this.rangePrefs?.immortal!==false};
     this.rangePrefs={...prefs};
+    enableCombatTelemetry(this.runtime);
     this.runtime.enemies=rangeDummySpecs(prefs.dummyPreset).map(spec=>makeRangeDummy(spec,this.runtime.time));
     this.runtime.props=layout.props.map(prop=>structuredClone(prop));this.runtime.obstacles=[];
     const goalText=isMultiEquipped
@@ -2441,7 +2551,7 @@ export class StreamingWorld {
       worlds:sameEpoch?null:worlds,profile:projectedProfile,hub:sameProfile?null:hubEntries(this.profile.state,sameEpoch&&w?null:worlds),nearby:this.nearby(),message:this.message,savedAt:this.lastSaved,chunks:sameEpoch?null:[...this.chunks.values()],space:sameEpoch?null:(w?.space||null),entities:projectedEntities,
       evolution:w?{notifications:evolutionNotifications}:null,
       nemesis:w?{intelCards}:null,
-      combat:w?{boss:projectBossSnapshot(w),paused:Boolean(w.paused),tacticalPaused:Boolean(w.tacticalPaused),player:{...p,...combatStatus(w),...relicChargeStatus(w),debuffs:playerDebuffs(w,vision),activeBuffs:observedHeroBuffs(p,w.time)||[],spellStacks:getHeroStacks(w)},vision,mistEchoes,enemies:w.enemies.filter(e=>revealed.has(e)),companions:w.companions||[],props:projectedProps,projectiles:w.projectiles,fields:w.fields,effects:relicFieldEffects(w),drops:w.drops,skills:sameProfile?null:w.skills.map(skill=>{
+      combat:w?{boss:projectBossSnapshot(w),paused:Boolean(w.paused),tacticalPaused:Boolean(w.tacticalPaused),telemetry:projectCombatTelemetry(w),player:{...p,...combatStatus(w),...relicChargeStatus(w),debuffs:playerDebuffs(w,vision),activeBuffs:observedHeroBuffs(p,w.time)||[],spellStacks:getHeroStacks(w)},vision,mistEchoes,enemies:w.enemies.filter(e=>revealed.has(e)),companions:w.companions||[],props:projectedProps,projectiles:w.projectiles,fields:w.fields,effects:relicFieldEffects(w),drops:w.drops,skills:sameProfile?null:w.skills.map(skill=>{
         const {source,inspector,...s}=skill;
         return {...s,element:s.element||resolveSkillElement(skill)};
       }),active:w.active.map(({source,memory,...a})=>a),defeated:w.defeated,stats:w.stats,events:w.events.slice(-15),...projectEncounterNotices(w)}:null,

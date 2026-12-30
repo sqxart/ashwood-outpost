@@ -191,16 +191,25 @@ export function renderSpellCardCanvas(canvas, spell, { shareCode = '', anonymous
   ctx.fillStyle = '#161616';
   ctx.font = 'bold 44px "Microsoft YaHei", sans-serif';
   ctx.fillText(String(spell?.name || '未命名术式').slice(0, 14), 48, 426);
-  if (fusion.length === 2) {
-    const fText = `双系 · ${ELEMENT_THEMES[fusion[0]]?.label || fusion[0]} × ${ELEMENT_THEMES[fusion[1]]?.label || fusion[1]}`;
-    ctx.fillStyle = theme.color;
-    ctx.font = 'bold 20px "Microsoft YaHei", sans-serif';
-    ctx.fillText(fText, 48, 470);
-  } else {
-    ctx.fillStyle = theme.color;
-    ctx.font = 'bold 20px "Microsoft YaHei", sans-serif';
-    ctx.fillText(`源系 · ${theme.label} · 立体术式`, 48, 470);
+  const rawVer = Number(spell?.lineage?.version ?? spell?.version ?? 1);
+  const lnVer = Number.isInteger(rawVer) && rawVer > 1 ? rawVer : 1;
+  const lnHistory = Array.isArray(spell?.lineage?.tweakHistory)
+    ? spell.lineage.tweakHistory.map(x => String(x || '').trim()).filter(Boolean).slice(-3)
+    : [];
+  const lnSuffix = (lnVer > 1 || lnHistory.length)
+    ? ` · v${lnVer}${lnHistory.length ? ` (${lnHistory.join(' → ')})` : ''}`
+    : '';
+  const baseMeta = fusion.length === 2
+    ? `双系 · ${ELEMENT_THEMES[fusion[0]]?.label || fusion[0]} × ${ELEMENT_THEMES[fusion[1]]?.label || fusion[1]}`
+    : `源系 · ${theme.label} · 立体术式`;
+  const maxMetaW = W - 96;
+  ctx.fillStyle = theme.color;
+  ctx.font = 'bold 20px "Microsoft YaHei", sans-serif';
+  let metaText = baseMeta + lnSuffix;
+  if (ctx.measureText(metaText).width > maxMetaW) {
+    metaText = wrapText(ctx, metaText, maxMetaW, 1)[0] || baseMeta;
   }
+  ctx.fillText(metaText, 48, 470);
 
   // 描述正文
   ctx.fillStyle = '#2d2d2d';

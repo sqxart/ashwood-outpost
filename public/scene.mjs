@@ -32,12 +32,37 @@ export function isLowEndIntegratedGpu(renderer) {
   return /Intel\(R\)\s*(UHD|HD)\s*Graphics/i.test(name);
 }
 
-export function resolveRendererProfile({ win = globalThis.window, software = false } = {}) {
+/** 在创建正式 WebGLRenderer 之前通过 1×1 临时画布探测 GPU 能力，避免低端核显提前锁定 MSAA/RGBA 后台缓冲。 */
+function probeCanvasGpuCaps(canvas) {
+  const doc = canvas?.ownerDocument ?? globalThis.document;
+  const scratch = doc?.createElement?.('canvas');
+  if (!scratch?.getContext) return { software: false, lowEndGpu: false };
+  scratch.width = 1;
+  scratch.height = 1;
+  let gl = null;
+  try {
+    gl = scratch.getContext('webgl2', { powerPreference: 'high-performance' })
+      || scratch.getContext('webgl', { powerPreference: 'high-performance' });
+    if (!gl?.getParameter) return { software: false, lowEndGpu: false };
+    const shim = { getContext: () => gl };
+    return {
+      software: isSoftwareRenderer(shim),
+      lowEndGpu: isLowEndIntegratedGpu(shim),
+    };
+  } catch {
+    return { software: false, lowEndGpu: false };
+  } finally {
+    try { gl?.getExtension?.('WEBGL_lose_context')?.loseContext?.(); } catch {}
+  }
+}
+
+export function resolveRendererProfile({ win = globalThis.window, software = false, lowEndGpu = false } = {}) {
   const params = new URLSearchParams(win?.location?.search);
   const isMobile = Boolean(params.get('mobile') === '1' || params.get('touch') === '1' ||
     win?.matchMedia?.('(pointer: coarse)').matches || /Android|iPhone|iPad|iPod|Mobile|BiliApp|MicroMessenger/i.test(win?.navigator?.userAgent || ''));
   const dpr = win?.devicePixelRatio || 1;
   if (software) return { isMobile, antialias: !isMobile, pixelRatio: 1, defaultQuality: 'low', dustCount: isMobile ? 48 : 144 };
+  if (lowEndGpu) return { isMobile, antialias: false, pixelRatio: 1, defaultQuality: 'low', dustCount: isMobile ? 48 : 144 };
   if (!isMobile) return { isMobile, antialias: true, pixelRatio: Math.min(dpr, 1.5), defaultQuality: 'high', dustCount: 144 };
   const lowTier = (win?.navigator?.hardwareConcurrency ?? 4) <= 6 || (win?.navigator?.deviceMemory ?? 4) <= 4;
   return { isMobile, antialias: true, pixelRatio: lowTier ? Math.min(dpr, 1.5) : Math.min(dpr, 2), defaultQuality: 'low', dustCount: 48 };
@@ -112,13 +137,19 @@ export class WorldScene {
     this.dispose = () => { notice?.remove(); this.takeStartupNotices?.(); };
   }
   initializeWorld(canvas) {
-    const initialProfile = resolveRendererProfile();
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: initialProfile.antialias });
+    const probedGpu = probeCanvasGpuCaps(canvas);
+    const initialProfile = resolveRendererProfile({ software: probedGpu.software, lowEndGpu: probedGpu.lowEndGpu });
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: initialProfile.antialias,
+      alpha: false,
+      powerPreference: 'high-performance',
+    });
     // 关闭每帧着色器编连后的同步 gl.getProgramInfoLog() 阻塞，避免战斗首发特效或受击时冻帧。
     if (this.renderer.debug) this.renderer.debug.checkShaderErrors = false;
     this.softwareRenderer = isSoftwareRenderer(this.renderer);
     this.lowEndGpu = isLowEndIntegratedGpu(this.renderer);
-    this.renderProfile = resolveRendererProfile({ software: this.softwareRenderer });
+    this.renderProfile = resolveRendererProfile({ software: this.softwareRenderer, lowEndGpu: this.lowEndGpu });
     this.renderer.setPixelRatio(this.renderProfile.pixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.scene = new THREE.Scene(); this.scene.background = new THREE.Color(0xcbd2c1);

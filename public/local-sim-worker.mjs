@@ -16,7 +16,7 @@ const immediateActions = new Set([
   'save', 'camp', 'upgrade', 'difficulty', 'weapon', 'companion-kind', 'equip', 'unequip', 'equip-chip',
   'delete-skill', 'adopt-manual', 'abyss-boon', 'abyss-boon-reroll', 'overclock', 'relic-choose',
   'relic-equip', 'relic-set', 'station-revert', 'create', 'delete-world', 'enter',
-  'spell-share', 'trial-spell', 'event-choice', 'skip-trials', 'claim-captured-spell',
+  'spell-share', 'spell-refactor', 'prune-lineage', 'trial-spell', 'event-choice', 'skip-trials', 'claim-captured-spell',
 ]);
 let simDepsPromise;
 let archiveTouched = false;

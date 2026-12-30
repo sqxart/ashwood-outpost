@@ -1,3 +1,4 @@
+import { resetRoomTelemetry } from './combat-telemetry.mjs';
 import { randomUUID } from './crypto-compat.mjs';
 import { CHUNK_SIZE, chunkAt, chunkKey, seedNumber, hash } from './generator.mjs';
 import { MISSIONS, missionState } from './missions.mjs';
@@ -214,6 +215,7 @@ function enterNextRoom(game, option) {
   game.input = {}; game.inputAt = -Infinity; game.pendingAttack = null;
   game.unloadedTotal += game.chunks.size;
   game.chunks.clear(); game.center = null;
+  resetRoomTelemetry(w);
   game.syncChunks();
   ensurePendingEvent(m,room);
   game.message = `第 ${m.roomIndex + 1} / ${m.totalRooms} 房 · ${room.name}。${option.bonusSummary}。`;

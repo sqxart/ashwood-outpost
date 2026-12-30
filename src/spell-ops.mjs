@@ -1,3 +1,4 @@
+import { recordSpellShield, recordSpellControl } from './combat-telemetry.mjs';
 import * as space from './space.mjs';
 import { ELEMENTS } from './economy.mjs';
 import { emitSimSpellOp } from './sim-hooks.mjs';
@@ -159,7 +160,7 @@ function handleBurstField(w,active,op,event,{p,caster,range,maxRadius,areaScale,
         for(const e of targetsFor(w,caster.team))if(e.hp>0&&distance(e,at)<effR&&lineClear(w,at,e)){
           damage(w,e,dmg*(active.overcharged?1.35:1),{overcharged:active.overcharged,abilityId:abilityId,...source,element:ELEMENTS.includes(op.element)?op.element:'fire',center:at});
           if(impulse!==0&&e.hp>0&&!(e===w.player&&caster.preventHardControl)&&(w.enemies.includes(e)||e===w.player||(w.companions||[]).includes(e))){const d=Math.hypot(e.x-x,e.y-y),dir=d>1e-6?unit(e.x-x,e.y-y):active.aim,travel=impulse>0?impulse:-Math.min(Math.abs(impulse),Math.max(0,d-.35));
-            pushTarget(w,e,dir.x*travel,dir.y*travel,8);e.windup=0;e.rush=0;e.stunUntil=Math.max(e.stunUntil||0,w.time+.35);}
+            pushTarget(w,e,dir.x*travel,dir.y*travel,8);e.windup=0;e.rush=0;e.stunUntil=Math.max(e.stunUntil||0,w.time+.35);if(caster.kind==='hero'&&w.enemies.includes(e)&&abilityId)recordSpellControl(w,abilityId,1);}
         }
       }else{
         const dps=bounded(op.damage,1,isForbidden?40:(isV2?12:5),'区域每秒伤害'),duration=bounded(op.duration,.5,maxFieldDur,'区域持续');
@@ -190,7 +191,7 @@ function handleBeam(w,active,op,event,{p,caster,range,maxRadius,areaScale,shield
       const dir=unit(x2-x1,y2-y1);
       for(const e of targetsFor(w,caster.team))if(e.hp>0&&(!w.space||space.sameSurface(startAt,e))&&segmentDistance(e.x,e.y,x1,y1,actualEnd.x,actualEnd.y).distance<=width*areaScale*(active.overcharged?1.25:1)+.35&&lineClear(w,startAt,e)){
         damage(w,e,dmg*(active.overcharged?1.35:1),{overcharged:active.overcharged,abilityId:abilityId,...source,element,center:startAt});
-        if(push!==0&&e.hp>0&&!(e===w.player&&caster.preventHardControl)){pushTarget(w,e,dir.x*push,dir.y*push,8);e.windup=0;e.rush=0;e.stunUntil=Math.max(e.stunUntil||0,w.time+.35);}
+        if(push!==0&&e.hp>0&&!(e===w.player&&caster.preventHardControl)){pushTarget(w,e,dir.x*push,dir.y*push,8);e.windup=0;e.rush=0;e.stunUntil=Math.max(e.stunUntil||0,w.time+.35);if(caster.kind==='hero'&&w.enemies.includes(e)&&abilityId)recordSpellControl(w,abilityId,1);}
       }
       fx(w,'beam',(x1+actualEnd.x)/2,(y1+actualEnd.y)/2,{...source,x1,y1,x2:actualEnd.x,y2:actualEnd.y,z:startZ,surfaceId:startSurfaceId,width:width*areaScale,length:Math.max(.2,Math.hypot(actualEnd.x-x1,actualEnd.y-y1)),angle:Math.atan2(actualEnd.y-y1,actualEnd.x-x1),element,until:w.time+.24,overcharged:active.overcharged,abilityId});
 
@@ -287,9 +288,9 @@ function handleStatus(w,active,op,event,{p,caster,range,maxRadius,areaScale,shie
       const applyEffectTimers=()=>{
         if(!effSpec||target===w.player&&caster.preventHardControl)return;
         const until=w.time+duration;
-        if(effSpec.effect==='charm'){target.charmUntil=Math.max(target.charmUntil||0,until);target.windup=0;target.rush=0;}
-        else if(effSpec.effect==='stun'){target.stunUntil=Math.max(target.stunUntil||0,until);target.windup=0;target.rush=0;}
-        else if(effSpec.effect==='weaken'){target.weakenUntil=Math.max(target.weakenUntil||0,until);target.weakenScale=Math.min(target.weakenScale??1,effSpec.weakenMult);}
+        if(effSpec.effect==='charm'){target.charmUntil=Math.max(target.charmUntil||0,until);target.windup=0;target.rush=0;if(caster.kind==='hero'&&w.enemies.includes(target)&&abilityId)recordSpellControl(w,abilityId,1);}
+        else if(effSpec.effect==='stun'){target.stunUntil=Math.max(target.stunUntil||0,until);target.windup=0;target.rush=0;if(caster.kind==='hero'&&w.enemies.includes(target)&&abilityId)recordSpellControl(w,abilityId,1);}
+        else if(effSpec.effect==='weaken'){target.weakenUntil=Math.max(target.weakenUntil||0,until);target.weakenScale=Math.min(target.weakenScale??1,effSpec.weakenMult);if(caster.kind==='hero'&&w.enemies.includes(target)&&abilityId)recordSpellControl(w,abilityId,1);}
       };
       if(previous){
         const nextDps=Math.max(previous.dps,dps),until=Math.max(previous.until,w.time+duration),extension=until-previous.until;
@@ -324,7 +325,7 @@ function handlePush(w,active,op,event,{p,caster,range,maxRadius,areaScale,shield
       }
       const dir=unit(rdx,rdy);
       spend(active,force<=.6?force*.8:force*2);pushTarget(w,e,dir.x*force,dir.y*force,10);
-      e.stunUntil=Math.max(e.stunUntil||0,w.time+.45);e.windup=0;e.rush=0;fx(w,'wind',e.x,e.y,{...source,abilityId,z:e.z??0,surfaceId:e.surfaceId??null,radius:1});
+      e.stunUntil=Math.max(e.stunUntil||0,w.time+.45);e.windup=0;e.rush=0;if(caster.kind==='hero'&&w.enemies.includes(e)&&abilityId)recordSpellControl(w,abilityId,1);fx(w,'wind',e.x,e.y,{...source,abilityId,z:e.z??0,surfaceId:e.surfaceId??null,radius:1});
 
   return true;
 }
@@ -362,7 +363,10 @@ function handleShield(w,active,op,event,{p,caster,range,maxRadius,areaScale,shie
       const isForbidden=Boolean(active.forbidden),isV2=Number(active.budgetVersion)>=2;
       const cap=isForbidden?Math.max(shieldCap,300):shieldCap;
       const amount=bounded(op.amount,1,isForbidden?200:(isV2?60:30),'护盾'),duration=bounded(op.duration,.5,isForbidden?30:(isV2?12:6),'护盾持续');spend(active,amount*.8);
-      p.shield=Math.min(cap,(p.shield??0)+amount);p.shieldUntil=Math.max(p.shieldUntil??0,w.time+duration);fx(w,'shield',p.x,p.y,{...source,abilityId,z:p.z??0,surfaceId:p.surfaceId??null,radius:1.1});
+      const beforeShield=p.shield??0;
+      p.shield=Math.min(cap,beforeShield+amount);p.shieldUntil=Math.max(p.shieldUntil??0,w.time+duration);
+      if(caster.kind==='hero'&&abilityId&&p.shield>beforeShield)recordSpellShield(w,abilityId,p.shield-beforeShield);
+      fx(w,'shield',p.x,p.y,{...source,abilityId,z:p.z??0,surfaceId:p.surfaceId??null,radius:1.1});
 
   return true;
 }

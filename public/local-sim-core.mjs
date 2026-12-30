@@ -294,6 +294,16 @@ export function createLocalSimEngine(deps, options = {}) {
         body = { ok: true, ...result, research };
         break;
       }
+      case 'spell-refactor': {
+        const result = game.refactorSkill({ baseId: data?.baseId, operatorId: data?.operatorId, equipSlot: data?.equipSlot });
+        body = { ok: true, ...result, research };
+        break;
+      }
+      case 'prune-lineage': {
+        const result = game.pruneLineageSkills({ rootId: data?.rootId });
+        body = { ok: true, ...result, research };
+        break;
+      }
       case 'trial-spell': {
         let spell;
         try {

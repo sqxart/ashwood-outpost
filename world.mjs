@@ -6,6 +6,7 @@ import { markMilestone } from './src/progression.mjs';
 import { cloneSpellState, commitSpellState } from './src/spell-state.mjs';
 import { createSpellExecutor } from './src/spell-ops.mjs';
 import { computeSpellPowerBudget, getBuffPower, getHeroBuffEntry, getHeroStacks, observedHeroBuffs, recordHeroKillStack, clearRunSpellStacks, stepHeroBuffs, triggerRewindBuff } from './src/hero-buffs.mjs';
+import { recordEnemyDamage, recordHeroDamageTaken, recordSpellCast, recordCastBlocked, recordSpellHeal, recordSpellControl } from './src/combat-telemetry.mjs';
 import { entityMeta } from './src/entity-kinds.mjs';
 import { emitSimStep, emitSimDamage, emitSimHit, selectSimEnemyTarget } from './src/sim-hooks.mjs';
 import * as space from './src/space.mjs';
@@ -246,6 +247,7 @@ export function damage(w,target,amount,source={}){
       ab.stored=Math.min(cap,+(((ab.stored||0)+(blocked+amount)*ab.amount).toFixed(2)));
     }
     if(amount>0){target.hp=Math.max(0,target.hp-amount);w.stats.damageTaken+=amount;if(!source.periodic)target.invulnerable=w.time+.18;target.feedbackDamage=(target.feedbackDamage||0)+amount;if(target.feedbackDamage>=1&&(w.time>=(target.feedbackAt||0)||amount>=1)){fx(w,'hurt',target.x,target.y,{amount:Math.round(target.feedbackDamage)});target.feedbackDamage=0;target.feedbackAt=w.time+.4;}}
+    recordHeroDamageTaken(w,dealt,blocked,source);
     const thorns=!source.thorns&&target.buffs?getBuffPower(target,'thorns',w.time):0;
     if(thorns>0&&blocked+amount>0){
       const nearEnemy=w.enemies.filter(e=>e.hp>0&&distance(e,target)<=4.5&&(!w.space||space.sameSurface(e,target))).sort((a,b)=>distance(a,target)-distance(b,target))[0];
@@ -298,7 +300,7 @@ export function damage(w,target,amount,source={}){
       ||target.ward==='fall-or-resonance'&&(source.kind==='fall'||source.kind==='resonance'||Boolean(source.abilityId)&&target.wardBreakProgress>=15)
       ||target.ward==='overcharge'&&(source.overcharged===true||source.kind==='resonance'||source.element==='fire'&&!source.abilityId||Boolean(source.abilityId)&&target.wardBreakProgress>=35);
     if(broken){
-      target.ward=null;if(!shatter&&!source.preventHardControl)target.stunUntil=Math.max(target.stunUntil||0,w.time+controlDuration(w,target,.8));
+      target.ward=null;if(!shatter&&!source.preventHardControl){target.stunUntil=Math.max(target.stunUntil||0,w.time+controlDuration(w,target,.8));if(source.abilityId)recordSpellControl(w,source.abilityId,1);}
       target.staggerUntil=Math.max(target.staggerUntil||0,w.time+3);
       fx(w,'resonance',target.x,target.y,{z:target.z??0,radius:1.4,element:source.element||'fire'});
       note(w,`${target.name}的源能护甲已被击碎！`,'combat');
@@ -330,6 +332,7 @@ export function damage(w,target,amount,source={}){
     w.stats.createdDamage+=dealt;(w.stats.abilityDamage??={})[source.abilityId]=(w.stats.abilityDamage?.[source.abilityId]||0)+dealt;if(!w.stats.usedSkills.includes(source.abilityId))w.stats.usedSkills.push(source.abilityId);
   }
   else if(!source.abilityId&&source.team==='hero'&&playerSource)w.stats.basicHits++;
+  if(dealt>0&&w.enemies.includes(target))recordEnemyDamage(w,target,dealt,source);
   if(w.enemies.includes(target))elementHit(w,target,dealt,source);
   if(dealt>0&&!source.linkPropagated&&w.enemies.includes(target)&&target.statuses?.length){
     for(const st of target.statuses){
@@ -359,10 +362,12 @@ export function damage(w,target,amount,source={}){
     if(steal>0&&w.player.hp<w.player.maxHp){
       const healed=Math.min(w.player.maxHp-w.player.hp,dealt*steal);
       w.player.hp+=healed;w.stats.heroHealed=(w.stats.heroHealed||0)+healed;
+      if(source.abilityId)recordSpellHeal(w,source.abilityId,healed);
     }
   }
   emitSimDamage(w,target,dealt,adaptive ? {...source,_abyssMitigated:true} : source);
-  if(breakBonus>0)emitSimDamage(w,target,breakBonus,{...source,evolutionBonus:true});
+      if(breakBonus>0)emitSimDamage(w,target,breakBonus,{...source,evolutionBonus:true});
+  if(breakBonus>0&&w.enemies.includes(target))recordEnemyDamage(w,target,breakBonus,{...source,evolutionBonus:true});
   if(target.hp<=0&&!settledDeaths.has(target)){
     // 内层致死伤害先结算，外层钩子返回后只复核最终生命。
     settledDeaths.add(target);
@@ -622,10 +627,19 @@ export function cast(w,slot,aim={x:w.player.aimX,y:w.player.aimY},options={}){
   const bloodpact=!isEcho&&p.buffs?getBuffPower(p,'bloodpact',w.time):0;
   const hpCost=bloodpact>0?Math.max(1,Math.round(skill.manaCost*0.2)):0;
   if(requiredSlot&&!unlockedSlots(p).includes(requiredSlot))throw new Error('法术槽尚未解锁');
-  if(!isEcho&&!(bloodpact>0)&&p.mana<skill.manaCost)throw new Error('魔力不足，稍等恢复或回营地休整');
+  if(!isEcho&&!(bloodpact>0)&&p.mana<skill.manaCost){
+    if(slot!=='borrowed')recordCastBlocked(w,{skill,slot,reason:'noMana'});
+    throw new Error('魔力不足，稍等恢复或回营地休整');
+  }
   const cdKey=slot==='borrowed'?'borrowed:'+skill.id:slot;
-  if(!isEcho&&(p.cooldowns[cdKey]??(slot==='borrowed'?0:p.cooldowns[slot])??0)>w.time)throw new Error('能力还在恢复');
-  if(!isEcho&&w.active.some(a=>(a.abilityId??a.skillId)===skill.id&&!a.finished))throw new Error('这项能力仍在维持');
+  if(!isEcho&&(p.cooldowns[cdKey]??(slot==='borrowed'?0:p.cooldowns[slot])??0)>w.time){
+    if(slot!=='borrowed')recordCastBlocked(w,{skill,slot,reason:'cooldown'});
+    throw new Error('能力还在恢复');
+  }
+  if(!isEcho&&w.active.some(a=>(a.abilityId??a.skillId)===skill.id&&!a.finished)){
+    if(slot!=='borrowed')recordCastBlocked(w,{skill,slot,reason:'cooldown'});
+    throw new Error('这项能力仍在维持');
+  }
   const backupRefs={...w},draft=cloneSpellState(w),dp=draft.player,direction=finite(aim.x,aim.y)?unit(aim.x,aim.y):{x:dp.aimX,y:dp.aimY};
   const charged=!isEcho&&instantCharge(draft,slot);
   const focused=!isEcho&&dp.focusUntil>draft.time&&dp.focusStacks>=3,overcharged=options.overcharged===true||focused||charged;
@@ -658,6 +672,7 @@ export function cast(w,slot,aim={x:w.player.aimX,y:w.player.aimY},options={}){
     }
   }
   try{invoke(draft,active,{type:'cast',elapsed:0,dt:DT},{skipClone:true});commitSpellState(w,draft);w.stats.abilityCasts++;if(skill.id)(w.stats.abilityCastsById??={})[skill.id]=(w.stats.abilityCastsById?.[skill.id]||0)+1;markMilestone(w,'cast');
+    if(!isEcho&&slot!=='borrowed')recordSpellCast(w,{skill,slot,castId:active.id,manaSpent:bloodpact>0?0:skill.manaCost,overcharged});
     if(focused){
       w.player.focusStacks-=3;
       if(w.player.weapon==='rapier')w.player.mana=Math.min(w.player.maxMana,w.player.mana+Math.round(skill.manaCost*.2)
@@ -957,12 +972,12 @@ function enemyStep(w,e,dt){
   const pace=monsterSpeed(w,e), interval=monsterCooldown(w,e)*(w.combatTuning?.baseCooldownMult??1);
   const weakenMult=e.weakenUntil>w.time?(e.weakenScale??0.6):1;
   const hitTeam=charmed?'hero':'enemy';
-  if(e.rush>w.time){move(w,e,e.attackX*7*dt*pace,e.attackY*7*dt*pace,.35,false);if(distance(e,p)<.95){damage(w,p,(e.elite?16:10)*weakenMult,{team:hitTeam,damageMult:1,...(charmed?{charmed:true}:{})});e.rush=0;}return;}
+  if(e.rush>w.time){move(w,e,e.attackX*7*dt*pace,e.attackY*7*dt*pace,.35,false);if(distance(e,p)<.95){damage(w,p,(e.elite?16:10)*weakenMult,{team:hitTeam,damageMult:1,damageCategory:'melee',casterEntityId:e.id,sourceName:e.name,...(charmed?{charmed:true}:{})});e.rush=0;}return;}
   if(e.windup){
     if(e.windup>w.time)return;
     e.windup=0;e.cooldown=w.time+(e.kind==='ranger'?2.6:2.1)*interval;
     if(e.kind==='rusher')e.rush=w.time+.45;
-    else w.projectiles.push({id:id(w,'b'),x:e.x+e.attackX*.3,y:e.y+e.attackY*.3,...(w.space?{z:e.z+1.2,vz:e.attackZ??0,surfaceId:e.surfaceId}:{}),vx:e.attackX*5,vy:e.attackY*5,damage:9*weakenMult,radius:.2,until:w.time+2.4,team:hitTeam,targetId:p.id,element:'thorn',hitIds:[],pierce:0,...(charmed?{charmed:true}:{})});
+    else w.projectiles.push({id:id(w,'b'),x:e.x+e.attackX*.3,y:e.y+e.attackY*.3,...(w.space?{z:e.z+1.2,vz:e.attackZ??0,surfaceId:e.surfaceId}:{}),vx:e.attackX*5,vy:e.attackY*5,damage:9*weakenMult,radius:.2,until:w.time+2.4,team:hitTeam,casterEntityId:e.id,sourceName:e.name,targetId:p.id,element:'thorn',hitIds:[],pierce:0,...(charmed?{charmed:true}:{})});
     return;
   }
   if(e.cooldown<=w.time&&d<(e.kind==='rusher'?3.2:8)&&lineClear(w,e,p)){
@@ -1022,7 +1037,7 @@ function projectilesStep(w,dt){
         const splashCenter=b.parrySplash&&enemy?{x:e.x,y:e.y,z:e.z??0,surfaceId:e.surfaceId}:null;
         if(b.nativeDerivative==='slow')slowEnemyTarget(w,e);
         if(b.nativeDerivative==='pull')pullEnemyTargets(w,{...b,z:e.z??0,surfaceId:e.surfaceId??null});
-        b.hitIds.push(e.id);damage(w,e,b.damage,{...(e.archetype==='shieldbearer'?{kind:'projectile',origin:{x:b.x-b.vx,y:b.y-b.vy,z:(b.z??0)-(b.vz??0)}}:{}),overcharged:b.overcharged,abilityId:b.abilityId,team:b.team,element:b.element,...spellDamageSource(b)});
+        b.hitIds.push(e.id);damage(w,e,b.damage,{...(e.archetype==='shieldbearer'?{kind:'projectile',origin:{x:b.x-b.vx,y:b.y-b.vy,z:(b.z??0)-(b.vz??0)}}:{}),...(b.team==='enemy'?{kind:'projectile',damageCategory:'projectile',casterEntityId:b.casterEntityId,sourceName:b.sourceName}:{}),overcharged:b.overcharged,abilityId:b.abilityId,team:b.team,element:b.element,...spellDamageSource(b)});
         if(enemy&&b.abyssWaveMana)w.player.mana=Math.min(w.player.maxMana,w.player.mana+b.abyssWaveMana);
         if(enemy&&b.tag==='sword-wave'&&b.team==='hero'&&!b.abilityId&&!b.parried&&!b.manaReturned){
           b.manaReturned=true;

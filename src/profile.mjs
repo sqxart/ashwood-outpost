@@ -324,13 +324,19 @@ export class Profile {
     return actual;
   }
 
-  /** 研究失败、中断放弃或取消时全额退还预留的研究点。 */
+  /** 研究失败、中断放弃或取消时全额退还预留的研究点（0 消耗预留也需结清状态）。 */
   refundResearch(reserved = 0, reason = '', reservationId = null) {
-    if (reserved <= 0) return 0;
     const reservation=reservationId && this.state.researchReservations?.[reservationId];
     if(reservation && reservation.status!=='reserved')return 0;
     const actual = Math.min(this.state.reservedPoints, Math.max(0, reservation?.amount ?? reserved));
-    if (!actual) return 0;
+    if (!actual) {
+      if (reservation) {
+        this.change('refund', `结清 0 消耗预留${reason ? ' · ' + reason : ''}`, s => {
+          s.researchReservations[reservationId] = { amount: 0, status: 'refunded' };
+        }, 0, 0);
+      }
+      return 0;
+    }
     this.change('refund', `退还研究点${reason ? ' · ' + reason : ''}`, s => {
       s.reservedPoints -= actual; s.researchPoints += actual;
       if(reservationId)(s.researchReservations ||= {})[reservationId]={amount:actual,status:'refunded'};

@@ -1,5 +1,6 @@
 import { ELEMENTS } from './economy.mjs';
 import { assertContentAllowed } from './content-guard.mjs';
+import { normalizeLineage } from './spell-refactor.mjs';
 
 export const SPELL_SHARE_PREFIX = 'AW1:';
 
@@ -300,8 +301,13 @@ export function normalizeSharedSpell(raw) {
   const assumptions = checkedList(read('assumptions'), '假设');
   for (const text of requirements) assertContentAllowed(text, { field: '法术需求' });
   for (const text of assumptions) assertContentAllowed(text, { field: '法术假设' });
+  const rawLineage = read('lineage');
+  const lineage = rawLineage !== undefined
+    ? normalizeLineage(rawLineage, { name, version: rawLineage?.version ?? 1 })
+    : null;
   return { spaceVersion, tier, name, description, element, ...(fusionElements.length ? { fusionElements } : {}),
     manaCost, cooldown, duration, requirements, assumptions, source,
+    ...(lineage ? { lineage } : {}),
     ...(budgetVersion >= 2 ? { budgetVersion: 2 } : {}),
     ...(forbidden ? { forbidden: true } : {}) };
 }
@@ -323,10 +329,19 @@ function base64Url(bytes) {
 
 export function encodeSpellShareCode(spell) {
   const { name, description, element, fusionElements, tier, manaCost, cooldown, duration, spaceVersion,
-    requirements, assumptions, source, budgetVersion, forbidden } = normalizeSharedSpell(spell);
+    requirements, assumptions, source, budgetVersion, forbidden, lineage } = normalizeSharedSpell(spell);
+  const compactLineage = lineage
+    ? {
+      r: lineage.rootId,
+      n: lineage.rootName,
+      v: lineage.version,
+      ...(lineage.tweakHistory?.length ? { h: lineage.tweakHistory.slice(-6) } : {}),
+    }
+    : null;
   const payload = { v: 1, n: name, d: description, e: element, ...(fusionElements?.length ? { fe: fusionElements } : {}),
     t: tier, m: manaCost, c: cooldown, u: duration, sv: spaceVersion, ...(requirements.length ? { r: requirements } : {}),
     ...(assumptions.length ? { a: assumptions } : {}),
+    ...(compactLineage ? { ln: compactLineage } : {}),
     ...(budgetVersion >= 2 ? { bv: 2 } : {}),
     ...(forbidden ? { fb: 1 } : {}),
     s: source };
@@ -359,11 +374,15 @@ export function decodeSpellShareCode(code) {
     throw new Error('分享码内容不是有效的 UTF-8 JSON');
   }
   checkShareObject(decoded);
-  const { v, n, d, e, fe, t, m, c, u, sv, r, a, s, bv, fb } = decoded;
+  const { v, n, d, e, fe, t, m, c, u, sv, r, a, s, bv, fb, ln } = decoded;
   if (v !== 1) throw new Error('分享码版本无效');
+  const lineage = ln && typeof ln === 'object' && !Array.isArray(ln)
+    ? normalizeLineage({ rootId: ln.r, rootName: ln.n, version: ln.v, tweakHistory: ln.h }, { name: n })
+    : undefined;
   return normalizeSharedSpell({ name: n, description: d, ...(Object.hasOwn(decoded, 'e') ? { element: e } : {}),
     fusionElements: fe, tier: t, manaCost: m, cooldown: c, duration: u, spaceVersion: sv,
     requirements: r, assumptions: a, source: s,
+    ...(lineage ? { lineage } : {}),
     ...(bv === 2 ? { budgetVersion: 2 } : {}),
     ...(fb === 1 || fb === true ? { forbidden: true } : {}) });
 }

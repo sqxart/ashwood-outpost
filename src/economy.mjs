@@ -65,8 +65,8 @@ export const ECONOMY = {
   /** 新档案的初始研究点；从旧存档迁移时给更多，保证老玩家直接能爽玩。 */
   initialResearchPoints: 40,
   legacyResearchPoints: 80,
-  /** 研究预留：发起时预留，通过验收才结算，失败或取消全额退还（1b 接入）。 */
-  researchCost: { create: 10, revise: 6, reforge: 12, fusion: 14 },
+  /** 研究预留：发起时预留，通过验收才结算，失败或取消全额退还（1b 接入）；V6 起修改/重构全程 0 消耗。 */
+  researchCost: { create: 10, revise: 0, reforge: 12, fusion: 14 },
   /** Tier 4 起研究免费。 */
   freeResearchTier: 4,
   rpToSalvageRate: 2,

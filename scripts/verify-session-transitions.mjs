@@ -25,7 +25,7 @@ async function pageFor(){
   const page=await browser.newPage({viewport:{width:1280,height:720}});
   page.on('pageerror',error=>report.errors.push(error.message));
   await page.route('**/app.mjs',route=>route.fulfill({contentType:'text/javascript',body:readFileSync(join(root,'public/app.mjs'),'utf8')+instrument}));
-  await page.goto(server.base);await page.waitForFunction(()=>window.transitionProbe?.().world);return page;
+  await page.goto(server.base+'/?sim=server');await page.waitForFunction(()=>window.transitionProbe?.().world);return page;
 }
 async function exercise(page,name){
   await page.bringToFront();
@@ -53,7 +53,7 @@ async function attackOnly(page,name,during=async()=>{}){
   await page.mouse.move(point.x,point.y);await page.mouse.down();await during();
   const slashes=new Map();
   for(let i=0;i<18;i++){await delay(50);const sample=await page.evaluate(()=>window.transitionProbe());for(const e of sample.effects||[])slashes.set(e.id,e);}
-  await page.mouse.up();await delay(150);const sample=await page.evaluate(()=>window.transitionProbe()),server=await state();
+  await page.mouse.up();await delay(620);const sample=await page.evaluate(()=>window.transitionProbe()),server=await state();
   report.cases.push({name,sample,slashes:[...slashes.values()],server:{world:server.world,movement:server.movement}});
   assert.equal(server.movement.session,sample.session,`${name}: a sword click alone acquires control`);
   assert.ok(slashes.size>=2,`${name}: held sword keeps its normal cadence`);

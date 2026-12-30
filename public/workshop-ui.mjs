@@ -1,5 +1,39 @@
 // 浏览器走同源共享入口，Node 文件导入走实际模块；内存副本仍可替换共享地址。
 const { ALL_SLOTS, unlockedSlots, SPELL_COMPASS } = await import(import.meta.url.startsWith('file:') ? '../src/economy.mjs' : '/shared/economy.mjs');
+const FALLBACK_REFACTOR_OPS = Object.freeze([
+  Object.freeze({ id: 'homing', badge: '+追踪制导', title: '追踪制导', summary: '为弹道与投射物补强自动锁敌引导，降低空枪率。', minTier: 1, diff: ['+自动追踪转向', '保持原源系与载体'], tags: ['low-hit'] }),
+  Object.freeze({ id: 'efficiency', badge: '-25% 魔耗提速', title: '降耗提速', summary: '压缩魔耗与冷却，加快循环衔接，减少卡手。', minTier: 1, diff: ['-25% 魔力消耗', '-15% 冷却时间'], tags: ['no-mana', 'cd-mash'] }),
+  Object.freeze({ id: 'expand', badge: '+范围扩域', title: '范围扩域', summary: '放大爆裂、光束与领域覆盖面，同时增强清群容错。', minTier: 1, diff: ['+30% 覆盖半径', '保持原源系'], tags: ['low-hit'] }),
+  Object.freeze({ id: 'repel', badge: '+斥力弹反环', title: '斥力弹反环', summary: '施法瞬间震开近身敌军并附加短暂斥力弹反护环。', minTier: 2, diff: ['+斥力弹反', '+近身击退缓冲'], tags: ['high-damage-taken', 'melee-threat'] }),
+  Object.freeze({ id: 'armorBreak', badge: '+破甲/易伤', title: '破甲易伤', summary: '附加虚弱/易伤印记与破甲压制，放大后续爆发收益。', minTier: 2, diff: ['+虚弱破甲印记', '+额外持续侵蚀'], tags: ['low-dpc'] }),
+  Object.freeze({ id: 'shieldFlow', badge: '+护盾回流', title: '护盾回流', summary: '施法同步展开护盾并回复节奏，提升高压换血容错。', minTier: 2, diff: ['+施法护盾', '+回魔续航增益'], tags: ['high-damage-taken', 'no-mana'] }),
+]);
+function normalizeLineage(raw, fallback = {}) {
+  const rootId = String(raw?.rootId ?? fallback.parentId ?? fallback.id ?? 'legacy').trim().slice(0, 80) || 'legacy';
+  const rootName = String(raw?.rootName ?? fallback.parentName ?? fallback.name ?? '未命名术式').trim().slice(0, 60) || '未命名术式';
+  const v = Number(raw?.version ?? fallback.version ?? 1);
+  const version = Number.isInteger(v) && v >= 1 ? Math.min(999, v) : 1;
+  const tweakHistory = Array.isArray(raw?.tweakHistory) ? raw.tweakHistory.map(x => String(x ?? '').trim().slice(0, 24)).filter(Boolean).slice(-6) : [];
+  return { rootId, rootName, version, tweakHistory };
+}
+function formatLineageSummary(skill) {
+  const ln = normalizeLineage(skill?.lineage, skill || {});
+  const steps = ln.tweakHistory.length ? ` → ${ln.tweakHistory.join(' → ')}` : '';
+  return `v${ln.version} · 衍生自 ${ln.rootName}${steps}`;
+}
+let spellRefactorModPromise = null;
+function loadSpellRefactor() {
+  spellRefactorModPromise ??= import(import.meta.url.startsWith('file:') ? '../src/spell-refactor.mjs' : '/shared/spell-refactor.mjs').catch(() => null);
+  return spellRefactorModPromise;
+}
+function fallbackRankRefactor({ tier = 2, skillStats = null } = {}) {
+  const labels = [];
+  if (skillStats?.casts >= 3 && Number.isFinite(skillStats.hitRate) && skillStats.hitRate < 65) labels.push({ code: 'low-hit', text: `近期命中率 ${Math.round(skillStats.hitRate)}%` });
+  if ((skillStats?.noManaTries || 0) >= 2) labels.push({ code: 'no-mana', text: `缺魔卡手 ${skillStats.noManaTries} 次` });
+  if ((skillStats?.cdMashTries || 0) >= 2 && labels.length < 2) labels.push({ code: 'cd-mash', text: `冷却连按 ${skillStats.cdMashTries} 次` });
+  const cards = FALLBACK_REFACTOR_OPS.filter(op => op.minTier <= Math.max(1, tier)).map((op, i) => ({ ...op, recommended: i === 0 && labels.length > 0 }));
+  return { labels, cards };
+}
 const ELEMENT_THEMES = Object.freeze({
   fire: { label: '炽焰', color: '#c2410c', tint: '#fff1eb', accent: '#ffb703' },
   wind: { label: '狂岚', color: '#0e7490', tint: '#ecf9fb', accent: '#7ce0d3' },
@@ -390,8 +424,13 @@ function syncChildren(host,nodes){
 }
 
 /** 创建工坊视图，将网络操作交给主界面提供的回调。 */
-export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,onEnterRange,onImportShareCode,onExportShareCode,probeGateway,onByokChange}={}){
+export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,onEnterRange,onImportShareCode,onExportShareCode,probeGateway,onByokChange,onRefactor,onPruneLineage,onJumpToRefactor}={}){
   let magicListSig='',researchSig='',slotSignature='';
+  let telemetryScope = 'room';
+  let telemetrySection = null;
+  let refactorPanel = null;
+  let cachedRankRefactorMod = null;
+  const cachedRankRefactor = args => (cachedRankRefactorMod?.rankRefactorOperators || fallbackRankRefactor)(args);
   let previousSlots=null;
   const libraryRows=new Map(),jobCards=new Map();
   const rangeState = { btn: null, inDurableWorld: false, skill: null };
@@ -467,7 +506,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       btn.type = 'button';
       btn.className = 'captured-revise-btn';
       btn.dataset.capturedAction = 'revise-fusion';
-      btn.textContent = '修订/融合缴获法术';
+      btn.textContent = '重构';
       capturedOfferBanner.append(label, btn);
       if (typeof researchPanel.prepend === 'function') researchPanel.prepend(capturedOfferBanner);
       else researchPanel.append(capturedOfferBanner);
@@ -476,7 +515,13 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     const btn = capturedOfferBanner.querySelector?.('.captured-revise-btn');
     const matched = findOfferedCapturedSkill(state, offer);
     if (label) label.textContent = `缴获法术：${offer.name || matched?.name || '未知术式'}${offer.sourceName ? `（${offer.sourceName}）` : ''}`;
-    if (btn) btn.onclick = () => openCapturedSpellEditor(matched, offer);
+    if (btn) btn.onclick = () => {
+      if (matched?.id && (onJumpToRefactor || globalThis.__ashwoodJumpToRefactor)) {
+        (onJumpToRefactor || globalThis.__ashwoodJumpToRefactor)(matched.id);
+      } else {
+        openCapturedSpellEditor(matched, offer);
+      }
+    };
     capturedOfferBanner.hidden = false;
   }
   function pickRangeSkill(state) {
@@ -1506,6 +1551,12 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       fbBtn.textContent = '效果反馈';
       fbBtn.onclick = () => void ensureFeedbackDialog({ entrySource: 'result', defaultTag: 'effect_mismatch', spell: entry, trace: trace || lastResultTrace });
       resultBar.replaceChildren(msg, tryBtn, equipBtn, cardBtn, fbBtn);
+      // 玩家发起真 AI 后关掉世界工坊继续战斗，就绪时于 HUD 上方弹出热切条。
+      const campPanel = $('campPanel');
+      const workshopClosedInWorld = Boolean(lastState?.location === 'world' && campPanel && (campPanel.hidden || !campPanel.classList?.contains?.('world-workshop-mode')));
+      if (workshopClosedInWorld) {
+        globalThis.__ashwoodAnnounceReadyForge?.(entry, { baseId: $('researchBase')?.value || null });
+      }
     };
 
     const SPELL_IDEAS_T1 = [
@@ -1558,6 +1609,307 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     const modeRow = researchPanel.querySelector?.('.workshop-row');
     const modeDesc = $('researchModeDesc');
     const baseLabel = $('researchBaseLabel');
+    const QUICK_REFACTOR_OPEN_KEY = 'ashwood.workshop.quickRefactorOpen';
+    const readQuickRefactorOpen = () => {
+      try { return globalThis.localStorage?.getItem(QUICK_REFACTOR_OPEN_KEY) === '1'; } catch { return false; }
+    };
+    const writeQuickRefactorOpen = (open) => {
+      try { globalThis.localStorage?.setItem(QUICK_REFACTOR_OPEN_KEY, open ? '1' : '0'); } catch {}
+    };
+    let quickRefactorOpen = readQuickRefactorOpen();
+    let rollbackBar = null;
+
+    const renderRefactorPanel = (state = lastState) => {
+      if (!refactorPanel) return;
+      const activeMode = modeSelect?.value || 'create';
+      const baseId = $('researchBase')?.value || '';
+      const lib = state?.library || [];
+      const baseSkill = baseId ? lib.find(s => s.id === baseId) : null;
+      if (activeMode !== 'revise' || !baseSkill) {
+        refactorPanel.hidden = true;
+        if (rollbackBar) rollbackBar.hidden = true;
+        return;
+      }
+      // 一键回退上一版（当 parentId 仍在魔法库中时显示）
+      const parentSkill = baseSkill.parentId ? lib.find(s => s.id === baseSkill.parentId) : null;
+      if (rollbackBar) {
+        if (parentSkill) {
+          rollbackBar.hidden = false;
+          const info = doc.createElement('span');
+          info.textContent = `当前为 v${baseSkill.version || 1}「${baseSkill.name}」，可随时回退至上一版「${parentSkill.name}」`;
+          const rbBtn = doc.createElement('button');
+          rbBtn.type = 'button';
+          rbBtn.className = 'refactor-rollback-btn';
+          rbBtn.dataset.rollbackParent = parentSkill.id;
+          rbBtn.textContent = `↩ 回退至上一版 (v${parentSkill.version || 1})`;
+          rbBtn.onclick = async () => {
+            rbBtn.disabled = true;
+            try {
+              const equipped = lastState?.profile?.equipped || {};
+              const holdingSlots = ALL_SLOTS.filter(s => equipped[s] === baseSkill.id);
+              if (holdingSlots.length && onEquip) {
+                for (const slot of holdingSlots) {
+                  await onEquip(parentSkill, slot);
+                }
+              }
+              const baseSelEl = $('researchBase');
+              if (baseSelEl) {
+                const hasOpt = [...(baseSelEl.options || [])].some(opt => opt.value === parentSkill.id);
+                if (!hasOpt && typeof Option === 'function') {
+                  baseSelEl.add(new Option(`${baseTitle(parentSkill)} (v${parentSkill.version || 1})`, parentSkill.id));
+                }
+                baseSelEl.value = parentSkill.id;
+                baseSelEl.onchange?.();
+                try { baseSelEl.dispatchEvent?.(new Event('change')); } catch {}
+              }
+              const slotText = holdingSlots.length ? `（已同步换回 ${holdingSlots.map(s => s.toUpperCase()).join('/')} 槽）` : '';
+              const msg = `✓ 已回退至「${parentSkill.name}」${slotText}`;
+              if (statusNode) statusNode.textContent = msg;
+              showWorkshopToast(msg);
+              renderRefactorPanel(lastState);
+            } catch (error) {
+              showWorkshopToast(error?.message || '回退失败');
+            } finally {
+              rbBtn.disabled = false;
+            }
+          };
+          rollbackBar.replaceChildren(info, rbBtn);
+        } else {
+          rollbackBar.hidden = true;
+          rollbackBar.replaceChildren?.();
+        }
+      }
+      const tier = Math.max(1, Number(state?.profile?.tier ?? 1) || 1);
+      const telemetry = state?.combat?.telemetry?.[telemetryScope] || state?.combat?.telemetry?.run || null;
+      const skillStats = telemetry?.skills?.find(row => row.id === baseSkill.id) || null;
+      const { labels, cards } = cachedRankRefactor({ tier, skillStats, takenStats: telemetry?.taken || null });
+      if (!cachedRankRefactorMod) {
+        void loadSpellRefactor().then(mod => {
+          if (mod?.rankRefactorOperators) {
+            cachedRankRefactorMod = mod;
+            renderRefactorPanel(lastState);
+          }
+        });
+      }
+      refactorPanel.hidden = false;
+      refactorPanel.open = quickRefactorOpen;
+      const head = doc.createElement('summary');
+      head.className = 'refactor-quick-head';
+      const titleGroup = doc.createElement('div');
+      titleGroup.className = 'refactor-quick-title';
+      const heading = doc.createElement('strong');
+      heading.textContent = `快捷定向重构 · ${baseSkill.name}（${cards.length} 项可选）`;
+      titleGroup.append(heading);
+      if (labels.length) {
+        const labelWrap = doc.createElement('div');
+        labelWrap.className = 'refactor-neutral-labels';
+        for (const lbl of labels) {
+          const chip = doc.createElement('span');
+          chip.className = 'refactor-neutral-chip';
+          chip.textContent = lbl.text;
+          labelWrap.append(chip);
+        }
+        titleGroup.append(labelWrap);
+      }
+      const cue = doc.createElement('span');
+      cue.className = 'refactor-quick-toggle-cue';
+      cue.textContent = quickRefactorOpen ? '收起 ▴' : '展开 ▾';
+      head.append(titleGroup, cue);
+      const grid = doc.createElement('div');
+      grid.className = 'refactor-card-grid';
+      for (const card of cards) {
+        const btn = doc.createElement('button');
+        btn.type = 'button';
+        btn.className = 'refactor-op-card' + (card.recommended ? ' is-recommended' : '');
+        btn.dataset.refactorOperator = card.id;
+        btn.disabled = (state?.profile?.tier ?? 0) < 1;
+        btn.title = btn.disabled ? '修订术式需先通关第一试炼层（Tier 1）。' : card.summary;
+        const badge = doc.createElement('span');
+        badge.className = 'refactor-op-badge';
+        badge.textContent = card.recommended ? `推荐 · ${card.badge}` : card.badge;
+        const title = doc.createElement('strong');
+        title.textContent = card.title;
+        const diff = doc.createElement('small');
+        diff.textContent = card.diff.join(' · ');
+        btn.append(badge, title, diff);
+        btn.onclick = async () => {
+          btn.disabled = true;
+          try {
+            if (onRefactor) {
+              const res = await onRefactor($('researchBase')?.value || baseSkill.id, card.id);
+              if (res?.entry?.id) {
+                if (statusNode) statusNode.textContent = `已完成重构《${res.entry.name}》（0 消耗）`;
+                renderRefactorPanel(lastState);
+              }
+            }
+          } catch (error) {
+            showWorkshopToast(error?.message || '重构失败');
+          } finally {
+            btn.disabled = (lastState?.profile?.tier ?? 0) < 1;
+          }
+        };
+        grid.append(btn);
+      }
+      refactorPanel.replaceChildren(head, grid);
+    };
+
+    const renderTelemetryView = (state = lastState) => {
+      const workshopPane = $('hubWorkshop');
+      if (!doc?.createElement || !workshopPane) return;
+      if (!telemetrySection) {
+        telemetrySection = doc.createElement('section');
+        telemetrySection.id = 'workshopTelemetrySection';
+        telemetrySection.className = 'hub-section workshop-telemetry-section';
+        telemetrySection.setAttribute('aria-label', '实战数据');
+        workshopPane.append(telemetrySection);
+      }
+      const data = state?.combat?.telemetry?.[telemetryScope] || {
+        breakdown: { totalDamage: 0, sword: { damage: 0, pct: 0 }, dot: { damage: 0, pct: 0 }, companion: { damage: 0, pct: 0 }, anchor: { damage: 0, pct: 0 }, slots: {} },
+        skills: [],
+        diagnostics: { totalCasts: 0, noManaTries: 0, cdMashTries: 0, overchargeCasts: 0, overchargeRate: 0 },
+        taken: { total: 0, melee: 0, projectile: 0, environment: 0, shieldBlocked: 0, topThreats: [] },
+      };
+      const header = doc.createElement('div');
+      header.className = 'telemetry-header';
+      const hTitle = doc.createElement('div');
+      const h3 = doc.createElement('h3');
+      h3.textContent = '📊 实战数据';
+      const hSub = doc.createElement('p');
+      hSub.className = 'codex-meta';
+      hSub.textContent = state?.location === 'world' ? '世界内按 K 键随时打开/收起（保留 Tab 极简视野）。' : '进入战斗后将实时记录本房与本局累计数据。';
+      hTitle.append(h3, hSub);
+      const toggle = doc.createElement('div');
+      toggle.className = 'telemetry-scope-toggle';
+      for (const [scope, label] of [['room', '本房/本场'], ['run', '本局累计']]) {
+        const b = doc.createElement('button');
+        b.type = 'button';
+        b.dataset.telemetryScope = scope;
+        b.className = telemetryScope === scope ? 'is-active' : '';
+        b.setAttribute('aria-pressed', String(telemetryScope === scope));
+        b.textContent = label;
+        b.onclick = () => {
+          telemetryScope = scope;
+          renderTelemetryView(lastState);
+        };
+        toggle.append(b);
+      }
+      header.append(hTitle, toggle);
+
+      // 输出构成总览
+      const bd = data.breakdown || {};
+      const bdCard = doc.createElement('div');
+      bdCard.className = 'telemetry-card';
+      const bdTitle = doc.createElement('h4');
+      bdTitle.textContent = `输出构成（总伤害 ${bd.totalDamage ?? 0}）`;
+      const bdGrid = doc.createElement('div');
+      bdGrid.className = 'telemetry-bars';
+      const bars = [
+        ['剑击 / 剑气', bd.sword],
+        ...ALL_SLOTS.map(s => [`${s.toUpperCase()} 槽法术`, bd.slots?.[s] || { damage: 0, pct: 0 }]),
+        ['持续状态 DoT', bd.dot],
+        ['伙伴芯片', bd.companion],
+        ['哨戒锚点', bd.anchor],
+      ].filter(([, v], idx) => idx < 1 || idx === 1 || idx === 2 || (v?.damage ?? 0) > 0);
+      for (const [label, item] of bars) {
+        const row = doc.createElement('div');
+        row.className = 'telemetry-bar-row';
+        const name = doc.createElement('span');
+        name.textContent = label;
+        const track = doc.createElement('div');
+        track.className = 'telemetry-bar-track';
+        const fill = doc.createElement('div');
+        fill.className = 'telemetry-bar-fill';
+        if (fill.style) fill.style.width = `${Math.min(100, item?.pct ?? 0)}%`;
+        track.append(fill);
+        const val = doc.createElement('strong');
+        val.textContent = `${item?.damage ?? 0} (${item?.pct ?? 0}%)`;
+        row.append(name, track, val);
+        bdGrid.append(row);
+      }
+      bdCard.append(bdTitle, bdGrid);
+
+      // 单法术体检表
+      const tableCard = doc.createElement('div');
+      tableCard.className = 'telemetry-card';
+      const tTitle = doc.createElement('h4');
+      tTitle.textContent = '单法术体检明细';
+      tableCard.append(tTitle);
+      if (!data.skills?.length) {
+        const empty = doc.createElement('p');
+        empty.className = 'codex-meta';
+        empty.textContent = '暂无施法记录。释放法术后这里将显示命中率、DPC、DPM 与卡手诊断。';
+        tableCard.append(empty);
+      } else {
+        const scroll = doc.createElement('div');
+        scroll.className = 'telemetry-table-wrap';
+        const table = doc.createElement('table');
+        table.className = 'telemetry-table';
+        const thead = doc.createElement('thead');
+        const htr = doc.createElement('tr');
+        for (const col of ['法术', '施放', '命中率', 'DPC', 'DPM', '盾/疗/控', '卡手', '操作']) {
+          const th = doc.createElement('th');
+          th.textContent = col;
+          htr.append(th);
+        }
+        thead.append(htr);
+        const tbody = doc.createElement('tbody');
+        for (const s of data.skills) {
+          const tr = doc.createElement('tr');
+          const cells = [
+            `${s.slot ? `[${s.slot.toUpperCase()}] ` : ''}${s.name}`,
+            String(s.casts ?? 0),
+            s.hitRate == null ? '—' : `${s.hitRate}%`,
+            String(s.dpc ?? 0),
+            String(s.dpm ?? 0),
+            `${s.shield ?? 0}/${s.heal ?? 0}/${s.cc ?? 0}`,
+            `缺${s.noManaTries ?? 0}·冷${s.cdMashTries ?? 0}`,
+          ];
+          for (const text of cells) {
+            const td = doc.createElement('td');
+            td.textContent = text;
+            tr.append(td);
+          }
+          const opTd = doc.createElement('td');
+          const refBtn = doc.createElement('button');
+          refBtn.type = 'button';
+          refBtn.className = 'refactor-jump-btn';
+          refBtn.dataset.refactorSpell = s.id;
+          refBtn.textContent = '重构';
+          refBtn.onclick = () => (onJumpToRefactor || globalThis.__ashwoodJumpToRefactor)?.(s.id);
+          opTd.append(refBtn);
+          tr.append(opTd);
+          tbody.append(tr);
+        }
+        table.append(thead, tbody);
+        scroll.append(table);
+        tableCard.append(scroll);
+      }
+
+      // 运转诊断与承伤威胁
+      const diag = data.diagnostics || {};
+      const taken = data.taken || {};
+      const diagCard = doc.createElement('div');
+      diagCard.className = 'telemetry-card telemetry-split';
+      const left = doc.createElement('div');
+      const lt = doc.createElement('h4');
+      lt.textContent = '运转与卡手诊断';
+      const lp = doc.createElement('p');
+      lp.textContent = `总施放 ${diag.totalCasts ?? 0} · 缺魔空按 ${diag.noManaTries ?? 0} 次 · 冷却连按 ${diag.cdMashTries ?? 0} 次 · 过载占比 ${diag.overchargeRate ?? 0}%`;
+      left.append(lt, lp);
+      const right = doc.createElement('div');
+      const rt = doc.createElement('h4');
+      rt.textContent = `承伤构成（总计 ${taken.total ?? 0} · 盾抵 ${taken.shieldBlocked ?? 0}）`;
+      const rp = doc.createElement('p');
+      const topStr = (taken.topThreats || []).length
+        ? taken.topThreats.map(t => `${t.name} ${t.damage}`).join('、')
+        : '暂无承伤';
+      rp.textContent = `近战 ${taken.melee ?? 0} · 远程 ${taken.projectile ?? 0} · 环境 ${taken.environment ?? 0} · Top 2 威胁：${topStr}`;
+      right.append(rt, rp);
+      diagCard.append(left, right);
+
+      telemetrySection.replaceChildren(header, bdCard, tableCard, diagCard);
+    };
+
     const syncModeUi = () => {
       const raw = modeSelect?.value || 'create';
       const activeMode = raw === 'reforge' ? 'revise' : raw;
@@ -1576,13 +1928,36 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
           modeDesc.textContent = '';
         } else if (activeMode === 'revise') {
           modeDesc.hidden = false;
-          modeDesc.textContent = '选 1 个已有魔法，写出想怎么改或怎么加强。';
+          modeDesc.textContent = '选 1 个已有魔法，点下方快捷重构卡即时调整，或写出想怎么改。';
         } else {
           modeDesc.hidden = false;
           modeDesc.textContent = '选 2 个不同元素的魔法，融合成 1 个同时具备双系效果的新魔法。';
         }
       }
+      renderRefactorPanel(lastState);
     };
+    const baseSel = $('researchBase');
+    if (baseSel && !refactorPanel && researchPanel) {
+      rollbackBar = doc.createElement('div');
+      rollbackBar.id = 'refactorRollbackBar';
+      rollbackBar.className = 'refactor-rollback-bar';
+      rollbackBar.hidden = true;
+      refactorPanel = doc.createElement('details');
+      refactorPanel.id = 'refactorQuickPanel';
+      refactorPanel.className = 'refactor-quick-panel';
+      refactorPanel.hidden = true;
+      refactorPanel.open = quickRefactorOpen;
+      refactorPanel.addEventListener?.('toggle', () => {
+        quickRefactorOpen = Boolean(refactorPanel.open);
+        writeQuickRefactorOpen(quickRefactorOpen);
+        const cue = refactorPanel.querySelector?.('.refactor-quick-toggle-cue');
+        if (cue) cue.textContent = quickRefactorOpen ? '收起 ▴' : '展开 ▾';
+      });
+      if (modeRow?.after) modeRow.after(rollbackBar, refactorPanel);
+      else if (reqInput?.before) reqInput.before(rollbackBar, refactorPanel);
+      else researchPanel.append(rollbackBar, refactorPanel);
+      baseSel.addEventListener?.('change', () => renderRefactorPanel(lastState));
+    }
     if (modePills && modeSelect) {
       for (const btn of modePills.querySelectorAll?.('button[data-mode]') || []) {
         btn.onclick = () => {
@@ -1768,6 +2143,8 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       syncModeUi,
       syncForbiddenUi,
       isForbiddenActive,
+      renderRefactorPanel,
+      renderTelemetryView,
       async runToyAi(requestText, opts = {}) {
         const cleaned = String(requestText ?? '').trim();
         if (cleaned.length < 2) {
@@ -2279,17 +2656,19 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
     };
     panel.querySelector('[data-byok-clear]').onclick=()=>{clearByokConfig();fill();onByokChange?.();};
   }
+  const baseTitle = s => String(s?.name || '').replace(new RegExp('\\s+v' + (s?.version || 1) + '$', 'i'), '');
   /** 常驻展示槽位名称与版本，仅在装配变化时播放一次短脉冲。 */
   function renderSlotBar(state){
     lastState = state;
     mountSharePanel();mountByokPanel();mountWaveBForgeControls();mountHallSection();if(!$('workshopSlotBar'))return;
     const p=state?.profile,slots=p?.equipped||{},library=state?.library||[];
-    const sig=JSON.stringify([slots,unlockedSlots(p),library.map(s=>[s.id,s.name,s.version])]);
+    const sig=JSON.stringify([slots,unlockedSlots(p),library.map(s=>[s.id,s.name,s.version,s.lineage??null])]);
     if(sig===slotSignature)return;slotSignature=sig;
     $('workshopSlotBar').replaceChildren(...ALL_SLOTS.map(slot=>{
       const skill=library.find(s=>s.id===slots[slot]),locked=!unlockedSlots(p).includes(slot);
       const pill=document.createElement('div'),label=document.createElement('b'),name=document.createElement('span');pill.className='slot-pill';pill.dataset.slot=slot;
-      label.textContent=`${slot.toUpperCase()} 槽`;name.textContent=locked?'尚未解锁':skill?`${skill.name} / v${skill.version||1}`:'尚未装配';
+      label.textContent=`${slot.toUpperCase()} 槽`;name.textContent=locked?'尚未解锁':skill?`${baseTitle(skill)} / v${skill.version||1}`:'尚未装配';
+      if(skill)pill.title=`${skill.name}（${formatLineageSummary(skill)}）`;
       if(previousSlots&&previousSlots[slot]!==slots[slot]){pill.classList.add('is-updated');pill.addEventListener('animationend',()=>pill.classList.remove('is-updated'),{once:true});}
       pill.append(label,name);return pill;
     }));
@@ -2300,6 +2679,10 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
   lastState = state;
   mountSharePanel();mountByokPanel();mountWaveBForgeControls();mountHallSection();
   globalThis.__ashwoodWorkshopForge?.syncForbiddenUi?.(state);
+  globalThis.__ashwoodWorkshopForge?.renderRefactorPanel?.(state);
+  if ($('hubWorkshop')?.dataset?.workshopView === 'telemetry') {
+    globalThis.__ashwoodWorkshopForge?.renderTelemetryView?.(state);
+  }
   if (hallSpells) renderHallCards();
   const p=state?.profile,equipped=p?.equipped||{},tier=p?.tier??0,tagLabels=new Map((p?.inspirationTags||[]).map(t=>[t.id,t.label]));
   const inDurableWorld = state?.location === 'world' && state?.mission?.kind !== 'range';
@@ -2314,47 +2697,60 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
   renderSlotBar(state);
   const selected=$('researchBase').value;
   $('researchBase').replaceChildren(new Option('请选择要修改的魔法',''));
-  for(const skill of [...(state?.library||[])].reverse())$('researchBase').add(new Option(`${skill.name} (v${skill.version||1})`,skill.id));
+  for(const skill of [...(state?.library||[])].reverse())$('researchBase').add(new Option(`${baseTitle(skill)} (v${skill.version||1})`,skill.id));
   $('researchBase').value=(state?.library||[]).some(s=>s.id===selected)?selected:'';
+  globalThis.__ashwoodWorkshopForge?.renderRefactorPanel?.(state);
   const secondary=$('researchSecondary');
-  if(secondary){const current=secondary.value;secondary.replaceChildren(new Option('选择副魔法 B',''));for(const skill of [...(state?.library||[])].reverse())secondary.add(new Option(`${skill.name} (v${skill.version||1})`,skill.id));secondary.value=(state?.library||[]).some(s=>s.id===current)?current:'';}
-  const rows=[],desired=new Set();
+  if(secondary){const current=secondary.value;secondary.replaceChildren(new Option('选择副魔法 B',''));for(const skill of [...(state?.library||[])].reverse())secondary.add(new Option(`${baseTitle(skill)} (v${skill.version||1})`,skill.id));secondary.value=(state?.library||[]).some(s=>s.id===current)?current:'';}
+  const builtRows=[],desired=new Set(),builtById=new Map();
   if(state?.library?.length===0){
     const empty=document.createElement('article');empty.className='library-empty';
     empty.textContent='还没有自创魔法。通过「断墙哨卡」后，在造法工坊写一句话或选标签拼魔法即可创造。';
-    rows.push(empty);
+    builtRows.push(empty);
   }
-  for(const [index,skill] of [...(state?.library||[])].reverse().entries()){
+  const companionLabelGlobal=COMPANION_CHIP_NAMES[p?.companionKind];
+  const createSlimRow=(index,skill)=>{
     desired.add(skill.id);
     const rowSig=JSON.stringify([skill,index===0,[...tagLabels],p?.chips,p?.companionKind??null,tier,skill.chipCompatibility]);let entry=libraryRows.get(skill.id);
     if(entry?.signature===rowSig){
       ALL_SLOTS.forEach((slot,i)=>syncEquipButton(entry.buttons[i],skill,slot,p));
       entry.remove.disabled=(state?.library||[]).length<=1;entry.remove.title=entry.remove.disabled?'至少保留一项基础魔法':'';
-      rows.push(entry.row);continue;
+      if(entry.primaryMoreDel)entry.primaryMoreDel.disabled=entry.remove.disabled;
+      if(entry.drawer)entry.drawer.remove?.();
+      builtById.set(skill.id,entry.row);
+      return entry.row;
     }
-    const row=document.createElement('article');row.className='magic-row';
+    const row=document.createElement('article');row.className='magic-row v6-slim-card';
+    row.dataset.skillId=skill.id;
     const head=document.createElement('div');head.className='magic-row-head';
     const title=document.createElement('h3');title.textContent=skill.name;
     const ver=document.createElement('span');ver.className='version-badge';ver.textContent=`v${skill.version||1}`;
     head.append(title,ver);
     if(skill.forbidden){const fb=document.createElement('span');fb.className='fusion-badge forbidden-badge';fb.textContent='禁忌';head.append(fb);}
     if(isCapturedSkill(skill)){const cb=document.createElement('span');cb.className='fusion-badge captured-badge';cb.textContent='缴获';head.append(cb);}
+    if(p?.chips?.companion===skill.id){const cb=document.createElement('span');cb.className='fusion-badge chip-active-badge';cb.textContent=companionLabelGlobal?`芯片·${companionLabelGlobal}`:'伙伴芯片';head.append(cb);}
+    if(p?.chips?.anchor===skill.id){const ab=document.createElement('span');ab.className='fusion-badge chip-active-badge';ab.textContent='哨戒芯片';head.append(ab);}
     const fusion=fusionBadge(skill);if(fusion)head.append(fusion);
     if(index===0)head.append(latestBadge());
     if(skill.parentName){const parent=document.createElement('span');parent.className='parent-badge';parent.textContent=`衍生自 ${skill.parentName}`;head.append(parent);}
     for(const tid of skill.tags||[]){const chip=document.createElement('span');chip.className='mini-tag';chip.textContent=tagLabels.get(tid)||tid;head.append(chip);}
     row.append(head);
     const meta=document.createElement('p');meta.className='codex-meta';meta.textContent=`Tier ${skill.tier??1} · 魔力 ${skill.manaCost} · 冷却 ${skill.cooldown}s · 持续 ${skill.duration}s`;
-    const text=document.createElement('p');text.textContent=skill.description;row.append(meta,text);
+    const lnSummary=skill.lineage||skill.parentName?document.createElement('p'):null;
+    if(lnSummary){lnSummary.className='magic-lineage-meta';lnSummary.textContent=formatLineageSummary(skill);}
+    const text=document.createElement('p');text.textContent=skill.description;
+    if(lnSummary)row.append(meta,lnSummary,text);
+    else row.append(meta,text);
     if(skill.runtimeNote){const note=document.createElement('p');note.textContent=skill.runtimeNote;note.className='runtime-note';row.append(note);}
+    // 保留原有 DOM 顺序：.magic-actions (7 btns) -> .chip-actions -> [data-copy-share]（兼容既有单测）
     const actions=document.createElement('div');actions.className='magic-actions';
     for(const slot of ALL_SLOTS)actions.append(equipButton(skill,slot,p,()=>onEquip(skill,slot),onUnequip));
     const remove=document.createElement('button');remove.type='button';remove.className='danger-btn';remove.dataset.deleteSkill=skill.id;remove.textContent='删除';
     remove.disabled=(state?.library||[]).length<=1;if(remove.disabled)remove.title='至少保留一项基础魔法';remove.onclick=()=>onDelete?.(skill);actions.append(remove);
     const chipActions=document.createElement('div');chipActions.className='chip-actions';
-    const companionLabel=COMPANION_CHIP_NAMES[p?.companionKind];
-    const companionIdle=companionLabel?`伙伴芯片 · ${companionLabel}`:'伙伴共鸣芯片';
-    const companionActive=companionLabel?`✓ 已灌注 · ${companionLabel}`:'✓ 已灌注伙伴';
+    const companionIdle=companionLabelGlobal?`伙伴芯片 · ${companionLabelGlobal}`:'伙伴共鸣芯片';
+    const companionActive=companionLabelGlobal?`✓ 已灌注 · ${companionLabelGlobal}`:'✓ 已灌注伙伴';
+    const chipBtns=[];
     for(const [slot,label,activeLabel,requiredTier,lockedReason] of [
       ['companion',companionIdle,companionActive,2,'达到复合学者（Tier 2）后开放随行伙伴共鸣芯片槽（适配巡修员 / 铁卫魔像 / 星盘鸦）'],
       ['anchor','哨戒锚点芯片','✓ 已灌注锚点',3,'达到地区守护者（Tier 3）后开放哨戒锚点芯片槽'],
@@ -2363,7 +2759,7 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       button.type='button';button.dataset.chipSlot=slot;button.textContent=active?activeLabel:label;
       button.setAttribute('aria-pressed',String(active));button.disabled=tier<requiredTier||compatibility?.compatible===false;
       button.title=tier<requiredTier?lockedReason:compatibility?.compatible===false?compatibility.reason:'';
-      button.onclick=()=>onEquipChip?.(skill,slot);chipActions.append(button);
+      button.onclick=()=>onEquipChip?.(skill,slot);chipActions.append(button);chipBtns.push(button);
     }
     row.append(actions,chipActions);
     const copyShare = document.createElement('button');
@@ -2407,15 +2803,115 @@ export function createWorkshopUI({onEquip,onUnequip,onDelete,onJob,onEquipChip,o
       reviseCaptured.type = 'button';
       reviseCaptured.className = 'captured-revise-btn';
       reviseCaptured.dataset.capturedRevise = skill.id;
-      reviseCaptured.textContent = '修订/融合缴获法术';
-      reviseCaptured.onclick = () => openCapturedSpellEditor(skill);
+      reviseCaptured.textContent = '重构';
+      reviseCaptured.onclick = () => (onJumpToRefactor || globalThis.__ashwoodJumpToRefactor)?.(skill.id);
       row.append(reviseCaptured);
     }
     row.append(feedbackBtn);
-    libraryRows.set(skill.id,{signature:rowSig,row,buttons:[...actions.children].slice(0,ALL_SLOTS.length),remove});rows.push(row);
+
+    // 精简主操作栏：重构 + 技能卡 + <details class="magic-more-menu">⋯ 更多</details>
+    const primaryBar = document.createElement('div');
+    primaryBar.className = 'magic-primary-actions';
+    const refactorBtn = document.createElement('button');
+    refactorBtn.type = 'button';
+    refactorBtn.className = 'refactor-jump-btn primary';
+    refactorBtn.dataset.refactorSpell = skill.id;
+    refactorBtn.textContent = '重构';
+    refactorBtn.onclick = () => (onJumpToRefactor || globalThis.__ashwoodJumpToRefactor)?.(skill.id);
+    const cardProxy = document.createElement('button');
+    cardProxy.type = 'button';
+    cardProxy.className = 'share-card-proxy-btn';
+    cardProxy.textContent = '技能卡';
+    cardProxy.onclick = () => cardShare.click();
+    const more = document.createElement('details');
+    more.className = 'magic-more-menu';
+    const summary = document.createElement('summary');
+    summary.textContent = '⋯ 更多';
+    const moreBody = docProxyMenu(skill, chipBtns, copyShare, visBtn, syncVisBtn, feedbackBtn, remove);
+    more.append(summary, moreBody);
+    primaryBar.append(refactorBtn, cardProxy, more);
+    row.append(primaryBar);
+
+    const primaryMoreDel = moreBody._delProxy || null;
+    libraryRows.set(skill.id,{signature:rowSig,row,buttons:[...actions.children].slice(0,ALL_SLOTS.length),remove,primaryMoreDel,drawer:null});
+    builtById.set(skill.id,row);
+    return row;
+  };
+  function docProxyMenu(skill, chipBtns, copyShare, visBtn, syncVisBtn, feedbackBtn, remove){
+    const menu = document.createElement('div');
+    menu.className = 'magic-more-popover';
+    const mkProxy = (label, srcBtn, extraClass='') => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      if (extraClass) b.className = extraClass;
+      b.textContent = label;
+      b.disabled = Boolean(srcBtn.disabled);
+      b.title = srcBtn.title || '';
+      b.onclick = () => {
+        srcBtn.click?.();
+        b.textContent = srcBtn.textContent;
+      };
+      return b;
+    };
+    for (const cb of chipBtns) menu.append(mkProxy(cb.textContent, cb));
+    menu.append(mkProxy('复制分享码', copyShare));
+    const visProxy = mkProxy(visBtn.textContent, visBtn);
+    visProxy.onclick = () => { visBtn.click?.(); syncVisBtn(); visProxy.textContent = visBtn.textContent; };
+    menu.append(visProxy);
+    menu.append(mkProxy('反馈', feedbackBtn));
+    const delProxy = mkProxy('删除', remove, 'danger-btn');
+    menu.append(delProxy);
+    menu._delProxy = delProxy;
+    return menu;
+  }
+
+  const ordered = [...(state?.library||[])].reverse();
+  const lineageGroups = new Map();
+  for (const [index, skill] of ordered.entries()) {
+    const ln = normalizeLineage(skill.lineage, skill);
+    if (!lineageGroups.has(ln.rootId)) lineageGroups.set(ln.rootId, []);
+    lineageGroups.get(ln.rootId).push({ index, skill, ln });
+  }
+  const renderedRoots = new Set();
+  for (const [index, skill] of ordered.entries()) {
+    const ln = normalizeLineage(skill.lineage, skill);
+    const group = lineageGroups.get(ln.rootId);
+    if (!group || group.length <= 1) {
+      builtRows.push(createSlimRow(index, skill));
+      continue;
+    }
+    if (renderedRoots.has(ln.rootId)) continue;
+    renderedRoots.add(ln.rootId);
+    const sorted = [...group].sort((a, b) => (b.ln.version - a.ln.version) || (a.index - b.index));
+    const latest = sorted[0];
+    const older = sorted.slice(1);
+    const latestRow = createSlimRow(latest.index, latest.skill);
+    if (older.length) {
+      const drawer = document.createElement('details');
+      drawer.className = 'lineage-history-drawer';
+      const dSum = document.createElement('summary');
+      dSum.textContent = `历史版本（${older.length} 代）`;
+      const dBody = document.createElement('div');
+      dBody.className = 'lineage-history-body';
+      const pruneBtn = document.createElement('button');
+      pruneBtn.type = 'button';
+      pruneBtn.className = 'lineage-prune-btn';
+      pruneBtn.dataset.pruneRoot = ln.rootId;
+      pruneBtn.textContent = '清理未装备/未灌注旧代';
+      pruneBtn.onclick = () => onPruneLineage?.(ln.rootId);
+      dBody.append(pruneBtn);
+      for (const item of older) {
+        dBody.append(createSlimRow(item.index, item.skill));
+      }
+      drawer.append(dSum, dBody);
+      latestRow.append(drawer);
+      const entry = libraryRows.get(latest.skill.id);
+      if (entry) entry.drawer = drawer;
+    }
+    builtRows.push(latestRow);
   }
   for(const id of libraryRows.keys())if(!desired.has(id))libraryRows.delete(id);
-  syncChildren($('magicList'),rows);
+  syncChildren($('magicList'),builtRows);
 }
   /** 根据任务、槽位权限与装配变化更新任务卡。 */
   function renderJobs(state){

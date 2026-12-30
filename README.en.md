@@ -59,6 +59,7 @@ Open the [live demo](https://sqxart.github.io/ashwood-outpost/) or your local se
 - **Multi-Floor Ruins & Roguelite Loop**: T1–T5 vertical trials, procedurally assembled 7-room expeditions (52 architectural pieces, 7 mechanisms, 3 boss sanctums), dynamic encounter director with themed squads, persistent streamed worlds, and an endless Abyss spiral.
 - **Three Weapons & 36 Relics**: Switch between longsword, greatsword, and rapier with companion/turret resonance chips.
 - **Dual Runtime Modes**: Browser Worker + IndexedDB client-side mode for zero-backend static hosting, plus an authoritative Node.js + `SQLite WAL` server mode with per-visitor isolation and quota guards.
+- **Combat Telemetry & Zero-Cost Refactor Loop (V6.0)**: Track room and run damage breakdown, hit rate, DPC/DPM, mana/cooldown blocks, and top incoming threats inside the workshop (`K` key shortcut). Revise/refactor spells at zero cost with a collapsible 6-operator quick drawer, one-click parent rollback, lineage folding that preserves chip bindings, a 10s clockwise countdown hot-swap bar for background AI jobs, and defeat-summary retry flows.
 
 ## Local Quick Start
 
@@ -95,7 +96,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 | `Q` / `E` / `1`–`4` | Cast spell (hold `0.55s` or spend 3 Focus stacks to overcharge) |
 | `V` | Cast borrowed trial manual |
 | `F` | Interact / trigger shrine / revive companion |
-| `R` / `M` | Open Spell Workshop / return to camp |
+| `R` / `K` / `M` | Open Spell Workshop / view combat telemetry / return to camp |
 | `T` / `G` / `C` | Tactical pause / hover inspect / reset camera |
 | `Tab` | Minimal HUD toggle |
 | `H` / `Esc` | Help & controls |

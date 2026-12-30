@@ -505,7 +505,7 @@ function raidEvent(game, kind) {
   for (let index = 0; index < 256 && !destination; index++) {
     mission = createGauntletMission('v45-c-raid-' + index, 'standard', { tier: 4 });
     destination = mission.rooms[0].rewardPreview.find(option =>
-      option.eventKind && rollRogueEvent(mission.seed, option.layoutId, option.eventKind).kind === kind);
+      option.eventKind && rollRogueEvent(mission.seed, option.layoutId, option.eventKind)?.kind === kind);
   }
   assert.ok(destination, '找得到 ' + kind + ' 的七房路线');
   game.store.createWorld('R', '区域行动', mission.seed, 'raid', GENERATOR_VERSION_V2);
@@ -523,10 +523,10 @@ function raidEvent(game, kind) {
   return event;
 }
 
-test('七房事件通过抉择结算血契、锻炉、置换和跳过', async t => {
+test('七房事件通过抉择结算血契、置换和跳过', async t => {
   isolatedSystems(t);
   for (const [kind, id] of [
-    ['blood-pact', 'pact-crimson'], ['overload-forge', 'forge-temper'],
+    ['blood-pact', 'pact-crimson'],
     ['salvage-broker', 'broker-relic'], ['blood-pact', 'skip'],
   ]) {
     await t.test(id, sub => {
@@ -552,10 +552,6 @@ test('七房事件通过抉择结算血契、锻炉、置换和跳过', async t 
         assert.equal(resumed.snapshot().mission.pendingEvent, null);
         assert.deepEqual(resumed.runtime.mission.resolvedEvents, [event.id]);
         assert.equal(resumed.profile.state.salvage, salvage + 24);
-      } else if (id === 'forge-temper') {
-        assert.equal(p.hp, 70);
-        assert.equal(p.forgedSwordUntil, time + 45);
-        assert.equal(profile.salvage, salvage - 12);
       } else if (id === 'broker-relic') {
         assert.equal(profile.salvage, salvage - 20);
         assert.equal(profile.relics.pendingChoices.length, choices + 1);
@@ -629,10 +625,11 @@ test('悬赏封门，遭遇钩子在双精锐击破后发奖一次，步进开�
   assert.equal(resumed.profile.state.relics.pendingChoices.length, beforeChoices + 1);
 });
 
-test('残骸不足时淬剑和换圣物均回滚完整检查点', async t => {
+test('锻造间不再弹出过载法术锻炉事件且残骸不足时换圣物回滚完整检查点', async t => {
   isolatedSystems(t);
+  assert.equal(rollRogueEvent('v45-c-anvil', 'room-anvil', 'anvil'), null);
   for (const [kind, choiceId, cost] of [
-    ['overload-forge', 'forge-temper', 12], ['salvage-broker', 'broker-relic', 20],
+    ['salvage-broker', 'broker-relic', 20],
   ]) {
     await t.test(choiceId, sub => {
       const { game, reopen } = session(sub, { persistent: true });

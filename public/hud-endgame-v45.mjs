@@ -171,7 +171,7 @@ export function mountEndgameHud({ rootDoc = globalThis.document, onEventChoice, 
     if (busyEventId && busyEventId !== event?.id) busyEventId = null;
     const hidden = !event || dismissedEventId === event.id;
     const options = event?.choices ?? [];
-    const contentKey = event ? JSON.stringify([event.id, event.title, event.subtitle,
+    const contentKey = event ? JSON.stringify([event.id, event.kind ?? '', event.title, event.subtitle,
       options.map(({ id, label, costText, rewardText, riskText }) => [id, label, costText, rewardText, riskText])]) : '';
     const key = event ? JSON.stringify([contentKey, hidden]) : '';
     if (eventKey === key) return;

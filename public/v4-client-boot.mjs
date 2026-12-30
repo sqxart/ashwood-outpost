@@ -786,7 +786,7 @@ export function mountV4Client({
         encounterNoticeKey = '';
         if (currentSnapshot) syncEncounterNotices(currentSnapshot);
         else capturedOfferBar.hidden = true;
-        showWorkshopToast?.(`已收录缴获法术「${offer.name}」，可前往工坊修订或融合`, 'ok');
+        showWorkshopToast?.(`已收录缴获法术「${offer.name}」，可前往工坊重构或装配`, 'ok');
       }
     }).finally(() => {
       claimingOfferId = null;
@@ -971,12 +971,12 @@ export function mountV4Client({
 
   let lastEndgameEventDeferred = false;
   /** 当原生 dialog、旧模态层或深渊增幅/升级/Buff 浮层打开时暂缓事件弹窗，避免双弹窗叠压并误抢焦点。 */
-  function isEndgameEventDeferred() {
-    return Boolean(isModalOpen?.() || hasOpenDialog() || !overlay.hidden || !tierUpgradeOverlay.hidden || !buffOverlay.hidden);
+  function isEndgameEventDeferred(snapshot = currentSnapshot) {
+    return Boolean(snapshot?.combat?.defeated || isModalOpen?.() || hasOpenDialog() || !overlay.hidden || !tierUpgradeOverlay.hidden || !buffOverlay.hidden);
   }
   function syncEndgameHud(snapshot) {
     if (!snapshot) return;
-    lastEndgameEventDeferred = isEndgameEventDeferred();
+    lastEndgameEventDeferred = isEndgameEventDeferred(snapshot);
     const pendingEvent = lastEndgameEventDeferred ? null : snapshot.mission?.pendingEvent;
     const syncedSnapshot = snapshot.mission && snapshot.mission.pendingEvent !== pendingEvent
       ? { ...snapshot, mission: { ...snapshot.mission, pendingEvent } }
@@ -1605,7 +1605,7 @@ export function mountV4Client({
 
   let workshopView = 'create', switchingToLibrary = false;
   let tutorial;
-  let workshopTabs = null, createViewTab = null, libraryViewTab = null, hallViewTab = null;
+  let workshopTabs = null, createViewTab = null, libraryViewTab = null, hallViewTab = null, telemetryViewTab = null;
   let createMainCol = null, createSideCol = null;
   const workshopNodeOrigins = [];
   const hubWorkshopBtn = get('hubWorkshopBtn');
@@ -1646,7 +1646,7 @@ export function mountV4Client({
     workshopTabs.id = 'workshopViewTabs';
     workshopTabs.setAttribute('role', 'tablist');
     workshopTabs.setAttribute('aria-label', '法术工坊视图切换');
-    createViewTab = button('✦ 造法工坊', () => {
+    createViewTab = button('✦ 法术创造', () => {
       setWorkshopView('create');
       audio.playUiTone('tab');
       previewDirty = true;
@@ -1673,7 +1673,16 @@ export function mountV4Client({
     hallViewTab.className = 'v4-workshop-tab';
     hallViewTab.dataset.workshopTab = 'hall';
     hallViewTab.setAttribute('role', 'tab');
-    workshopTabs.append(createViewTab, libraryViewTab, hallViewTab);
+    telemetryViewTab = button('📊 实战数据', () => {
+      setWorkshopView('telemetry');
+      audio.playUiTone('tab');
+      previewDirty = true;
+    });
+    telemetryViewTab.id = 'workshopTelemetryTab';
+    telemetryViewTab.className = 'v4-workshop-tab';
+    telemetryViewTab.dataset.workshopTab = 'telemetry';
+    telemetryViewTab.setAttribute('role', 'tab');
+    workshopTabs.append(createViewTab, libraryViewTab, hallViewTab, telemetryViewTab);
     if (workshopHeader) workshopHeader.append(workshopTabs);
     else workshopPane.insertBefore(workshopTabs, workshopWorkbench);
   }
@@ -1697,19 +1706,22 @@ export function mountV4Client({
     hubWorkshopBtn.after(hubLibraryBtn);
   }
 
-  /** 切换工坊「法术创造」「魔法库与装配」「法术殿堂」三子视图并同步导航状态。 */
+  /** 切换工坊「法术创造」「魔法库与装配」「法术殿堂」「实战数据」四子视图并同步导航状态。 */
   function setWorkshopView(nextView, { syncSidebar = true } = {}) {
     if (nextView === 'hall') workshopView = 'hall';
+    else if (nextView === 'telemetry') workshopView = 'telemetry';
     else workshopView = nextView === 'library' ? 'library' : 'create';
     if (workshopPane) {
       workshopPane.dataset.workshopView = workshopView;
       workshopPane.classList?.toggle?.('v4-workshop-create', workshopView === 'create');
       workshopPane.classList?.toggle?.('v4-workshop-library', workshopView === 'library');
       workshopPane.classList?.toggle?.('v4-workshop-hall', workshopView === 'hall');
+      workshopPane.classList?.toggle?.('v4-workshop-telemetry', workshopView === 'telemetry');
     }
     const isCreate = workshopView === 'create';
     const isLibrary = workshopView === 'library';
     const isHall = workshopView === 'hall';
+    const isTelemetry = workshopView === 'telemetry';
     createViewTab?.classList?.toggle?.('is-active', isCreate);
     createViewTab?.setAttribute('aria-selected', String(isCreate));
     createViewTab?.setAttribute('aria-pressed', String(isCreate));
@@ -1719,6 +1731,9 @@ export function mountV4Client({
     hallViewTab?.classList?.toggle?.('is-active', isHall);
     hallViewTab?.setAttribute('aria-selected', String(isHall));
     hallViewTab?.setAttribute('aria-pressed', String(isHall));
+    telemetryViewTab?.classList?.toggle?.('is-active', isTelemetry);
+    telemetryViewTab?.setAttribute('aria-selected', String(isTelemetry));
+    telemetryViewTab?.setAttribute('aria-pressed', String(isTelemetry));
     if (syncSidebar && hubWorkshopBtn && hubLibraryBtn) {
       const workshopTabVisible = workshopPane ? workshopPane.hidden === false : true;
       if (workshopTabVisible) {
@@ -1731,6 +1746,12 @@ export function mountV4Client({
     if (isHall) {
       if (typeof CustomEvent === 'function') {
         workshopPane?.dispatchEvent?.(new CustomEvent('ashwood:workshop-hall-open', { bubbles: true }));
+      }
+    }
+    if (isTelemetry) {
+      globalThis.__ashwoodWorkshopForge?.renderTelemetryView?.(currentSnapshot ?? getState?.());
+      if (typeof CustomEvent === 'function') {
+        workshopPane?.dispatchEvent?.(new CustomEvent('ashwood:workshop-telemetry-open', { bubbles: true }));
       }
     }
     tutorial?.refresh?.();
@@ -1758,6 +1779,7 @@ export function mountV4Client({
       workshopPane.classList?.toggle?.('v4-workshop-create', false);
       workshopPane.classList?.toggle?.('v4-workshop-library', false);
       workshopPane.classList?.toggle?.('v4-workshop-hall', false);
+      workshopPane.classList?.toggle?.('v4-workshop-telemetry', false);
       delete workshopPane.dataset?.workshopView;
     }
   }
@@ -2326,6 +2348,34 @@ export function mountV4Client({
     return null;
   }
   function handleCaptureKeyDown(event) {
+    // V6 Esc 严格单层消费防穿透：工坊内子浮层 -> 关闭世界工坊(结算 pausedByWorkshop) -> 下层弹窗。
+    const campPanel = get('campPanel');
+    const inWorldWorkshop = Boolean(campPanel && !campPanel.hidden && campPanel.classList?.contains?.('world-workshop-mode'));
+    if (event.code === 'Escape' && !event.repeat && inWorldWorkshop) {
+      if (hasOpenDialog()) return;
+      const openSubOverlay = doc.querySelector?.('#spellCardDialog[open], #feedbackDialog[open], .share-card-modal:not([hidden]), .feedback-modal:not([hidden])');
+      if (openSubOverlay) {
+        event.preventDefault?.();
+        event.stopImmediatePropagation?.();
+        const closeBtn = openSubOverlay.querySelector?.('button[aria-label*="关"], .close-btn, [data-close]');
+        if (closeBtn?.click) closeBtn.click();
+        else if (typeof openSubOverlay.close === 'function') openSubOverlay.close();
+        else openSubOverlay.hidden = true;
+        return;
+      }
+      const openDetails = [...(get('hubWorkshop')?.querySelectorAll?.('details.magic-more-menu[open], details.lineage-history-drawer[open], #workshopGuide[open]') || [])];
+      if (openDetails.length) {
+        event.preventDefault?.();
+        event.stopImmediatePropagation?.();
+        openDetails.at(-1).open = false;
+        return;
+      }
+      event.preventDefault?.();
+      event.stopImmediatePropagation?.();
+      if (typeof globalThis.__ashwoodCloseWorldWorkshop === 'function') globalThis.__ashwoodCloseWorldWorkshop();
+      else get('closeWorldWorkshop')?.click?.();
+      return;
+    }
     const topModal = keyboardModal();
     if (!topModal && /INPUT|TEXTAREA|SELECT/.test(event.target?.tagName || '')) return;
     if (topModal && event.code === 'Escape' && !event.repeat) {
